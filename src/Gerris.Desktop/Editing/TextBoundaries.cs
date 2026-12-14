@@ -198,6 +198,11 @@ internal static class TextBoundaries
         for (var window = 32; ; window *= 4)
         {
             var count = Math.Min(window, remaining);
+            if (count < remaining && char.IsHighSurrogate(text[start + count - 1]))
+            {
+                count++; // never cut the window inside a surrogate pair: its halves alone would look like a boundary
+            }
+
             var size = MeasureCluster(text, start, count);
             if (size < count || count == remaining)
             {
@@ -225,10 +230,19 @@ internal static class TextBoundaries
     }
 
     /// <summary>
-    /// Two ASCII code units always have a cluster boundary between them, except inside CR LF: ASCII holds no
-    /// combining, joining or prepending characters.
+    /// True where a cluster boundary is certain from the two neighbouring code units alone: next to a CR or LF
+    /// (except inside CR LF), and between any two ASCII code units, since ASCII holds no combining, joining or
+    /// prepending characters.
     /// </summary>
-    private static bool IsCertainBoundary(char before, char after) => before < 0x80 && after < 0x80 && !(before == '\r' && after == '\n');
+    private static bool IsCertainBoundary(char before, char after)
+    {
+        if (before == '\r' && after == '\n')
+        {
+            return false;
+        }
+
+        return before is '\r' or '\n' || after is '\r' or '\n' || (before < 0x80 && after < 0x80);
+    }
 
     private static CharKind KindAt(TextSnapshot text, int offset, int end, out int size)
     {

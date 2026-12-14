@@ -126,7 +126,14 @@ internal sealed class CodeEditor : Decorator
     private void OnTextEntering(object? sender, TextInputEventArgs e)
     {
         e.Handled = true;
-        if (Session is { } session && e.Text is { Length: > 0 } text && session.InsertText(text))
+        if (Session is not { } session || e.Text is not { Length: > 0 } text)
+        {
+            return;
+        }
+
+        // Some platforms deliver Enter as text; it becomes the document's line terminator like the key does.
+        var isLineBreak = text is "\r" or "\n" or "\r\n";
+        if (isLineBreak ? session.InsertNewline() : session.InsertText(text))
         {
             TextArea.Caret.BringCaretToView();
         }
@@ -151,13 +158,40 @@ internal sealed class CodeEditor : Decorator
         {
             session.Move(motion, extend, PageLines);
         }
-        else
+        else if (!TryEdit(session, e))
         {
             return false;
         }
 
         TextArea.Caret.BringCaretToView();
         return true;
+    }
+
+    /// <summary>The editing keys that are not text input. Shift does not change them, except that Shift+Tab is not a tab.</summary>
+    private static bool TryEdit(EditorSession session, KeyEventArgs e)
+    {
+        if (e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift))
+        {
+            return false;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Back:
+                session.Backspace();
+                return true;
+            case Key.Delete:
+                session.DeleteForward();
+                return true;
+            case Key.Enter:
+                session.InsertNewline();
+                return true;
+            case Key.Tab when e.KeyModifiers == KeyModifiers.None:
+                session.InsertText("\t");
+                return true;
+            default:
+                return false;
+        }
     }
 
     /// <summary>Whole lines that fit the viewport, less one line of overlap.</summary>

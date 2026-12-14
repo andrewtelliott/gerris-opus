@@ -63,8 +63,17 @@ internal sealed class EditorSession : IDisposable
     public bool InsertText(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return text.Length > 0 && Commit(text);
+        return Commit(Keystroke.Text, text);
     }
+
+    /// <summary>Replaces the selection with the document's own line terminator (Enter).</summary>
+    public bool InsertNewline() => Commit(Keystroke.Text, Document.Format.NewlineText);
+
+    /// <summary>Removes the selection, or the character in front of the caret. False when there was nothing to remove.</summary>
+    public bool Backspace() => Commit(Keystroke.Backspace);
+
+    /// <summary>Removes the selection, or the character behind the caret. False when there was nothing to remove.</summary>
+    public bool DeleteForward() => Commit(Keystroke.Delete);
 
     public void Dispose()
     {
@@ -72,16 +81,26 @@ internal sealed class EditorSession : IDisposable
         Mirror.Dispose();
     }
 
-    private bool Commit(string text)
+    private bool Commit(Keystroke keystroke, string text = "")
     {
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
             Mirror.Flush();
-            var edit = new TextEdit(Selection.Range, text);
+            var edit = keystroke switch
+            {
+                Keystroke.Backspace => TextEditing.Backspace(Mirror.Snapshot, Selection),
+                Keystroke.Delete => TextEditing.Delete(Mirror.Snapshot, Selection),
+                _ => TextEditing.Insert(Selection, text),
+            };
+            if (edit is null)
+            {
+                return false;
+            }
+
             var committed = Document.ApplyEdits(Mirror.Version, [edit]);
             if (committed.IsSuccess)
             {
-                _own = (committed.Value.NewVersion, TextSelection.At(edit.Range.Start + text.Length));
+                _own = (committed.Value.NewVersion, TextSelection.At(TextEditing.CaretAfter(edit)));
                 Mirror.Flush();
                 return true;
             }
@@ -105,6 +124,13 @@ internal sealed class EditorSession : IDisposable
         }
 
         SelectionChanged?.Invoke();
+    }
+
+    private enum Keystroke
+    {
+        Text,
+        Backspace,
+        Delete,
     }
 
     private TextSelection Normalize(TextSelection selection)
