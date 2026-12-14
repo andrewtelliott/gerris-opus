@@ -1,0 +1,8 @@
+{
+  "id": "typescript",
+  "name": "TypeScript",
+  "extensions": [".ts", ".mts", ".cts"],
+  "grammar": "typescript",
+  "comments": { "line": "//", "block": { "start": "/*", "end": "*/" } },
+  "indentation": { "increaseAfter": ["{", "(", "["], "decreaseBefore": ["}", ")", "]"] }
+}

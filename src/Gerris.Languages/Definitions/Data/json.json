@@ -1,0 +1,7 @@
+{
+  "id": "json",
+  "name": "JSON",
+  "extensions": [".json"],
+  "grammar": "json",
+  "indentation": { "increaseAfter": ["{", "["], "decreaseBefore": ["}", "]"] }
+}

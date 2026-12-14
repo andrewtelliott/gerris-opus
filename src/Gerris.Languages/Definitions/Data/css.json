@@ -1,0 +1,8 @@
+{
+  "id": "css",
+  "name": "CSS",
+  "extensions": [".css"],
+  "grammar": "css",
+  "comments": { "block": { "start": "/*", "end": "*/" } },
+  "indentation": { "increaseAfter": ["{"], "decreaseBefore": ["}"] }
+}

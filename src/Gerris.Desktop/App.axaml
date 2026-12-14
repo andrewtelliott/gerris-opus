@@ -1,0 +1,10 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Gerris.Desktop.App"
+             RequestedThemeVariant="Default">
+  <!-- Styles are the only XAML in the desktop: includes resolve at build time, which keeps NativeAOT free of runtime XAML loading. -->
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
+  </Application.Styles>
+</Application>

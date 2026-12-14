@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Real OS differences only: processes, pseudo-terminals, native library resolution. -->
+  <PropertyGroup>
+    <!-- LibraryImport marshalling for the pseudo-terminal adapters. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Gerris.Core\Gerris.Core.csproj" />
   </ItemGroup>

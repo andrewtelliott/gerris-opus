@@ -1,0 +1,8 @@
+{
+  "id": "typescriptreact",
+  "name": "TypeScript JSX",
+  "extensions": [".tsx"],
+  "grammar": "tsx",
+  "comments": { "line": "//", "block": { "start": "/*", "end": "*/" } },
+  "indentation": { "increaseAfter": ["{", "(", "["], "decreaseBefore": ["}", ")", "]"] }
+}
