@@ -5,19 +5,94 @@ namespace Gerris.Core.Documents;
 
 /// <summary>
 /// An open document: the authoritative text buffer, its version and its on-disk format.
-/// All mutations go through <see cref="ApplyEdits"/>: a batch is validated against the expected version and
-/// applied atomically as exactly one new version, or rejected without any change.
+/// All mutations go through <see cref="ApplyEdits"/>, <see cref="Undo"/> or <see cref="Redo"/>: each is validated
+/// against the expected version and applied atomically as exactly one new version, or rejected without any change.
+/// Undo and redo are new versions too, so a version number never comes back.
 /// </summary>
 public sealed class Document
 {
     private readonly TextBuffer _buffer;
     private readonly Lock _gate = new();
+    private readonly List<HistoryEntry> _undo = [];
+    private readonly List<HistoryEntry> _redo = [];
     private DocumentVersion _version = DocumentVersion.Initial;
+    private long _historyBytes;
+    private long _stateId;
+    private long _nextStateId;
+    private long _savedStateId;
 
-    public Document(TextBuffer buffer, DocumentFormat format)
+    /// <param name="undoLimitBytes">Cap on retained undo/redo history (UTF-16 bytes of recorded text plus per-edit overhead).</param>
+    public Document(TextBuffer buffer, DocumentFormat format, long undoLimitBytes = DefaultUndoLimitBytes)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(undoLimitBytes);
         _buffer = buffer;
         Format = format;
+        UndoLimitBytes = undoLimitBytes;
+    }
+
+    public const long DefaultUndoLimitBytes = 32L * 1024 * 1024;
+
+    public long UndoLimitBytes { get; }
+
+    /// <summary>Bytes currently held by undo and redo history (always ≤ <see cref="UndoLimitBytes"/>).</summary>
+    public long HistoryBytes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _historyBytes;
+            }
+        }
+    }
+
+    public int UndoDepth
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _undo.Count;
+            }
+        }
+    }
+
+    /// <summary>
+    /// True when the content is not the content last loaded or saved. Identity-based: every committed edit creates a
+    /// new content state, undo/redo return to recorded states, so undoing back to the saved content clears it.
+    /// </summary>
+    public bool IsDirty
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _stateId != _savedStateId;
+            }
+        }
+    }
+
+    /// <summary>Raised (under the write lock, in order) when <see cref="IsDirty"/> flips.</summary>
+    public event Action<bool>? DirtyChanged;
+
+    /// <summary>Version, text and content identity read together; a save writes this snapshot and then calls <see cref="MarkSaved"/>.</summary>
+    public SavePoint CaptureSavePoint()
+    {
+        lock (_gate)
+        {
+            return new SavePoint(_version, _buffer.Snapshot, _stateId);
+        }
+    }
+
+    /// <summary>Records that the content captured in <paramref name="savePoint"/> is now what is on disk.</summary>
+    public void MarkSaved(SavePoint savePoint)
+    {
+        lock (_gate)
+        {
+            var wasDirty = _stateId != _savedStateId;
+            _savedStateId = savePoint.ContentState;
+            RaiseIfDirtyChanged(wasDirty);
+        }
     }
 
     /// <summary>
@@ -62,56 +137,150 @@ public sealed class Document
         }
     }
 
+    public bool CanUndo
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _undo.Count > 0;
+            }
+        }
+    }
+
+    public bool CanRedo
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _redo.Count > 0;
+            }
+        }
+    }
+
     /// <summary>
     /// Applies <paramref name="edits"/> (ranges in <paramref name="expectedVersion"/> coordinates) as one version.
     /// Fails with <c>stale_version</c> when the document moved on, or <c>invalid_argument</c> when a range lies
     /// outside the text, two ranges overlap, or two insertions share a position (their order would be ambiguous).
+    /// A successful non-empty batch becomes one undo step and discards the redo history.
     /// </summary>
-    public OperationResult<DocumentChange> ApplyEdits(DocumentVersion expectedVersion, IReadOnlyList<TextEdit> edits) =>
-        Commit(expectedVersion, edits, ChangeReason.Edit);
-
-    /// <summary>Inserts the document's configured line terminator (never a hard-coded "\n").</summary>
-    public OperationResult<DocumentChange> InsertNewline(int offset)
-    {
-        var version = Version;
-        return ApplyEdits(version, [TextEdit.Insert(offset, Format.NewlineText)]);
-    }
-
-    internal OperationResult<DocumentChange> Commit(DocumentVersion expectedVersion, IReadOnlyList<TextEdit> edits, ChangeReason reason)
+    public OperationResult<DocumentChange> ApplyEdits(DocumentVersion expectedVersion, IReadOnlyList<TextEdit> edits)
     {
         ArgumentNullException.ThrowIfNull(edits);
         lock (_gate)
         {
-            if (expectedVersion != _version)
+            var wasDirty = _stateId != _savedStateId;
+            var result = Commit(expectedVersion, edits, ChangeReason.Edit, out var inverse);
+            if (result.IsSuccess && result.Value.Edits.Count > 0)
             {
-                return OperationResult<DocumentChange>.Failure(ErrorCodes.StaleVersion,
-                    $"Edits were made against version {expectedVersion} but the document is at version {_version}.",
-                    new Dictionary<string, string> { ["expected"] = expectedVersion.ToString(), ["actual"] = _version.ToString() });
+                var before = _stateId;
+                _stateId = ++_nextStateId;
+                Record(new HistoryEntry(result.Value.Edits, inverse, before, _stateId));
+                RaiseIfDirtyChanged(wasDirty);
             }
 
-            var sorted = edits.OrderBy(e => e.Range.Start).ThenBy(e => e.Range.End).ToList();
-            var validation = Validate(sorted, _buffer.Length);
-            if (validation is not null)
-            {
-                return OperationResult<DocumentChange>.Failure(ErrorCodes.InvalidArgument, validation);
-            }
-
-            if (sorted.Count == 0)
-            {
-                return OperationResult.Success(new DocumentChange(_version, _version, [], reason));
-            }
-
-            for (var i = sorted.Count - 1; i >= 0; i--)
-            {
-                _buffer.Replace(sorted[i].Range.Start, sorted[i].Range.Length, sorted[i].NewText);
-            }
-
-            var oldVersion = _version;
-            _version = _version.Next();
-            var change = new DocumentChange(oldVersion, _version, sorted, reason);
-            Changed?.Invoke(change);
-            return OperationResult.Success(change);
+            return result;
         }
+    }
+
+    /// <summary>Reverts the most recent edit batch as a new version.</summary>
+    public OperationResult<DocumentChange> Undo()
+    {
+        lock (_gate)
+        {
+            if (_undo.Count == 0)
+            {
+                return OperationResult<DocumentChange>.Failure(ErrorCodes.InvalidState, "Nothing to undo.");
+            }
+
+            var entry = _undo[^1];
+            var wasDirty = _stateId != _savedStateId;
+            var result = Commit(_version, entry.Inverse, ChangeReason.Undo, out _);
+            _undo.RemoveAt(_undo.Count - 1);
+            _redo.Add(entry);
+            _stateId = entry.BeforeState;
+            RaiseIfDirtyChanged(wasDirty);
+            return result;
+        }
+    }
+
+    /// <summary>Re-applies the most recently undone batch as a new version.</summary>
+    public OperationResult<DocumentChange> Redo()
+    {
+        lock (_gate)
+        {
+            if (_redo.Count == 0)
+            {
+                return OperationResult<DocumentChange>.Failure(ErrorCodes.InvalidState, "Nothing to redo.");
+            }
+
+            var entry = _redo[^1];
+            var wasDirty = _stateId != _savedStateId;
+            var result = Commit(_version, entry.Forward, ChangeReason.Redo, out _);
+            _redo.RemoveAt(_redo.Count - 1);
+            _undo.Add(entry);
+            _stateId = entry.AfterState;
+            RaiseIfDirtyChanged(wasDirty);
+            return result;
+        }
+    }
+
+    /// <summary>Inserts the document's configured line terminator (never a hard-coded "\n").</summary>
+    public OperationResult<DocumentChange> InsertNewline(int offset)
+    {
+        lock (_gate)
+        {
+            return ApplyEdits(_version, [TextEdit.Insert(offset, Format.NewlineText)]);
+        }
+    }
+
+    /// <summary>
+    /// Validates and applies one batch. <paramref name="inverse"/> receives the edits (in new-version coordinates)
+    /// that restore the previous text. Caller holds the lock.
+    /// </summary>
+    private OperationResult<DocumentChange> Commit(DocumentVersion expectedVersion, IReadOnlyList<TextEdit> edits, ChangeReason reason, out IReadOnlyList<TextEdit> inverse)
+    {
+        inverse = [];
+        if (expectedVersion != _version)
+        {
+            return OperationResult<DocumentChange>.Failure(ErrorCodes.StaleVersion,
+                $"Edits were made against version {expectedVersion} but the document is at version {_version}.",
+                new Dictionary<string, string> { ["expected"] = expectedVersion.ToString(), ["actual"] = _version.ToString() });
+        }
+
+        var sorted = edits.OrderBy(e => e.Range.Start).ThenBy(e => e.Range.End).ToList();
+        var validation = Validate(sorted, _buffer.Length);
+        if (validation is not null)
+        {
+            return OperationResult<DocumentChange>.Failure(ErrorCodes.InvalidArgument, validation);
+        }
+
+        if (sorted.Count == 0)
+        {
+            return OperationResult.Success(new DocumentChange(_version, _version, [], reason));
+        }
+
+        var before = _buffer.Snapshot;
+        var restore = new List<TextEdit>(sorted.Count);
+        var delta = 0;
+        foreach (var edit in sorted)
+        {
+            restore.Add(TextEdit.Replace(edit.Range.Start + delta, edit.NewText.Length, before.GetText(edit.Range)));
+            delta += edit.NewText.Length - edit.Range.Length;
+        }
+
+        for (var i = sorted.Count - 1; i >= 0; i--)
+        {
+            _buffer.Replace(sorted[i].Range.Start, sorted[i].Range.Length, sorted[i].NewText);
+        }
+
+        inverse = restore;
+        var oldVersion = _version;
+        _version = _version.Next();
+        var change = new DocumentChange(oldVersion, _version, sorted, reason);
+        Changed?.Invoke(change);
+        return OperationResult.Success(change);
     }
 
     private static string? Validate(List<TextEdit> sorted, int length)
@@ -137,5 +306,52 @@ public sealed class Document
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Pushes a new undo step, drops redo, then evicts the oldest steps until the cap holds. A step that alone
+    /// exceeds the cap cannot be kept; because older inverse edits would no longer line up with the text, the whole
+    /// history is cleared (that edit is simply not undoable).
+    /// </summary>
+    private void Record(HistoryEntry entry)
+    {
+        foreach (var dropped in _redo)
+        {
+            _historyBytes -= dropped.Bytes;
+        }
+
+        _redo.Clear();
+        if (entry.Bytes > UndoLimitBytes)
+        {
+            _undo.Clear();
+            _historyBytes = 0;
+            return;
+        }
+
+        _undo.Add(entry);
+        _historyBytes += entry.Bytes;
+        while (_historyBytes > UndoLimitBytes)
+        {
+            _historyBytes -= _undo[0].Bytes;
+            _undo.RemoveAt(0);
+        }
+    }
+
+    private void RaiseIfDirtyChanged(bool wasDirty)
+    {
+        var isDirty = _stateId != _savedStateId;
+        if (isDirty != wasDirty)
+        {
+            DirtyChanged?.Invoke(isDirty);
+        }
+    }
+
+    /// <summary>One undoable batch: the edits as applied (old coordinates), their inverse (new coordinates), and the content states it connects.</summary>
+    private sealed record HistoryEntry(IReadOnlyList<TextEdit> Forward, IReadOnlyList<TextEdit> Inverse, long BeforeState, long AfterState)
+    {
+        private const int PerEditOverheadBytes = 48;
+
+        public long Bytes { get; } =
+            Forward.Sum(e => (long)e.NewText.Length * 2 + PerEditOverheadBytes) + Inverse.Sum(e => (long)e.NewText.Length * 2 + PerEditOverheadBytes);
     }
 }

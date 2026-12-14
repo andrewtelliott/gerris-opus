@@ -26,3 +26,6 @@ public enum ChangeReason
 /// non-overlapping, so applying them from last to first to the old text yields the new text.
 /// </summary>
 public sealed record DocumentChange(DocumentVersion OldVersion, DocumentVersion NewVersion, IReadOnlyList<TextEdit> Edits, ChangeReason Reason);
+
+/// <summary>A consistent capture of a document for saving: its version, text, and content identity.</summary>
+public sealed record SavePoint(DocumentVersion Version, Gerris.Core.Text.TextSnapshot Snapshot, long ContentState);

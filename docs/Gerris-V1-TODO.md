@@ -63,9 +63,9 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-036. Implement document registry and reference reuse. Validation: Test: opening same canonical path returns same buffer/version without duplicate load. — Evidence: `docs/evidence/G-036.md`
 - [x] G-037. Implement document range reads without full-buffer copying. Validation: Test: boundary reads and empty ranges correct; benchmark allocations proportional to requested slice. — Evidence: `docs/evidence/G-037.md`
 - [x] G-038. Implement atomic version-checked single-document edit batch. Validation: Test: overlapping or stale edits fail without changes; valid edits apply as one version. — Evidence: `docs/evidence/G-038.md`
-- [ ] G-039. Implement undo and redo for edit batches. Validation: Test: round trip restores text and new edit invalidates redo; versions never roll back.
-- [ ] G-040. Bound undo history by configurable bytes. Validation: Test: oldest edits evicted, newest remain undoable, cap enforced.
-- [ ] G-041. Implement dirty state against saved content identity. Validation: Test: edit marks dirty, undo to saved content clears dirty, save clears dirty.
+- [x] G-039. Implement undo and redo for edit batches. Validation: Test: round trip restores text and new edit invalidates redo; versions never roll back. — Evidence: `docs/evidence/G-039.md`
+- [x] G-040. Bound undo history by configurable bytes. Validation: Test: oldest edits evicted, newest remain undoable, cap enforced. — Evidence: `docs/evidence/G-040.md`
+- [x] G-041. Implement dirty state against saved content identity. Validation: Test: edit marks dirty, undo to saved content clears dirty, save clears dirty. — Evidence: `docs/evidence/G-041.md`
 - [ ] G-042. Implement atomic file save with conflict detection. Validation: Integration: external modification prevents overwrite; simulated write failure preserves original.
 - [ ] G-043. Implement save-as with document registry identity update. Validation: Test: successful save changes path and registry; failed save retains original identity.
 - [ ] G-044. Implement close-document policy for dirty files. Validation: Test: reject/discard/save choices behave predictably; failed save leaves document open.
