@@ -278,10 +278,9 @@ internal static class TextBoundaries
             return CharKind.Space;
         }
 
-        return Rune.IsLetterOrDigit(rune) || Rune.GetUnicodeCategory(rune) is
+        var attachesToWords = Rune.GetUnicodeCategory(rune) is
             UnicodeCategory.ConnectorPunctuation or UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or
-            UnicodeCategory.EnclosingMark or UnicodeCategory.Format
-            ? CharKind.Word
-            : CharKind.Punctuation;
+            UnicodeCategory.EnclosingMark or UnicodeCategory.Format;
+        return Rune.IsLetterOrDigit(rune) || attachesToWords ? CharKind.Word : CharKind.Punctuation;
     }
 }

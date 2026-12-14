@@ -32,7 +32,7 @@ public sealed class TextBoundariesTests
     {
         // Lone surrogates cannot be written as attribute arguments.
         AssertBoundaries("a" + '\uD83D' + "b", [0, 1, 2, 3]);
-        AssertBoundaries(new string(['\uDE00', '\uD83D']), [0, 1, 2]);
+        AssertBoundaries(new string(new[] { '\uDE00', '\uD83D' }), [0, 1, 2]);
     }
 
     [TestMethod]
