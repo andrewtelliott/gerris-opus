@@ -18,7 +18,11 @@ public enum TerminalState
 }
 
 /// <summary>Caps applied to every terminal session.</summary>
-public sealed record TerminalLimits(int ScrollbackBytes = 1024 * 1024, int ScrollbackLines = 10_000, int MaxInputBytes = 1024 * 1024)
+public sealed record TerminalLimits(
+    int ScrollbackBytes = 1024 * 1024,
+    int ScrollbackLines = 10_000,
+    int MaxInputBytes = 1024 * 1024,
+    int ScreenHistoryRows = 1000)
 {
     public static TerminalLimits Default { get; } = new();
 }
@@ -34,17 +38,21 @@ public sealed class TerminalSession
     private readonly TerminalLimits _limits;
     private readonly Thread _pump;
     private readonly Lock _sizeGate = new();
+    private readonly Lock _replyGate = new();
+    private readonly string _initialTitle;
+    private Task _replies = Task.CompletedTask;
     private TerminalSize _size;
     private int _closed;
 
     internal TerminalSession(string id, string title, IPseudoTerminal terminal, TerminalSize size, TerminalLimits limits)
     {
         Id = id;
-        Title = title;
+        _initialTitle = title;
         _terminal = terminal;
         _size = size;
         _limits = limits;
         Scrollback = new TerminalScrollback(limits.ScrollbackBytes, limits.ScrollbackLines);
+        Screen = new TerminalScreen(size, limits.ScreenHistoryRows) { Reply = QueueReply };
         _pump = new Thread(PumpOutput) { IsBackground = true, Name = "gerris-terminal-" + id };
         _pump.Start();
         _ = terminal.Exited.ContinueWith(static (_, state) => ((TerminalSession)state!).RaiseChanged(), this, TaskScheduler.Default);
@@ -52,7 +60,11 @@ public sealed class TerminalSession
 
     public string Id { get; }
 
-    public string Title { get; }
+    /// <summary>The title the running program set (OSC 0/2), else the name the session was created with.</summary>
+    public string Title => Screen.Title is { Length: > 0 } programTitle ? programTitle : _initialTitle;
+
+    /// <summary>The rendered terminal: grid, colors, cursor and bounded history (what a panel draws).</summary>
+    public TerminalScreen Screen { get; }
 
     public int ProcessId => _terminal.ProcessId;
 
@@ -152,6 +164,7 @@ public sealed class TerminalSession
             }
 
             _size = size;
+            Screen.Resize(size);
         }
 
         RaiseChanged();
@@ -188,6 +201,7 @@ public sealed class TerminalSession
             // The decoder carries a multi-byte character split across two reads.
             var decoded = decoder.GetChars(bytes, 0, read, chars, 0, flush: false);
             Scrollback.Append(chars.AsSpan(0, decoded));
+            Screen.Write(bytes.AsSpan(0, read));
             RaiseChanged();
         }
     }
@@ -199,6 +213,28 @@ public sealed class TerminalSession
 
     private OperationResult<Unit> InputTooLarge(int bytes) => OperationResult<Unit>.Failure(
         ErrorCodes.LimitExceeded, $"Terminal input of {bytes} bytes exceeds the {_limits.MaxInputBytes}-byte limit per write.");
+
+    /// <summary>
+    /// Sends an emulator reply (cursor position report, …) to the shell in order, off the output pump: a pump
+    /// blocked on a full input queue while the shell is blocked on its output would deadlock both.
+    /// </summary>
+    private void QueueReply(string reply)
+    {
+        var bytes = Encoding.UTF8.GetBytes(reply);
+        lock (_replyGate)
+        {
+            _replies = _replies.ContinueWith(
+                static (_, state) =>
+                {
+                    var (terminal, input) = ((IPseudoTerminal, byte[]))state!;
+                    _ = terminal.Write(input);
+                },
+                (_terminal, bytes),
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default);
+        }
+    }
 
     private void RaiseChanged() => Changed?.Invoke(this);
 }

@@ -17,5 +17,6 @@
     <PackageVersion Include="ModelContextProtocol" Version="2.4.1" />
     <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
     <PackageVersion Include="ModelContextProtocol.Core" Version="2.4.1" />
+    <PackageVersion Include="XTerm.NET" Version="3.0.3" />
   </ItemGroup>
 </Project>
