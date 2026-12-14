@@ -114,6 +114,21 @@ public sealed class WorkspaceReplaceTests
     }
 
     [TestMethod]
+    public void Commit_TrimTrailingWhitespaceRegex_KeepsCrLfAndCrFilesByteExact()
+    {
+        using var fixture = Fixture.Create(("crlf.txt", "a  \r\nb\t\r\n\r\nc\r\n"), ("cr.txt", "x \ry"), ("clean.txt", "no trailing\r\nspace"));
+        using var replacement = Stage(fixture, new SearchQuery(@"\s+$", IsRegex: true), string.Empty);
+        CollectionAssert.AreEquivalent(new[] { "crlf.txt", "cr.txt" }, replacement.Files.Select(f => f.Id.Path.Value).ToArray(), "A bare line terminator is not trailing whitespace.");
+
+        var result = replacement.Commit(WorkspaceSavePolicy.SaveChanged);
+
+        Assert.IsTrue(result.IsSuccess && result.Value.Saves.All(s => s.Saved), result.Error?.ToString());
+        Assert.AreEqual("a\r\nb\r\n\r\nc\r\n", File.ReadAllText(fixture.Path("crlf.txt")));
+        Assert.AreEqual("x\ry", File.ReadAllText(fixture.Path("cr.txt")));
+        Assert.AreEqual("no trailing\r\nspace", File.ReadAllText(fixture.Path("clean.txt")));
+    }
+
+    [TestMethod]
     public void Commit_SaveChanged_WritesEveryFile_AndClosesDocumentsOpenedOnlyForTheReplacement()
     {
         using var fixture = Fixture.Create(("a.txt", "foo"), ("b.txt", "foo foo"));

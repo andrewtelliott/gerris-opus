@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using Gerris.Core.Documents;
 using Gerris.Core.Search;
@@ -36,18 +37,63 @@ public sealed class ReplacePreviewTests
     public void PreviewReplace_EditsAppliedToCopy_EqualRegexReplaceOnRandomInputs()
     {
         var random = new Random(64);
-        var patterns = new[] { (@"(a+)(b?)", "$2<$1>"), (@"\b(\w)(\w*)", "${2}$1"), ("^(.*)$", "[$1]"), (@"\s+", " "), ("x*", "-") };
-        for (var round = 0; round < 300; round++)
+        // Line-mode patterns are checked against Regex.Replace applied to each line's content (terminators kept
+        // byte-exact); multiline patterns (source contains \n, \r or \W) against Regex.Replace over the whole text.
+        var patterns = new[]
+        {
+            (@"(a+)(b?)", "$2<$1>", false), (@"\b(\w)(\w*)", "${2}$1", false), ("^(.*)$", "[$1]", false), (@"\s+", " ", false), ("x*", "-", false), (@"\s+$", "", false),
+            (@"\r?\n", "|", true), (@"a\n", "A", true), (@"(\w)\W+", "$1_", true), (@" *\r", "", true),
+        };
+        for (var round = 0; round < 600; round++)
         {
             var input = new string([.. Enumerable.Range(0, random.Next(0, 40)).Select(_ => "ab x\n\r"[random.Next(6)])]);
-            var (pattern, replacement) = patterns[random.Next(patterns.Length)];
+            var (pattern, replacement, multiline) = patterns[random.Next(patterns.Length)];
             var snapshot = TextBuffer.FromText(input).Snapshot;
 
             var preview = Preview(snapshot, new SearchQuery(pattern, MatchCase: true, IsRegex: true), replacement);
             var copy = new Document(TextBuffer.Fork(snapshot), DocumentFormat.Default);
             Assert.IsTrue(copy.ApplyEdits(copy.Version, preview.ToEdits()).IsSuccess, $"round {round}");
 
-            Assert.AreEqual(Regex.Replace(input, pattern, replacement, RegexOptions.Multiline | RegexOptions.CultureInvariant), copy.Snapshot.GetText(), $"round {round}: /{pattern}/ → '{replacement}' on '{input}'");
+            var expected = multiline
+                ? Regex.Replace(input, pattern, replacement, RegexOptions.Multiline | RegexOptions.CultureInvariant)
+                : ReplacePerLine(input, pattern, replacement);
+            Assert.AreEqual(expected, copy.Snapshot.GetText(), $"round {round}: /{pattern}/ → '{replacement}' on '{input.Replace("\r", "\\r", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal)}'");
+        }
+    }
+
+    [TestMethod]
+    [DataRow("a  \r\nb\t\r\n\r\n c \r\n", "a\r\nb\r\n\r\n c\r\n", DisplayName = "CRLF document")]
+    [DataRow("a  \rb\t\r\r c ", "a\rb\r\r c", DisplayName = "lone-CR document")]
+    [DataRow("a  \nb\t\r\nc \rd  ", "a\nb\r\nc\rd", DisplayName = "mixed terminators")]
+    public void PreviewReplace_TrailingWhitespace_KeepsEveryLineTerminatorByteExact(string text, string expected)
+    {
+        var snapshot = TextBuffer.FromText(text).Snapshot;
+
+        var preview = Preview(snapshot, new SearchQuery(@"\s+$", IsRegex: true), string.Empty);
+        var copy = new Document(TextBuffer.Fork(snapshot), DocumentFormat.Default);
+        Assert.IsTrue(copy.ApplyEdits(copy.Version, preview.ToEdits()).IsSuccess);
+
+        Assert.AreEqual(expected, copy.Snapshot.GetText());
+        Assert.IsTrue(preview.Items.All(i => !i.OriginalText.Contains('\r') && !i.OriginalText.Contains('\n')), "No replaced range may include a terminator.");
+    }
+
+    /// <summary>Reference for line-mode patterns: each line's content (CRLF, LF or CR terminated) replaced on its own.</summary>
+    private static string ReplacePerLine(string input, string pattern, string replacement)
+    {
+        var result = new StringBuilder();
+        var start = 0;
+        while (true)
+        {
+            var end = input.IndexOfAny(['\r', '\n'], start);
+            result.Append(Regex.Replace(end < 0 ? input[start..] : input[start..end], pattern, replacement, RegexOptions.CultureInvariant));
+            if (end < 0)
+            {
+                return result.ToString();
+            }
+
+            var breakLength = input[end] == '\r' && end + 1 < input.Length && input[end + 1] == '\n' ? 2 : 1;
+            result.Append(input, end, breakLength);
+            start = end + breakLength;
         }
     }
 

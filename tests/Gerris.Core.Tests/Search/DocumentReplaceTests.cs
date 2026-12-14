@@ -53,6 +53,19 @@ public sealed class DocumentReplaceTests
     }
 
     [TestMethod]
+    public void ReplaceAll_TrimTrailingWhitespaceRegexInCrLfDocument_KeepsLineEndingsAndUndoesInOneStep()
+    {
+        const string Text = "one  \r\ntwo\t \r\n\r\nthree\r\n";
+        var document = NewDocument(Text);
+
+        Assert.IsTrue(DocumentReplace.ReplaceAll(document, new SearchQuery(@"\s+$", IsRegex: true), string.Empty).IsSuccess);
+
+        Assert.AreEqual("one\r\ntwo\r\n\r\nthree\r\n", document.Snapshot.GetText(), "Only spaces and tabs go; every CRLF stays.");
+        Assert.IsTrue(document.Undo().IsSuccess);
+        Assert.AreEqual(Text, document.Snapshot.GetText());
+    }
+
+    [TestMethod]
     public void Apply_PreviewMadeStaleByLaterEdit_IsRejectedAndKeepsTheEdit()
     {
         var document = NewDocument("one two one");

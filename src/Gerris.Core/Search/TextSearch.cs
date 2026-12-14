@@ -6,7 +6,13 @@ using Gerris.Core.Text;
 namespace Gerris.Core.Search;
 
 /// <param name="MatchCase">False: case-insensitive (literal: ordinal simple case mapping; regex: invariant culture).</param>
-/// <param name="IsRegex">Treat <paramref name="Pattern"/> as a .NET regular expression (multiline: ^ and $ match at line breaks).</param>
+/// <param name="IsRegex">
+/// Treat <paramref name="Pattern"/> as a .NET regular expression. Line semantics follow VS Code: a pattern whose
+/// source contains a literal line feed or the escapes <c>\n</c>, <c>\r</c> or <c>\W</c> is multiline and is matched
+/// against the whole text (<c>^</c>/<c>$</c> then anchor at LF only, as in .NET). Every other pattern is matched line
+/// by line against each line's content without its terminator, so <c>^</c> and <c>$</c> anchor at CRLF, LF and CR
+/// line boundaries alike and no match (<c>.</c>, <c>\s+</c>, <c>[^x]*</c>) ever contains or crosses a terminator.
+/// </param>
 public sealed record SearchQuery(string Pattern, bool MatchCase = false, bool IsRegex = false);
 
 /// <param name="Range">UTF-16 offsets into the searched snapshot.</param>
@@ -45,7 +51,8 @@ public static class TextSearch
 /// must be well-formed UTF-16, so a match never starts or ends inside a surrogate pair. Regex search prefers the
 /// linear-time <see cref="RegexOptions.NonBacktracking"/> engine; patterns it cannot run (backreferences, lookarounds,
 /// atomic groups) use the backtracking engine bounded by a match timeout. Regex matches are widened to whole
-/// surrogate pairs. Matches are non-overlapping, in document order.
+/// surrogate pairs. Regex patterns run line by line unless their source is multiline (see <see cref="SearchQuery"/>).
+/// Matches are non-overlapping, in document order.
 /// </summary>
 public sealed class SearchPattern
 {
@@ -56,10 +63,14 @@ public sealed class SearchPattern
 
     private readonly Regex? _regex;
 
+    /// <summary>The regex may match line terminators, so it is run against the whole text instead of line by line.</summary>
+    private readonly bool _multiline;
+
     private SearchPattern(SearchQuery query, Regex? regex)
     {
         Query = query;
         _regex = regex;
+        _multiline = regex is not null && IsMultilineSource(query.Pattern);
     }
 
     public SearchQuery Query { get; }
@@ -129,26 +140,36 @@ public sealed class SearchPattern
 
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var input = text.GetText();
             var items = new List<ReplacementItem>();
             var nextAllowed = 0;
-            for (var match = _regex.Match(input); match.Success; match = match.NextMatch())
+            var line = 0;
+            for (var segmentStart = 0; segmentStart >= 0; line++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var (start, end) = WidenToSurrogatePairs(input, match.Index, match.Index + match.Length);
-                if (start < nextAllowed && end > start)
+                var segmentEnd = SegmentEnd(input, segmentStart, out var nextSegment);
+
+                // Match(input, start, length) sees only that slice (anchors and lookarounds included) but reports
+                // indexes in input coordinates, so no per-line string is allocated.
+                for (var match = _regex.Match(input, segmentStart, segmentEnd - segmentStart); match.Success; match = match.NextMatch())
                 {
-                    continue;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var (start, end) = WidenToSurrogatePairs(input, match.Index, match.Index + match.Length);
+                    if (start < nextAllowed && end > start)
+                    {
+                        continue;
+                    }
+
+                    if (items.Count == maxMatches)
+                    {
+                        return OperationResult.Success(new ReplacementPreview(items, Truncated: true));
+                    }
+
+                    items.Add(new ReplacementItem(TextRange.FromStartLength(start, end - start), _multiline ? text.GetLineIndex(start) : line, input[start..end], match.Result(replacement)));
+                    nextAllowed = end;
                 }
 
-                if (items.Count == maxMatches)
-                {
-                    return OperationResult.Success(new ReplacementPreview(items, Truncated: true));
-                }
-
-                items.Add(new ReplacementItem(TextRange.FromStartLength(start, end - start), text.GetLineIndex(start), input[start..end], match.Result(replacement)));
-                nextAllowed = end;
+                segmentStart = nextSegment;
             }
 
             return OperationResult.Success(new ReplacementPreview(items, Truncated: false));
@@ -177,7 +198,49 @@ public sealed class SearchPattern
         }
     }
 
-    private static OperationResult<SearchResult> FindRegex(Regex regex, TextSnapshot text, int maxMatches, CancellationToken cancellationToken)
+    /// <summary>
+    /// VS Code's rule (<c>isMultilineRegexSource</c>): the source contains a literal line feed, or one of the escapes
+    /// <c>\n</c>, <c>\r</c>, <c>\W</c>. An escaped backslash consumes its partner, so <c>\\n</c> does not count.
+    /// </summary>
+    internal static bool IsMultilineSource(string pattern)
+    {
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            if (pattern[i] == '\n')
+            {
+                return true;
+            }
+
+            if (pattern[i] == '\\' && ++i < pattern.Length && pattern[i] is 'n' or 'r' or 'W')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// End of the regex input slice that starts at <paramref name="start"/>: the whole text for a multiline pattern,
+    /// otherwise the current line's content (CRLF, LF and CR all end a line, as in <see cref="TextSnapshot"/>).
+    /// <paramref name="next"/> is the start of the following slice, or -1 after the last one; a text ending in a
+    /// terminator has a final empty line, which is searched too (<c>^</c> and <c>$</c> match there).
+    /// </summary>
+    private int SegmentEnd(string input, int start, out int next)
+    {
+        var offset = _multiline ? -1 : input.AsSpan(start).IndexOfAny('\r', '\n');
+        if (offset < 0)
+        {
+            next = -1;
+            return input.Length;
+        }
+
+        var end = start + offset;
+        next = end + (input[end] == '\r' && end + 1 < input.Length && input[end + 1] == '\n' ? 2 : 1);
+        return end;
+    }
+
+    private OperationResult<SearchResult> FindRegex(Regex regex, TextSnapshot text, int maxMatches, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (text.Length > MaxRegexTextLength)
@@ -189,21 +252,30 @@ public sealed class SearchPattern
         var input = text.GetText();
         var matches = new List<SearchMatch>();
         var nextAllowed = 0;
-        foreach (var match in regex.EnumerateMatches(input))
+        var line = 0;
+        for (var segmentStart = 0; segmentStart >= 0; line++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (start, end) = WidenToSurrogatePairs(input, match.Index, match.Index + match.Length);
-            if (start < nextAllowed && end > start)
+            var segmentEnd = SegmentEnd(input, segmentStart, out var nextSegment);
+            foreach (var match in regex.EnumerateMatches(input.AsSpan(segmentStart, segmentEnd - segmentStart)))
             {
-                continue; // widening made it a duplicate of the previous match
+                cancellationToken.ThrowIfCancellationRequested();
+                var (start, end) = WidenToSurrogatePairs(input, segmentStart + match.Index, segmentStart + match.Index + match.Length);
+                if (start < nextAllowed && end > start)
+                {
+                    continue; // widening made it a duplicate of the previous match
+                }
+
+                if (matches.Count == maxMatches)
+                {
+                    return Truncated(matches);
+                }
+
+                matches.Add(new SearchMatch(TextRange.FromStartLength(start, end - start), _multiline ? text.GetLineIndex(start) : line));
+                nextAllowed = end;
             }
 
-            if (Add(text, matches, start, end - start, maxMatches))
-            {
-                return Truncated(matches);
-            }
-
-            nextAllowed = end;
+            segmentStart = nextSegment;
         }
 
         return OperationResult.Success(new SearchResult(matches, Truncated: false));

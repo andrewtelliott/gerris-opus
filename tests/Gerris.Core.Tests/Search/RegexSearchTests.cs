@@ -31,6 +31,35 @@ public sealed class RegexSearchTests
     }
 
     [TestMethod]
+    [DataRow("the end\r\nend\r\nno", "end$", "4+3@0,9+3@1", DisplayName = "$ before CRLF")]
+    [DataRow("the end\rend\rno", "end$", "4+3@0,8+3@1", DisplayName = "$ before a lone CR")]
+    [DataRow("a\rb\rc", "^.", "0+1@0,2+1@1,4+1@2", DisplayName = "^ after a lone CR")]
+    [DataRow("a\r\nb\r\n", "^", "0+0@0,3+0@1,6+0@2", DisplayName = "^ on every CRLF line, including the final empty one")]
+    [DataRow("a\r\n\r\nb", "^$", "3+0@1", DisplayName = "empty line between CRLFs")]
+    [DataRow("ab\r\ncd\rx", ".+", "0+2@0,4+2@1,7+1@2", DisplayName = "dot never matches a terminator")]
+    [DataRow("a \n b", @"\s+", "1+1@0,3+1@1", DisplayName = "whitespace runs stop at the line end")]
+    [DataRow("x\\n\r\ny", @"\\n$", "1+2@0", DisplayName = "an escaped backslash before n is not a newline escape")]
+    public void FindAll_LineModePattern_AnchorsAtEveryKindOfLineBreakAndStaysWithinLines(string text, string pattern, string expected)
+    {
+        var result = Find(TextBuffer.FromText(text).Snapshot, new SearchQuery(pattern, MatchCase: true, IsRegex: true));
+
+        Assert.AreEqual(expected, string.Join(',', result.Matches.Select(m => $"{m.Range.Start}+{m.Range.Length}@{m.Line}")));
+    }
+
+    [TestMethod]
+    [DataRow("a\r\nb\nc", @"\r?\n", "1+2@0,4+1@1", DisplayName = @"\r?\n matches each terminator")]
+    [DataRow("one\nthe\r\nthree", @"e\r?\nt", "2+3@0,6+4@1", DisplayName = "match spanning two lines")]
+    [DataRow("a\rb", @"a\rb", "0+3@0", DisplayName = @"\r escape")]
+    [DataRow("x;\ny", @"x\W+y", "0+4@0", DisplayName = @"\W may cross a line break")]
+    [DataRow("a\nb", "a\nb", "0+3@0", DisplayName = "literal line feed in the pattern")]
+    public void FindAll_MultilinePattern_StillMatchesAcrossLines(string text, string pattern, string expected)
+    {
+        var result = Find(TextBuffer.FromText(text).Snapshot, new SearchQuery(pattern, MatchCase: true, IsRegex: true));
+
+        Assert.AreEqual(expected, string.Join(',', result.Matches.Select(m => $"{m.Range.Start}+{m.Range.Length}@{m.Line}")));
+    }
+
+    [TestMethod]
     [DataRow("(", DisplayName = "unbalanced group")]
     [DataRow("[a-", DisplayName = "unterminated class")]
     [DataRow("a{2,1}", DisplayName = "reversed quantifier")]
