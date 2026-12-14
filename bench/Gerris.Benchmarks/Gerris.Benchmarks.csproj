@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- BenchmarkDotNet microbenchmarks plus custom viewport/memory probes. Run in Release only. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Gerris.Benchmarks</RootNamespace>
+    <!-- BenchmarkDotNet generated code triggers analyzer warnings we do not own. -->
+    <NoWarn>$(NoWarn);CA1822</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="Avalonia.AvaloniaEdit" />
+    <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Gerris.Bench\MacProcess.cs" Link="Shared\MacProcess.cs" />
+    <Compile Include="..\Gerris.Bench\Stats.cs" Link="Shared\Stats.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\prototypes\Gerris.Proto.Text\Gerris.Proto.Text.csproj" />
+    <ProjectReference Include="..\Gerris.Fixtures\Gerris.Fixtures.csproj" />
+  </ItemGroup>
+</Project>

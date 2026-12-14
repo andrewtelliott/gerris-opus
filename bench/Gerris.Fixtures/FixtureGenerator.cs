@@ -27,6 +27,9 @@ public static class FixtureGenerator
 
     public const string LargeFileName = "large-100mib.cs";
 
+    /// <summary>The LargeFile content generator at any size: deterministic ASCII C#-like text, LF endings.</summary>
+    public static void WriteSourceText(Stream stream, long bytes) => LargeFileContent.Write(stream, bytes);
+
     public static FixtureManifest Generate(FixtureKind kind, string targetDirectory)
     {
         if (Directory.Exists(targetDirectory) && Directory.EnumerateFileSystemEntries(targetDirectory).Any())
