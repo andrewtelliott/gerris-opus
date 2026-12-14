@@ -85,6 +85,51 @@ public sealed class WorkspaceWatcherTests
         fixture.Dispose();
     }
 
+    [TestMethod]
+    public void Constructor_RootDeletedMeanwhile_ThrowsWithoutLeavingATimerBehind()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.CreateDirectory("proj");
+        var root = WorkspaceRoot.Open(temp.PathOf("proj")).Value;
+        Directory.Delete(temp.PathOf("proj"));
+        var time = new CountingTimeProvider();
+
+        Assert.ThrowsExactly<ArgumentException>(() => new WorkspaceWatcher(root, time: time));
+
+        Assert.AreEqual(0, time.LiveTimers, "A failed setup must not leave an undisposed timer.");
+    }
+
+    /// <summary>System time whose timers are counted until disposed.</summary>
+    private sealed class CountingTimeProvider : TimeProvider
+    {
+        private int _live;
+
+        public int LiveTimers => Volatile.Read(ref _live);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Interlocked.Increment(ref _live);
+            return new CountedTimer(base.CreateTimer(callback, state, dueTime, period), () => Interlocked.Decrement(ref _live));
+        }
+
+        private sealed class CountedTimer(ITimer inner, Action released) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => inner.Change(dueTime, period);
+
+            public void Dispose()
+            {
+                inner.Dispose();
+                released();
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                released();
+                return inner.DisposeAsync();
+            }
+        }
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly TempWorkspace _temp;

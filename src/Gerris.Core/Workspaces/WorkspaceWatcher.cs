@@ -23,6 +23,9 @@ public sealed class WorkspaceWatcher : IDisposable
     private DateTime _boundaryUtc;
     private bool _disposed;
 
+    /// <exception cref="ArgumentException">The root directory no longer exists.</exception>
+    /// <exception cref="IOException">The OS refused the watch (e.g. the inotify instance or watch limit on Linux).</exception>
+    /// <exception cref="PlatformNotSupportedException">The platform has no file watching.</exception>
     public WorkspaceWatcher(WorkspaceRoot root, TimeSpan? quietPeriod = null, TimeSpan? maxDelay = null, TimeProvider? time = null)
     {
         _root = root;
@@ -30,13 +33,15 @@ public sealed class WorkspaceWatcher : IDisposable
         _quietPeriod = quietPeriod ?? TimeSpan.FromMilliseconds(100);
         _maxDelay = maxDelay ?? TimeSpan.FromSeconds(1);
         _coalescer = new FileChangeCoalescer(root.Rules);
-        _timer = _time.CreateTimer(_ => Flush(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+
+        // The OS watcher is what can fail (missing root, watch limits), so it comes first: a throw leaves no timer behind.
         _watcher = new FileSystemWatcher(root.Path.Value)
         {
             IncludeSubdirectories = true,
             NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
             InternalBufferSize = 64 * 1024,
         };
+        _timer = _time.CreateTimer(_ => Flush(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _watcher.Created += (_, e) => Raw(FileChangeKind.Created, e.FullPath, null);
         _watcher.Changed += (_, e) => Raw(FileChangeKind.Changed, e.FullPath, null);
         _watcher.Deleted += (_, e) => Raw(FileChangeKind.Deleted, e.FullPath, null);
@@ -45,7 +50,16 @@ public sealed class WorkspaceWatcher : IDisposable
 
         // File timestamps come from the real clock, so the classification boundary does too (not the timer's TimeProvider).
         _boundaryUtc = DateTime.UtcNow;
-        _watcher.EnableRaisingEvents = true;
+        try
+        {
+            _watcher.EnableRaisingEvents = true;
+        }
+        catch
+        {
+            _watcher.Dispose();
+            _timer.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Raised on a timer thread with each non-empty batch, never concurrently with itself.</summary>
