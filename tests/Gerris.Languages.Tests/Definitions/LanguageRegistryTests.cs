@@ -1,0 +1,74 @@
+using Gerris.Languages.Definitions;
+using Gerris.TestKit;
+
+namespace Gerris.Languages.Tests.Definitions;
+
+/// <summary>G-095: duplicate definitions are rejected whole, with diagnostics naming the conflict.</summary>
+[TestClass]
+public sealed class LanguageRegistryTests
+{
+    [TestMethod]
+    public void Create_DuplicateId_KeepsTheFirstAndReportsTheSecond()
+    {
+        var registry = LanguageRegistry.Create(
+        [
+            new LanguageDefinition("alpha") { Name = "First", Extensions = [".a"], Source = "first.json" },
+            new LanguageDefinition("alpha") { Name = "Second", Extensions = [".b"], Source = "second.json" },
+        ]);
+
+        Assert.AreEqual("First", registry.Find("alpha")!.Name);
+        Assert.HasCount(1, registry.Languages);
+        var diagnostic = registry.Diagnostics.Single();
+        Assert.AreEqual("second.json", diagnostic.Source);
+        Assert.AreEqual("id", diagnostic.Property);
+        Assert.Contains("first.json", diagnostic.Message);
+    }
+
+    [TestMethod]
+    public void Create_ExtensionOrFileNameAlreadyClaimed_RejectsTheWholeLaterDefinition()
+    {
+        var registry = LanguageRegistry.Create(
+        [
+            new LanguageDefinition("alpha") { Extensions = [".a"], FileNames = ["Alphafile"] },
+            new LanguageDefinition("beta") { Extensions = [".b", ".A"] },
+            new LanguageDefinition("gamma") { Extensions = [".g"], FileNames = ["alphafile"] },
+            new LanguageDefinition("delta") { Extensions = [".b"] },
+        ]);
+
+        CollectionAssert.AreEqual(new[] { "alpha", "delta" }, registry.Languages.Select(l => l.Id).ToList());
+        Assert.IsNull(registry.Find("beta"));
+        CollectionAssert.AreEqual(
+            new[] { "beta: extensions[1]", "gamma: fileNames[0]" },
+            registry.Diagnostics.Select(d => $"{d.Source}: {d.Property}").ToList());
+        Assert.Contains("'alpha'", registry.Diagnostics[0].Message);
+    }
+
+    [TestMethod]
+    public void Create_InvalidDefinitionBuiltInCode_IsValidatedLikeAFile()
+    {
+        var registry = LanguageRegistry.Create([new LanguageDefinition("alpha") { Extensions = ["no-dot"] }]);
+
+        Assert.IsEmpty(registry.Languages);
+        Assert.AreEqual("extensions[0]", registry.Diagnostics.Single().Property);
+    }
+
+    [TestMethod]
+    public void Load_SeveralDirectories_EarlierDirectoryWinsAndOriginFollowsTheDirectory()
+    {
+        using var workspace = TempWorkspace.Create();
+        workspace.WriteText("builtin/alpha.json", """{ "id": "alpha", "extensions": [".a"] }""");
+        workspace.WriteText("user/alpha.json", """{ "id": "alpha", "extensions": [".other"] }""");
+        workspace.WriteText("user/beta.json", """{ "id": "beta", "extensions": [".b"] }""");
+        workspace.WriteText("user/broken.json", """{ "id": 7 }""");
+
+        var registry = LanguageRegistry.Load(
+            new DefinitionDirectory(workspace.PathOf("builtin"), DefinitionOrigin.BuiltIn),
+            new DefinitionDirectory(workspace.PathOf("user"), DefinitionOrigin.User));
+
+        Assert.AreEqual(DefinitionOrigin.BuiltIn, registry.Find("alpha")!.Origin);
+        Assert.AreEqual(DefinitionOrigin.User, registry.Find("beta")!.Origin);
+        CollectionAssert.AreEquivalent(
+            new[] { workspace.PathOf("user/alpha.json"), workspace.PathOf("user/broken.json") },
+            registry.Diagnostics.Select(d => d.Source).ToList());
+    }
+}
