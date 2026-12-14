@@ -2,5 +2,10 @@
   <!-- Feasibility checks for G-006..G-010 (third-party bindings and SDKs exercised directly). -->
   <ItemGroup>
     <PackageReference Include="TreeSitter.DotNet" />
+    <PackageReference Include="ModelContextProtocol.Core" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Build-order only: the MCP test launches the prototype host as a separate process. -->
+    <ProjectReference Include="..\..\prototypes\Gerris.Proto.Headless\Gerris.Proto.Headless.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

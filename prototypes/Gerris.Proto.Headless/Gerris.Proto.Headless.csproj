@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- G-010 feasibility prototype: headless host exposing a live buffer through the official MCP C# SDK (STDIO + local HTTP). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Gerris.Proto.Headless</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Gerris.Proto.Text\Gerris.Proto.Text.csproj" />
+  </ItemGroup>
+</Project>
