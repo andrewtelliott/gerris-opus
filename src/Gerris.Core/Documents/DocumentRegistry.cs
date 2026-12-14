@@ -187,37 +187,87 @@ public sealed class DocumentRegistry
             return saved.IsSuccess ? OperationResult.Success(open) : OperationResult<OpenDocument>.Failure(saved.Error);
         }
 
-        // Reserve the target identity for the duration of the write, so a concurrent Open of the target waits for the
-        // outcome instead of loading a second live buffer. If the save fails, the reservation is released and such an
-        // Open retries with a normal load.
-        var outcome = new TaskCompletionSource<OpenDocument?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var reservation = new Lazy<OperationResult<OpenDocument>>(() => outcome.Task.GetAwaiter().GetResult() is { } moved
-            ? OperationResult.Success(moved)
-            : OperationResult<OpenDocument>.Failure(ReservationReleased), LazyThreadSafetyMode.ExecutionAndPublication);
-        if (!_documents.TryAdd(newId, reservation))
+        var relocated = Relocate([(open, target.Value.Relative)], () =>
         {
-            return OperationResult<OpenDocument>.Failure(ErrorCodes.AlreadyExists, $"'{target.Value.Relative}' is already open; close it before saving over it.");
+            var path = target.Value.Absolute.Value;
+            var savePoint = open.Document.CaptureSavePoint();
+            FileStamp? existing = overwrite && File.Exists(path) ? FileStamp.Of(new FileInfo(path)) : null;
+            var written = DocumentSaver.Save(path, savePoint, open.Document.Format, existing, force: false);
+            if (!written.IsSuccess)
+            {
+                return OperationResult<Unit>.Failure(written.Error);
+            }
+
+            open.DiskStamp = written.Value;
+            open.Document.MarkSaved(savePoint);
+            return OperationResult.Success(Unit.Value);
+        });
+        return relocated.IsSuccess ? OperationResult.Success(open) : OperationResult<OpenDocument>.Failure(relocated.Error);
+    }
+
+    /// <summary>
+    /// Moves open documents to new workspace paths around a file-system <paramref name="action"/> (save-as, rename,
+    /// move). New identities are reserved first, so a target that is already open fails (<c>already_exists</c>)
+    /// before anything happens, and a concurrent <see cref="Open"/> of a new path waits for the outcome instead of
+    /// loading a second live buffer. On success each <see cref="OpenDocument"/> (same live document, version and undo
+    /// history) answers to its new path; if the action fails, nothing changes.
+    /// </summary>
+    internal OperationResult<Unit> Relocate(IReadOnlyList<(OpenDocument Open, WorkspacePath NewPath)> moves, Func<OperationResult<Unit>> action)
+    {
+        var reservations = new List<Reservation?>(moves.Count);
+        foreach (var (open, newPath) in moves)
+        {
+            var newId = DocumentId.For(newPath, Root.Rules);
+            if (newId == open.Id)
+            {
+                reservations.Add(null); // Same file under another spelling (case-only rename): only the display path changes.
+                continue;
+            }
+
+            var reservation = new Reservation(newId);
+            if (!_documents.TryAdd(newId, reservation.Entry))
+            {
+                Release(reservations);
+                return OperationResult<Unit>.Failure(ErrorCodes.AlreadyExists, $"'{newPath}' is already open; close it first.");
+            }
+
+            reservations.Add(reservation);
         }
 
-        var path = target.Value.Absolute.Value;
-        var savePoint = open.Document.CaptureSavePoint();
-        FileStamp? existing = overwrite && File.Exists(path) ? FileStamp.Of(new FileInfo(path)) : null;
-        var written = DocumentSaver.Save(path, savePoint, open.Document.Format, existing, force: false);
-        if (!written.IsSuccess)
+        var result = action();
+        if (!result.IsSuccess)
         {
-            outcome.SetResult(null);
-            _documents.TryRemove(new KeyValuePair<DocumentId, Lazy<OperationResult<OpenDocument>>>(newId, reservation));
-            return OperationResult<OpenDocument>.Failure(written.Error);
+            Release(reservations);
+            return result;
         }
 
-        open.Id = newId;
-        open.Location = Root.Resolve(newPath).Value;
-        open.DiskStamp = written.Value;
-        open.Document.MarkSaved(savePoint);
-        outcome.SetResult(open);
-        _ = reservation.Value;
-        _documents.TryRemove(id, out _);
-        return OperationResult.Success(open);
+        for (var i = 0; i < moves.Count; i++)
+        {
+            var (open, newPath) = moves[i];
+            var oldId = open.Id;
+            open.Id = DocumentId.For(newPath, Root.Rules);
+            open.Location = Root.Resolve(newPath.Value).Value;
+            if (reservations[i] is { } reservation)
+            {
+                reservation.Outcome.SetResult(open);
+                _ = reservation.Entry.Value;
+                _documents.TryRemove(oldId, out _);
+            }
+        }
+
+        return OperationResult.Success(Unit.Value);
+    }
+
+    private void Release(List<Reservation?> reservations)
+    {
+        foreach (var reservation in reservations)
+        {
+            if (reservation is not null)
+            {
+                reservation.Outcome.SetResult(null);
+                _documents.TryRemove(new KeyValuePair<DocumentId, Lazy<OperationResult<OpenDocument>>>(reservation.Id, reservation.Entry));
+            }
+        }
     }
 
     /// <summary>
@@ -254,6 +304,27 @@ public sealed class DocumentRegistry
         }
 
         return change;
+    }
+
+    /// <summary>
+    /// A registry slot held for a document about to arrive at <see cref="Id"/>. An <see cref="Open"/> that finds it
+    /// waits for the outcome: the moved document, or (when released) a retry with a normal load.
+    /// </summary>
+    private sealed class Reservation
+    {
+        public Reservation(DocumentId id)
+        {
+            Id = id;
+            Entry = new Lazy<OperationResult<OpenDocument>>(() => Outcome.Task.GetAwaiter().GetResult() is { } moved
+                ? OperationResult.Success(moved)
+                : OperationResult<OpenDocument>.Failure(ReservationReleased), LazyThreadSafetyMode.ExecutionAndPublication);
+        }
+
+        public DocumentId Id { get; }
+
+        public TaskCompletionSource<OpenDocument?> Outcome { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Lazy<OperationResult<OpenDocument>> Entry { get; }
     }
 
     private static OperationResult<Unit> UnsavedChanges(OpenDocument open) =>

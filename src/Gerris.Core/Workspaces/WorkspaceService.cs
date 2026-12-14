@@ -15,6 +15,7 @@ public sealed class Workspace
         Root = root;
         Documents = new DocumentRegistry(root, limits);
         Files = new WorkspaceFiles(root);
+        Operations = new FileOperations(root, Documents);
     }
 
     public WorkspaceRoot Root { get; }
@@ -22,6 +23,8 @@ public sealed class Workspace
     public DocumentRegistry Documents { get; }
 
     public WorkspaceFiles Files { get; }
+
+    public FileOperations Operations { get; }
 
     public bool IsClosed { get; private set; }
 

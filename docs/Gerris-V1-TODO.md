@@ -76,8 +76,8 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-049. Implement workspace open/close for one root. Validation: Test: second root requires closing first; close releases owned resources. — Evidence: `docs/evidence/G-049.md`
 - [~] G-050. Implement lazy directory enumeration. Validation: Test: expanding one directory does not enumerate descendants or load file contents. — Evidence: `docs/evidence/G-050.md`
 - [x] G-051. Implement file metadata and paginated listing. Validation: Test: deterministic ordering, continuation and invalid cursor rejection. — Evidence: `docs/evidence/G-051.md`
-- [ ] G-052. Implement file and directory creation. Validation: Test: creates inside root, rejects duplicates and escape paths.
-- [ ] G-053. Implement rename and move with open-document identity synchronization. Validation: Test: moved open file retains buffer and version; collision leaves state unchanged.
+- [~] G-052. Implement file and directory creation. Validation: Test: creates inside root, rejects duplicates and escape paths. — Evidence: `docs/evidence/G-052.md`
+- [~] G-053. Implement rename and move with open-document identity synchronization. Validation: Test: moved open file retains buffer and version; collision leaves state unchanged. — Evidence: `docs/evidence/G-053.md`
 - [ ] G-054. Implement copy path with overwrite policy. Validation: Test: copies file/tree contents, rejects self-recursion and collisions.
 - [ ] G-055. Implement delete path with explicit recursive option. Validation: Test: nonempty directory rejected without opt-in; open dirty document protected.
 - [ ] G-056. Implement filesystem watcher with event coalescing. Validation: Integration: create/change/rename observed once logically; burst coalescing and disposal tested.
