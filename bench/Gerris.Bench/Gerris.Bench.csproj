@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- External process measurements (start-up, footprint, process tree, idle CPU) per docs/benchmarks/methodology.md. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Gerris.Bench</RootNamespace>
+  </PropertyGroup>
+</Project>
