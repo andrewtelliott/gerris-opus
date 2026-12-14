@@ -2,5 +2,6 @@
   "id": "html",
   "name": "HTML",
   "extensions": [".html", ".htm"],
-  "grammar": "html"
+  "grammar": "html",
+  "comments": { "block": { "start": "<!--", "end": "-->" } }
 }

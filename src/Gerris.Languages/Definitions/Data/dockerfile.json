@@ -2,5 +2,6 @@
   "id": "dockerfile",
   "name": "Dockerfile",
   "extensions": [".dockerfile"],
-  "fileNames": ["Dockerfile", "Containerfile"]
+  "fileNames": ["Dockerfile", "Containerfile"],
+  "comments": { "line": "#" }
 }

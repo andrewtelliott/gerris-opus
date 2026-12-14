@@ -3,5 +3,7 @@
   "name": "Shell Script",
   "extensions": [".sh", ".bash"],
   "fileNames": [".bashrc", ".bash_profile"],
-  "grammar": "bash"
+  "grammar": "bash",
+  "comments": { "line": "#" },
+  "indentation": { "increaseAfter": ["{"], "decreaseBefore": ["}"] }
 }

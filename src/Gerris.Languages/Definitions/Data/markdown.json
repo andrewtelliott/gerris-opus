@@ -1,5 +1,6 @@
 {
   "id": "markdown",
   "name": "Markdown",
-  "extensions": [".md", ".markdown"]
+  "extensions": [".md", ".markdown"],
+  "comments": { "block": { "start": "<!--", "end": "-->" } }
 }

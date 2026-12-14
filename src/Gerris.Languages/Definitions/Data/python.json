@@ -2,5 +2,7 @@
   "id": "python",
   "name": "Python",
   "extensions": [".py", ".pyi", ".pyw"],
-  "grammar": "python"
+  "grammar": "python",
+  "comments": { "line": "#" },
+  "indentation": { "increaseAfter": [":", "(", "[", "{"], "decreaseBefore": [")", "]", "}"] }
 }

@@ -2,5 +2,7 @@
   "id": "javascript",
   "name": "JavaScript",
   "extensions": [".js", ".mjs", ".cjs"],
-  "grammar": "javascript"
+  "grammar": "javascript",
+  "comments": { "line": "//", "block": { "start": "/*", "end": "*/" } },
+  "indentation": { "increaseAfter": ["{", "(", "["], "decreaseBefore": ["}", ")", "]"] }
 }
