@@ -85,7 +85,7 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-058. Implement ignore and exclusion configuration. Validation: Test: patterns exclude build artifacts and node_modules; explicit file opening remains possible within root. — Evidence: `docs/evidence/G-058.md`
 - [~] G-059. Implement workspace shutdown resource cleanup. Validation: Test: closes watchers, documents and owned providers; repeated close is safe. — Evidence: `docs/evidence/G-059.md`
 - [x] G-060. Implement document search with literal and case options. Validation: Test: matches and offsets correct including Unicode and empty pattern rejection. — Evidence: `docs/evidence/G-060.md`
-- [ ] G-061. Implement regex search with timeout and cancellation. Validation: Test: invalid pattern reported and pathological pattern bounded.
+- [x] G-061. Implement regex search with timeout and cancellation. Validation: Test: invalid pattern reported and pathological pattern bounded. — Evidence: `docs/evidence/G-061.md`
 - [ ] G-062. Implement streaming workspace search. Validation: Test: ignored/binary files skipped; paging and cancellation work without loading workspace contents.
 - [ ] G-063. Implement filename search. Validation: Test: exact, partial and case-sensitive queries return stable bounded results.
 - [ ] G-064. Implement replacement preview. Validation: Test: regex captures and literal replacements produce expected ranges without mutation.
