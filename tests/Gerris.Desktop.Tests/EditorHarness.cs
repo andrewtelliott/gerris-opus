@@ -53,5 +53,8 @@ internal sealed class EditorHarness
         Window.KeyRelease(key, modifiers, PhysicalKey.None, null);
     }
 
+    /// <summary>Presses a gesture taken from the platform's hotkey configuration (key and keyboard modifiers share their bit values).</summary>
+    public void Press(KeyGesture gesture) => Press(gesture.Key, (RawInputModifiers)(int)gesture.KeyModifiers);
+
     public void Close() => Window.Close();
 }

@@ -1,9 +1,12 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
@@ -16,7 +19,8 @@ namespace Gerris.Desktop.Editing;
 /// The code editor control: AvaloniaEdit renders and takes pointer input, but its document is only the
 /// <see cref="DocumentMirror"/> of a core document. AvaloniaEdit's own editing, caret-navigation and undo handlers
 /// are removed and its text area refuses direct edits, so text can only change through the
-/// <see cref="EditorSession"/> (and therefore through the core).
+/// <see cref="EditorSession"/> (and therefore through the core). The session's selection is the one selection:
+/// keys move it here, pointer selections made by AvaloniaEdit are adopted into it, and it is shown back in the view.
 /// </summary>
 internal sealed class CodeEditor : Decorator
 {
@@ -58,6 +62,9 @@ internal sealed class CodeEditor : Decorator
         FontSize = 13,
     };
 
+    /// <summary>True while the selection is being copied between the session and the view, in either direction.</summary>
+    private bool _syncingSelection;
+
     public CodeEditor()
     {
         var area = _editor.TextArea;
@@ -77,6 +84,9 @@ internal sealed class CodeEditor : Decorator
         }
 
         area.TextEntering += OnTextEntering;
+        area.Caret.PositionChanged += (_, _) => AdoptViewSelection();
+        area.SelectionChanged += (_, _) => AdoptViewSelection();
+        AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         Child = _editor;
     }
 
@@ -122,15 +132,98 @@ internal sealed class CodeEditor : Decorator
         }
     }
 
+    /// <summary>Keys reach the editor here, before AvaloniaEdit's text area sees them.</summary>
+    private void OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (Session is { } session && ReferenceEquals(e.Source, TextArea) && Application.Current?.PlatformSettings is { } platform)
+        {
+            e.Handled = HandleKey(session, e, platform.HotkeyConfiguration);
+        }
+    }
+
+    private bool HandleKey(EditorSession session, KeyEventArgs e, PlatformHotkeyConfiguration keys)
+    {
+        if (EditorKeyMap.Matches(keys.SelectAll, e))
+        {
+            session.SelectAll();
+        }
+        else if (EditorKeyMap.Motion(e, keys, out var extend) is { } motion)
+        {
+            session.Move(motion, extend, PageLines);
+        }
+        else
+        {
+            return false;
+        }
+
+        TextArea.Caret.BringCaretToView();
+        return true;
+    }
+
+    /// <summary>Whole lines that fit the viewport, less one line of overlap.</summary>
+    private int PageLines
+    {
+        get
+        {
+            var view = TextArea.TextView;
+            return view.DefaultLineHeight > 0 ? Math.Max(1, (int)(view.Bounds.Height / view.DefaultLineHeight) - 1) : 1;
+        }
+    }
+
     private void ShowSelection()
     {
-        if (Session is not { } session)
+        if (_syncingSelection || Session is not { } session)
         {
             return;
         }
 
-        TextArea.Selection = Selection.Create(TextArea, session.Selection.Anchor, session.Selection.Caret);
-        TextArea.Caret.Offset = session.Selection.Caret;
+        _syncingSelection = true;
+        try
+        {
+            TextArea.Selection = Selection.Create(TextArea, session.Selection.Anchor, session.Selection.Caret);
+            TextArea.Caret.Offset = session.Selection.Caret;
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
+    }
+
+    /// <summary>
+    /// AvaloniaEdit moved its caret or selection itself (pointer click, drag, double click): take that over as the
+    /// session's selection. Its own adjustments while a change is replayed are ignored; the session maps the
+    /// selection through the change and shows it afterwards.
+    /// </summary>
+    private void AdoptViewSelection()
+    {
+        if (_syncingSelection || Session is not { } session || session.Mirror.IsReplaying)
+        {
+            return;
+        }
+
+        var caret = TextArea.Caret.Offset;
+        var view = TextArea.Selection;
+        var adopted = new TextSelection(view.IsEmpty ? caret : TextArea.Document.GetOffset(view.StartPosition.Location), caret);
+        if (adopted == session.Selection)
+        {
+            return;
+        }
+
+        _syncingSelection = true;
+        try
+        {
+            session.Select(adopted);
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
+
+        if (session.Selection != adopted)
+        {
+            // The view stood on a position that is not a valid caret stop; put it where the session snapped to.
+            ShowSelection();
+        }
     }
 
     /// <summary>Tells AvaloniaEdit that none of its text may be edited directly (unlike read-only mode, input methods stay enabled).</summary>
