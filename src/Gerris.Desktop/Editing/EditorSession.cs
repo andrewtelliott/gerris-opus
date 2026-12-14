@@ -1,3 +1,4 @@
+using System.Text;
 using Gerris.Core.Documents;
 using Document = Gerris.Core.Documents.Document;
 
@@ -17,12 +18,16 @@ internal sealed class EditorSession : IDisposable
     /// <summary>Tab stops for vertical caret movement; AvaloniaEdit renders tabs at this width by default.</summary>
     private const int TabWidth = 4;
 
+    private readonly ITextClipboard _clipboard;
     private (DocumentVersion Version, TextSelection Selection)? _own;
     private int? _column;
+    private bool _disposed;
 
-    public EditorSession(Document document)
+    public EditorSession(Document document, ITextClipboard clipboard)
     {
         ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(clipboard);
+        _clipboard = clipboard;
         Document = document;
         Mirror = new DocumentMirror(document);
         Mirror.Replayed += OnReplayed;
@@ -75,8 +80,39 @@ internal sealed class EditorSession : IDisposable
     /// <summary>Removes the selection, or the character behind the caret. False when there was nothing to remove.</summary>
     public bool DeleteForward() => Commit(Keystroke.Delete);
 
+    /// <summary>Puts the selected text on the clipboard. False when nothing is selected (the clipboard is left alone) or the clipboard refused.</summary>
+    public Task<bool> CopyAsync() =>
+        Selection.IsEmpty ? Task.FromResult(false) : _clipboard.SetTextAsync(Mirror.Snapshot.GetText(Selection.Range));
+
+    /// <summary>
+    /// Copies the selected text and then removes it. Nothing is removed unless the clipboard took the text, or if
+    /// the text or the selection changed while the clipboard was busy (what would be removed is no longer what was copied).
+    /// </summary>
+    public async Task<bool> CutAsync()
+    {
+        var selection = Selection;
+        var version = Mirror.Version;
+        if (selection.IsEmpty || !await _clipboard.SetTextAsync(Mirror.Snapshot.GetText(selection.Range)))
+        {
+            return false;
+        }
+
+        return !_disposed && Mirror.Version == version && Selection == selection && Commit(Keystroke.Delete);
+    }
+
+    /// <summary>
+    /// Replaces the selection with the clipboard's text, its line breaks converted to the document's terminator so
+    /// that pasting never mixes terminators. False when the clipboard holds no text.
+    /// </summary>
+    public async Task<bool> PasteAsync()
+    {
+        var text = await _clipboard.GetTextAsync();
+        return !_disposed && !string.IsNullOrEmpty(text) && Commit(Keystroke.Text, WithDocumentNewlines(text));
+    }
+
     public void Dispose()
     {
+        _disposed = true;
         Mirror.Replayed -= OnReplayed;
         Mirror.Dispose();
     }
@@ -124,6 +160,35 @@ internal sealed class EditorSession : IDisposable
         }
 
         SelectionChanged?.Invoke();
+    }
+
+    /// <summary>CR LF, lone CR and lone LF (the line breaks the core knows) each become the document's terminator.</summary>
+    private string WithDocumentNewlines(string text)
+    {
+        if (text.AsSpan().IndexOfAny('\r', '\n') < 0)
+        {
+            return text;
+        }
+
+        var newline = Document.Format.NewlineText;
+        var converted = new StringBuilder(text.Length + 16);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var unit = text[i];
+            if (unit is not ('\r' or '\n'))
+            {
+                converted.Append(unit);
+                continue;
+            }
+
+            converted.Append(newline);
+            if (unit == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
+            {
+                i++;
+            }
+        }
+
+        return converted.ToString();
     }
 
     private enum Keystroke

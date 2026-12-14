@@ -62,11 +62,15 @@ internal sealed class CodeEditor : Decorator
         FontSize = 13,
     };
 
+    private readonly ITextClipboard _clipboard;
+
     /// <summary>True while the selection is being copied between the session and the view, in either direction.</summary>
     private bool _syncingSelection;
 
-    public CodeEditor()
+    /// <param name="clipboard">The clipboard for cut, copy and paste; the platform clipboard of the editor's window when null.</param>
+    public CodeEditor(ITextClipboard? clipboard = null)
     {
+        _clipboard = clipboard ?? new PlatformTextClipboard(this);
         var area = _editor.TextArea;
         area.Template = TextAreaTemplate;
         area.ReadOnlySectionProvider = CoreOwnedText.Instance;
@@ -100,7 +104,7 @@ internal sealed class CodeEditor : Decorator
     public void Open(Document document)
     {
         CloseDocument();
-        Session = new EditorSession(document);
+        Session = new EditorSession(document, _clipboard);
         Session.SelectionChanged += ShowSelection;
         _editor.Document = Session.Mirror.Text;
         ShowSelection();
@@ -150,6 +154,24 @@ internal sealed class CodeEditor : Decorator
 
     private bool HandleKey(EditorSession session, KeyEventArgs e, PlatformHotkeyConfiguration keys)
     {
+        if (EditorKeyMap.Matches(keys.Copy, e))
+        {
+            Complete(session.CopyAsync());
+            return true;
+        }
+
+        if (EditorKeyMap.Matches(keys.Cut, e))
+        {
+            Complete(session.CutAsync());
+            return true;
+        }
+
+        if (EditorKeyMap.Matches(keys.Paste, e))
+        {
+            Complete(session.PasteAsync());
+            return true;
+        }
+
         if (EditorKeyMap.Matches(keys.SelectAll, e))
         {
             session.SelectAll();
@@ -165,6 +187,15 @@ internal sealed class CodeEditor : Decorator
 
         TextArea.Caret.BringCaretToView();
         return true;
+    }
+
+    /// <summary>Clipboard commands end when the platform clipboard answers; the caret is brought into view if the text changed.</summary>
+    private async void Complete(Task<bool> command)
+    {
+        if (await command)
+        {
+            TextArea.Caret.BringCaretToView();
+        }
     }
 
     /// <summary>The editing keys that are not text input. Shift does not change them, except that Shift+Tab is not a tab.</summary>

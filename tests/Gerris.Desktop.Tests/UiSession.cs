@@ -18,9 +18,20 @@ public static class UiSession
     /// <summary>The real application class on the headless platform (found by <see cref="HeadlessUnitTestSession"/> by name).</summary>
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
 
-    public static void Run(Action body)
+    public static void Run(Action body) => Wait(Session.Value.Dispatch(body, CancellationToken.None));
+
+    /// <summary>Like <see cref="Run"/> for a body that awaits; the session keeps the UI thread running until the task ends.</summary>
+    public static void RunAsync(Func<Task> body) =>
+        Wait(Session.Value.Dispatch<bool>(
+            async () =>
+            {
+                await body();
+                return true;
+            },
+            CancellationToken.None));
+
+    private static void Wait(Task run)
     {
-        var run = Session.Value.Dispatch(body, CancellationToken.None);
         if (!run.Wait(Limit))
         {
             Assert.Fail($"The UI test body did not finish within {Limit.TotalSeconds:F0} s.");

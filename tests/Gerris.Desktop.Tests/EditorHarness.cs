@@ -18,6 +18,7 @@ internal sealed class EditorHarness
     public EditorHarness(Document document)
     {
         Document = document;
+        Editor = new CodeEditor(Clipboard);
         Window = new Window { Width = 800, Height = 600, Content = Editor };
         Window.Show();
         UiSession.Pump();
@@ -28,7 +29,10 @@ internal sealed class EditorHarness
 
     public Document Document { get; }
 
-    public CodeEditor Editor { get; } = new();
+    /// <summary>The clipboard the editor cuts, copies and pastes through (never the machine's).</summary>
+    public FakeClipboard Clipboard { get; } = new();
+
+    public CodeEditor Editor { get; }
 
     public Window Window { get; }
 
