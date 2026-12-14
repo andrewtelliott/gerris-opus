@@ -121,6 +121,185 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
         return moved.IsSuccess ? new WorkspaceFiles(root).GetMetadata(to.Value.Relative.Value) : OperationResult<FileEntry>.Failure(moved.Error);
     }
 
+    /// <summary>
+    /// Copies a file, link or directory tree (links inside are recreated as links, never followed). The copy is built
+    /// under a temporary name beside the destination and renamed into place, so a failure part-way leaves nothing
+    /// behind. An existing destination is refused unless <paramref name="overwrite"/> (file over file only); copying
+    /// a directory into itself is refused. Content comes from disk, not from unsaved buffers.
+    /// </summary>
+    public OperationResult<FileEntry> Copy(string source, string destination, bool overwrite = false)
+    {
+        var from = root.ResolveEntry(source);
+        if (!from.IsSuccess)
+        {
+            return OperationResult<FileEntry>.Failure(from.Error);
+        }
+
+        if (!from.Value.Exists || from.Value.Relative.IsRoot)
+        {
+            return OperationResult<FileEntry>.Failure(from.Value.Relative.IsRoot ? ErrorCodes.InvalidArgument : ErrorCodes.NotFound,
+                from.Value.Relative.IsRoot ? "The workspace root cannot be copied." : $"'{source}' does not exist.");
+        }
+
+        var to = root.ResolveEntry(destination);
+        if (!to.IsSuccess)
+        {
+            return OperationResult<FileEntry>.Failure(to.Error);
+        }
+
+        var sourcePath = from.Value.Absolute.Value;
+        var targetPath = to.Value.Absolute.Value;
+        var isLink = new FileInfo(sourcePath).LinkTarget is not null;
+        var isDirectory = !isLink && Directory.Exists(sourcePath);
+        if (to.Value.Relative.IsRoot || to.Value.Relative.IsWithin(from.Value.Relative, root.Rules))
+        {
+            return OperationResult<FileEntry>.Failure(ErrorCodes.InvalidArgument, $"'{from.Value.Relative}' cannot be copied onto or into itself.");
+        }
+
+        if (to.Value.Exists && (!overwrite || isDirectory || Directory.Exists(targetPath)))
+        {
+            return OperationResult<FileEntry>.Failure(ErrorCodes.AlreadyExists,
+                overwrite ? $"'{to.Value.Relative}' exists and only files can be overwritten." : $"'{to.Value.Relative}' already exists.");
+        }
+
+        var parentProblem = CheckAncestors(to.Value.Relative);
+        if (parentProblem is not null)
+        {
+            return OperationResult<FileEntry>.Failure(parentProblem);
+        }
+
+        var parent = Path.GetDirectoryName(targetPath)!;
+        var temporary = Path.Combine(parent, $".gerris-copy-{Guid.NewGuid():N}");
+        var copied = Try(() =>
+        {
+            Directory.CreateDirectory(parent);
+            try
+            {
+                CopyEntry(sourcePath, temporary);
+                MoveEntry(temporary, targetPath, isDirectory, overwrite);
+            }
+            catch
+            {
+                DeleteQuietly(temporary);
+                throw;
+            }
+        });
+        return copied.IsSuccess ? new WorkspaceFiles(root).GetMetadata(to.Value.Relative.Value) : OperationResult<FileEntry>.Failure(copied.Error);
+    }
+
+    /// <summary>
+    /// Deletes a file, link (the link only, never its target) or directory. A non-empty directory needs
+    /// <paramref name="recursive"/>. A dirty open document at or below the path refuses the whole delete
+    /// (<c>invalid_state</c>, reason <c>unsaved_changes</c>); clean open documents there are closed afterwards.
+    /// </summary>
+    public OperationResult<Unit> Delete(string path, bool recursive = false)
+    {
+        var target = root.ResolveEntry(path);
+        if (!target.IsSuccess)
+        {
+            return OperationResult<Unit>.Failure(target.Error);
+        }
+
+        if (target.Value.Relative.IsRoot)
+        {
+            return OperationResult<Unit>.Failure(ErrorCodes.InvalidArgument, "The workspace root cannot be deleted.");
+        }
+
+        if (!target.Value.Exists)
+        {
+            return OperationResult<Unit>.Failure(ErrorCodes.NotFound, $"'{path}' does not exist.");
+        }
+
+        var full = target.Value.Absolute.Value;
+        var isDirectory = Directory.Exists(full) && new FileInfo(full).LinkTarget is null;
+        if (isDirectory && !recursive && Directory.EnumerateFileSystemEntries(full).Any())
+        {
+            return OperationResult<Unit>.Failure(ErrorCodes.InvalidState, $"'{target.Value.Relative}' is not empty; delete it recursively to remove its contents.",
+                new Dictionary<string, string> { ["reason"] = "directory_not_empty" });
+        }
+
+        var affected = documents.OpenDocuments.Where(d => d.Id.Path.IsWithin(target.Value.Relative, root.Rules)).ToList();
+        var dirty = affected.Where(d => d.Document.IsDirty).Select(d => d.Id.ToString()).ToList();
+        if (dirty.Count > 0)
+        {
+            return OperationResult<Unit>.Failure(ErrorCodes.InvalidState, $"Unsaved changes in {string.Join(", ", dirty)}; save or discard them first.",
+                new Dictionary<string, string> { ["reason"] = "unsaved_changes", ["documents"] = string.Join('\n', dirty) });
+        }
+
+        var deleted = Try(() =>
+        {
+            if (isDirectory)
+            {
+                Directory.Delete(full, recursive);
+            }
+            else
+            {
+                File.Delete(full);
+            }
+        });
+        if (!deleted.IsSuccess)
+        {
+            return deleted;
+        }
+
+        foreach (var document in affected)
+        {
+            // Reject: a document edited after the check stays open (its unsaved text is the only copy now).
+            documents.Close(document.Id, DirtyClosePolicy.Reject);
+        }
+
+        return deleted;
+    }
+
+    private static void CopyEntry(string source, string target)
+    {
+        var link = new FileInfo(source).LinkTarget;
+        if (link is not null)
+        {
+            if (Directory.Exists(source))
+            {
+                Directory.CreateSymbolicLink(target, link);
+            }
+            else
+            {
+                File.CreateSymbolicLink(target, link);
+            }
+
+            return;
+        }
+
+        if (!Directory.Exists(source))
+        {
+            File.Copy(source, target);
+            return;
+        }
+
+        Directory.CreateDirectory(target);
+        foreach (var child in Directory.EnumerateFileSystemEntries(source))
+        {
+            CopyEntry(child, Path.Combine(target, Path.GetFileName(child)));
+        }
+    }
+
+    private static void DeleteQuietly(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path) && new FileInfo(path).LinkTarget is null)
+            {
+                Directory.Delete(path, recursive: true);
+            }
+            else
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Best effort: the temporary copy is hidden and named uniquely; the original failure is what gets reported.
+        }
+    }
+
     private static void MoveEntry(string source, string target, bool isDirectory, bool overwrite)
     {
         if (isDirectory)
