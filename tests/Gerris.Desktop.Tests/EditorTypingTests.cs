@@ -133,6 +133,23 @@ public sealed class EditorTypingTests
     }
 
     [TestMethod]
+    public void TypingInFrontOfACombiningMark_LeavesTheCaretOnAValidPositionBehindTheTypedText()
+    {
+        UiSession.Run(() =>
+        {
+            // The typed letter merges with the mark that follows it; the caret must not stay between the two.
+            var editor = new EditorHarness("\u0301z");
+
+            editor.Type("e");
+            AssertText(editor, "e\u0301z", caret: 2);
+
+            editor.Type("f");
+            AssertText(editor, "e\u0301fz", caret: 3);
+            editor.Close();
+        });
+    }
+
+    [TestMethod]
     public void BackspaceAtTheStartAndDeleteAtTheEnd_ChangeNothing()
     {
         UiSession.Run(() =>

@@ -172,7 +172,15 @@ internal sealed class CodeEditor : Decorator
             return true;
         }
 
-        if (EditorKeyMap.Matches(keys.SelectAll, e))
+        if (EditorKeyMap.Matches(keys.Undo, e))
+        {
+            session.Undo();
+        }
+        else if (EditorKeyMap.Matches(keys.Redo, e))
+        {
+            session.Redo();
+        }
+        else if (EditorKeyMap.Matches(keys.SelectAll, e))
         {
             session.SelectAll();
         }

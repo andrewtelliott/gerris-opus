@@ -19,7 +19,11 @@ internal sealed class EditorSession : IDisposable
     private const int TabWidth = 4;
 
     private readonly ITextClipboard _clipboard;
-    private (DocumentVersion Version, TextSelection Selection)? _own;
+
+    /// <summary>The version this session's own pending commit produced, and where its caret goes once that version is replayed.</summary>
+    private (DocumentVersion Version, int Caret)? _own;
+
+    /// <summary>The visual column vertical caret moves aim for.</summary>
     private int? _column;
     private bool _disposed;
 
@@ -80,6 +84,15 @@ internal sealed class EditorSession : IDisposable
     /// <summary>Removes the selection, or the character behind the caret. False when there was nothing to remove.</summary>
     public bool DeleteForward() => Commit(Keystroke.Delete);
 
+    /// <summary>
+    /// Undoes the latest step of the document's history. The history is the core document's: it holds this
+    /// editor's edits and everyone else's (MCP, replace, other views) in commit order. False when it is empty.
+    /// </summary>
+    public bool Undo() => Revert(undo: true);
+
+    /// <summary>Re-applies the step undone last, whoever undid it. False when there is none.</summary>
+    public bool Redo() => Revert(undo: false);
+
     /// <summary>Puts the selected text on the clipboard. False when nothing is selected (the clipboard is left alone) or the clipboard refused.</summary>
     public Task<bool> CopyAsync() =>
         Selection.IsEmpty ? Task.FromResult(false) : _clipboard.SetTextAsync(Mirror.Snapshot.GetText(Selection.Range));
@@ -136,7 +149,7 @@ internal sealed class EditorSession : IDisposable
             var committed = Document.ApplyEdits(Mirror.Version, [edit]);
             if (committed.IsSuccess)
             {
-                _own = (committed.Value.NewVersion, TextSelection.At(TextEditing.CaretAfter(edit)));
+                _own = (committed.Value.NewVersion, TextEditing.CaretAfter(edit));
                 Mirror.Flush();
                 return true;
             }
@@ -145,12 +158,36 @@ internal sealed class EditorSession : IDisposable
         return false;
     }
 
+    private bool Revert(bool undo)
+    {
+        Mirror.Flush();
+        var reverted = undo ? Document.Undo() : Document.Redo();
+        if (!reverted.IsSuccess)
+        {
+            return false;
+        }
+
+        // The caret goes behind the last piece of text the step restored or removed (edits are sorted, in old offsets).
+        var edits = reverted.Value.Edits;
+        var caret = TextEditing.CaretAfter(edits[^1]);
+        for (var i = 0; i < edits.Count - 1; i++)
+        {
+            caret += edits[i].NewText.Length - edits[i].Range.Length;
+        }
+
+        _own = (reverted.Value.NewVersion, caret);
+        Mirror.Flush();
+        return true;
+    }
+
     private void OnReplayed(DocumentChange change)
     {
         _column = null;
         if (_own is { } own && own.Version == change.NewVersion)
         {
-            Selection = own.Selection;
+            // Behind the new text, also when that text merged with what follows it (a letter typed in front of a combining mark).
+            var text = Mirror.Snapshot;
+            Selection = TextSelection.At(TextBoundaries.IsBoundary(text, own.Caret) ? own.Caret : TextBoundaries.Next(text, own.Caret));
             _own = null;
         }
         else
