@@ -1,0 +1,141 @@
+using System.Collections.Concurrent;
+using Gerris.Core.Paths;
+using Gerris.Core.Workspaces;
+using Gerris.TestKit;
+
+namespace Gerris.Core.Tests.Workspaces;
+
+/// <summary>G-056: the real OS watcher (FSEvents on macOS) delivers coalesced logical changes.</summary>
+[TestClass]
+public sealed class WorkspaceWatcherTests
+{
+    private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(150);
+    private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(700);
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    public void Watcher_CreateChangeRenameDelete_EachObservedOnceLogically()
+    {
+        using var fixture = Fixture.Start();
+
+        File.WriteAllText(fixture.Path("a.txt"), "1");
+        File.AppendAllText(fixture.Path("a.txt"), "2");
+        Assert.AreEqual("Created a.txt", fixture.NextLogical());
+
+        File.AppendAllText(fixture.Path("a.txt"), "3");
+        File.AppendAllText(fixture.Path("a.txt"), "4");
+        Assert.AreEqual("Changed a.txt", fixture.NextLogical());
+
+        File.Move(fixture.Path("a.txt"), fixture.Path("b.txt"));
+        Assert.AreEqual("Renamed a.txt->b.txt", fixture.NextLogical());
+
+        File.Delete(fixture.Path("b.txt"));
+        Assert.AreEqual("Deleted b.txt", fixture.NextLogical());
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    public void Watcher_BurstOfWrites_CoalescesIntoOneChange()
+    {
+        using var fixture = Fixture.Start();
+        File.WriteAllText(fixture.Path("burst.log"), string.Empty);
+        Assert.AreEqual("Created burst.log", fixture.NextLogical());
+
+        for (var i = 0; i < 200; i++)
+        {
+            File.AppendAllText(fixture.Path("burst.log"), $"line {i}\n");
+        }
+
+        Assert.AreEqual("Changed burst.log", fixture.NextLogical());
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    public void Watcher_ContinuousWrites_StillFlushWithinMaxDelay()
+    {
+        using var fixture = Fixture.Start(maxDelay: TimeSpan.FromMilliseconds(500));
+        File.WriteAllText(fixture.Path("stream.log"), string.Empty);
+        Assert.AreEqual("Created stream.log", fixture.NextLogical());
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        while (fixture.BatchCount == 1 && stopwatch.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            File.AppendAllText(fixture.Path("stream.log"), "x"); // every 20 ms: never quiet for 150 ms
+            Thread.Sleep(20);
+        }
+
+        Assert.AreEqual(2, fixture.BatchCount, "A batch must flush despite continuous writes.");
+        Assert.IsLessThan(TimeSpan.FromSeconds(3), stopwatch.Elapsed);
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    public void Dispose_StopsDeliveryAndIsIdempotent()
+    {
+        var fixture = Fixture.Start();
+        File.WriteAllText(fixture.Path("before.txt"), "x");
+        Assert.AreEqual("Created before.txt", fixture.NextLogical());
+
+        fixture.Watcher.Dispose();
+        fixture.Watcher.Dispose();
+        File.WriteAllText(fixture.Path("after.txt"), "x");
+        Thread.Sleep(Settle);
+
+        Assert.AreEqual(1, fixture.BatchCount, "Nothing may be delivered after Dispose.");
+        fixture.Dispose();
+    }
+
+    private sealed class Fixture : IDisposable
+    {
+        private readonly TempWorkspace _temp;
+        private readonly BlockingCollection<IReadOnlyList<FileChange>> _batches = [];
+        private int _batchCount;
+
+        private Fixture(TempWorkspace temp, WorkspaceWatcher watcher)
+        {
+            _temp = temp;
+            Watcher = watcher;
+            Watcher.Changed += batch =>
+            {
+                Interlocked.Increment(ref _batchCount);
+                _batches.Add(batch);
+            };
+        }
+
+        public WorkspaceWatcher Watcher { get; }
+
+        public int BatchCount => Volatile.Read(ref _batchCount);
+
+        public static Fixture Start(TimeSpan? maxDelay = null)
+        {
+            var temp = TempWorkspace.Create();
+            temp.CreateDirectory("proj");
+            var root = WorkspaceRoot.Open(temp.PathOf("proj")).Value;
+            var fixture = new Fixture(temp, new WorkspaceWatcher(root, Quiet, maxDelay));
+            Thread.Sleep(300); // let the OS stream start before the test acts
+            return fixture;
+        }
+
+        public string Path(string relative) => _temp.PathOf("proj/" + relative);
+
+        /// <summary>The next batch, after verifying nothing else arrives during a settle period (so duplicates would show).</summary>
+        public string NextLogical()
+        {
+            Assert.IsTrue(_batches.TryTake(out var batch, TimeSpan.FromSeconds(10)), "No change batch arrived.");
+            Thread.Sleep(Settle);
+            var all = batch.ToList();
+            while (_batches.TryTake(out var extra))
+            {
+                all.AddRange(extra);
+            }
+
+            return string.Join("; ", all.Select(c => c.Kind == FileChangeKind.Renamed ? $"Renamed {c.OldPath!.Value.Value}->{c.Path.Value}" : $"{c.Kind} {c.Path.Value}"));
+        }
+
+        public void Dispose()
+        {
+            Watcher.Dispose();
+            _temp.Dispose();
+        }
+    }
+}
