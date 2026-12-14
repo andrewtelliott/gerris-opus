@@ -77,6 +77,7 @@ public sealed partial class DebugSessionInitializeTests
         var adapter = new FakeDebugAdapter();
         await using var session = NewSession(adapter);
         await session.HandshakeAsync(adapter, """{"supportsSetVariable":true,"supportsStepBack":false}""");
+        await adapter.StopAsync(session);
 
         var rejected = await session.RequestAsync(command, Json("""{"threadId":1}"""));
         var supported = session.RequestAsync("setVariable", Json("""{"variablesReference":5,"name":"count","value":"2"}"""));
@@ -111,6 +112,7 @@ public sealed partial class DebugSessionInitializeTests
             }
         };
         await session.HandshakeAsync(adapter, """{"supportsSetVariable":true,"supportsRestartFrame":true}""");
+        await adapter.StopAsync(session);
         var before = await session.RequestAsync("stepBack", Json("""{"threadId":1}"""));
 
         await adapter.EventAsync("capabilities", """{"capabilities":{"supportsStepBack":true,"supportsRestartFrame":false}}""");
@@ -177,15 +179,15 @@ public sealed partial class DebugSessionInitializeTests
         await session.HandshakeAsync(adapter, """{"supportsSetVariable":true}""");
 
         var second = await session.InitializeAsync().WaitAsync(Patience);
-        var following = session.RequestAsync("threads");
+        var following = session.RequestAsync("disconnect");
         var next = await adapter.ReceiveAsync();
+        await adapter.RespondAsync(next);
+        await following.WaitAsync(Patience);
 
         Assert.AreEqual(ErrorCodes.InvalidState, second.Error!.Code);
         Assert.AreEqual("already_initialized", second.Error.Details!["reason"]);
-        Assert.AreEqual("threads", next.Command);
+        Assert.AreEqual("disconnect", next.Command);
         Assert.AreEqual(2, next.Seq);
-        await adapter.RespondAsync(next, """{"threads":[]}""");
-        await following.WaitAsync(Patience);
     }
 
     [TestMethod]

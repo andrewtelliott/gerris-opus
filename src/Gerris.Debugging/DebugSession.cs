@@ -25,7 +25,13 @@ public sealed record DebugSessionOptions
 /// <summary>
 /// One debug session with one debug adapter, over the adapter's output and input streams (not owned).
 /// Follows the Debug Adapter Protocol 1.71 (https://microsoft.github.io/debug-adapter-protocol/specification,
-/// captured 2026-12-14). Thread-safe; events are raised on the connection's read loop and must not block.
+/// captured 2026-12-14). Thread-safe; events are raised in order and their handlers must not block.
+/// <para>
+/// <see cref="State"/> follows <see cref="DebugSessionStateMachine"/>: <c>stopped</c>, <c>continued</c> and
+/// <c>terminated</c> events, successful requests that imply execution continues (<c>continue</c>, the step
+/// requests), a successful <c>disconnect</c> and the end of the connection drive it. Requests that are illegal
+/// in the current state are rejected without contacting the adapter.
+/// </para>
 /// </summary>
 public sealed class DebugSession : IAsyncDisposable
 {
@@ -33,7 +39,9 @@ public sealed class DebugSession : IAsyncDisposable
     private readonly DapConnection _connection;
     private readonly DebugSessionOptions _options;
     private DebugAdapterCapabilities _capabilities = DebugAdapterCapabilities.None;
+    private DebugSessionState _state = DebugSessionState.Starting;
     private OperationError? _initializeError;
+    private bool _configurable;
     private bool _initializeSent;
     private bool _initialized;
 
@@ -44,10 +52,27 @@ public sealed class DebugSession : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(configuration);
         Configuration = configuration;
         _options = options ?? new DebugSessionOptions();
-        _connection = new DapConnection(fromAdapter, toAdapter, OnEvent, _ => { }, _options.Time);
+        _connection = new DapConnection(fromAdapter, toAdapter, OnEvent, _ => Apply(DebugSessionTrigger.Terminated), _options.Time);
     }
 
     public DebugConfiguration Configuration { get; }
+
+    public DebugSessionState State
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _state;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Raised for every change of <see cref="State"/>, in transition order, while the session's lock is held:
+    /// handlers must return quickly and must not wait for the session.
+    /// </summary>
+    public event Action<DebugSessionStateChange>? StateChanged;
 
     /// <summary>
     /// What the adapter supports: empty until <c>initialize</c> is answered, then the adapter's response as updated
@@ -116,9 +141,12 @@ public sealed class DebugSession : IAsyncDisposable
 
     /// <summary>
     /// Sends a request to the adapter and returns the response body. Rejected without contacting the adapter when
-    /// the session is not initialized (<c>invalid_state</c>) or the adapter did not report the capability the
-    /// request depends on (<c>unsupported</c>, details <c>reason=capability_missing</c>, <c>command</c>,
-    /// <c>capability</c>). A null <paramref name="timeout"/> uses <see cref="DebugSessionOptions.RequestTimeout"/>.
+    /// the adapter did not report the capability the request depends on (<c>unsupported</c>, details
+    /// <c>reason=capability_missing</c>, <c>command</c>, <c>capability</c>) or the request is illegal now
+    /// (<c>invalid_state</c>, details <c>reason</c> = <c>not_initialized</c>, <c>lifecycle_command</c>,
+    /// <c>illegal_in_state</c> with <c>state</c>, or <c>not_configurable</c> for a configuration request before the
+    /// adapter's <c>initialized</c> event). A null <paramref name="timeout"/> uses
+    /// <see cref="DebugSessionOptions.RequestTimeout"/>.
     /// </summary>
     public Task<OperationResult<JsonElement>> RequestAsync(
         string command,
@@ -129,7 +157,7 @@ public sealed class DebugSession : IAsyncDisposable
         ArgumentException.ThrowIfNullOrEmpty(command);
         return Reject(command) is { } rejection
             ? Task.FromResult(OperationResult<JsonElement>.Failure(rejection))
-            : _connection.RequestAsync(command, arguments, timeout ?? _options.RequestTimeout, cancellationToken);
+            : _connection.RequestAsync(command, arguments, timeout ?? _options.RequestTimeout, cancellationToken, StateEffect(command));
     }
 
     public ValueTask DisposeAsync() => _connection.DisposeAsync();
@@ -142,10 +170,14 @@ public sealed class DebugSession : IAsyncDisposable
         }
 
         bool initialized;
+        bool configurable;
+        DebugSessionState state;
         DebugAdapterCapabilities capabilities;
         lock (_gate)
         {
             initialized = _initialized;
+            configurable = _configurable;
+            state = _state;
             capabilities = _capabilities;
         }
 
@@ -166,7 +198,80 @@ public sealed class DebugSession : IAsyncDisposable
             });
         }
 
+        if (!DebugSessionStateMachine.Allows(state, command))
+        {
+            var stateName = state.ToString().ToLowerInvariant();
+            return new OperationError(ErrorCodes.InvalidState, $"'{command}' is not allowed while the debug session is {stateName}.", new Dictionary<string, string>
+            {
+                ["reason"] = "illegal_in_state",
+                ["command"] = command,
+                ["state"] = stateName,
+            });
+        }
+
+        if (!configurable && DebugSessionStateMachine.IsConfigurationRequest(command))
+        {
+            return InvalidState("not_configurable", $"'{command}' cannot be sent before the debug adapter has sent the initialized event.");
+        }
+
         return null;
+    }
+
+    /// <summary>What a successful response to <paramref name="command"/> means for the session state.</summary>
+    private Action<OperationResult<JsonElement>>? StateEffect(string command)
+    {
+        switch (command)
+        {
+            case DapCommands.Disconnect:
+                return OnDisconnectResponse;
+
+            // "a debug adapter is not expected to send [the continued] event in response to a request that
+            // implies that execution continues"; the step requests answer first and report `stopped` afterwards.
+            case "continue" or "reverseContinue" or "next" or "stepIn" or "stepOut" or "stepBack":
+                return OnResumeResponse;
+
+            default:
+                return null;
+        }
+    }
+
+    private void OnDisconnectResponse(OperationResult<JsonElement> response)
+    {
+        if (response.IsSuccess)
+        {
+            Apply(DebugSessionTrigger.Terminated);
+        }
+    }
+
+    private void OnResumeResponse(OperationResult<JsonElement> response)
+    {
+        if (response.IsSuccess && !LeavesThreadsStopped(response.Value))
+        {
+            Apply(DebugSessionTrigger.Resumed);
+        }
+    }
+
+    /// <summary>
+    /// <c>allThreadsContinued: false</c> (continue response, continued event): "not all threads were resumed", so
+    /// a suspended thread remains and the session stays stopped.
+    /// </summary>
+    private static bool LeavesThreadsStopped(JsonElement body) =>
+        body.ValueKind == JsonValueKind.Object
+        && body.TryGetProperty("allThreadsContinued", out var allThreadsContinued)
+        && allThreadsContinued.ValueKind == JsonValueKind.False;
+
+    /// <summary>Applies a trigger if the state machine allows it; illegal triggers change nothing.</summary>
+    private void Apply(DebugSessionTrigger trigger)
+    {
+        lock (_gate)
+        {
+            if (DebugSessionStateMachine.TryTransition(_state, trigger, out var next) && next != _state)
+            {
+                var change = new DebugSessionStateChange(_state, next, trigger);
+                _state = next;
+                StateChanged?.Invoke(change);
+            }
+        }
     }
 
     /// <summary>Runs on the read loop, so the capabilities are in place before any later message is handled.</summary>
@@ -194,6 +299,30 @@ public sealed class DebugSession : IAsyncDisposable
     {
         switch (message.Event)
         {
+            case "initialized":
+                lock (_gate)
+                {
+                    _configurable = true;
+                }
+
+                break;
+
+            case "stopped":
+                Apply(DebugSessionTrigger.Stopped);
+                break;
+
+            case "continued":
+                if (!LeavesThreadsStopped(message.Body))
+                {
+                    Apply(DebugSessionTrigger.Resumed);
+                }
+
+                break;
+
+            case "terminated":
+                Apply(DebugSessionTrigger.Terminated);
+                break;
+
             case "capabilities":
                 // "Only changed capabilities need to be included, all other capabilities keep their values."
                 // The event is a hint, so one that does not match the specification is ignored.
