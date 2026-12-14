@@ -48,9 +48,9 @@ public sealed class TerminalSession
     private readonly Lock _sizeGate = new();
     private readonly Lock _replyGate = new();
     private readonly Lock _signalGate = new();
+    private readonly string _initialTitle;
     private TaskCompletionSource _outputSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _outputEnded;
-    private readonly string _initialTitle;
     private Task _replies = Task.CompletedTask;
     private TerminalSize _size;
     private int _closed;
