@@ -184,9 +184,9 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-157. Define DAP launch configuration and capability model. Validation: Test: valid launch/attach configurations round-trip; invalid type and required fields rejected. — Evidence: `docs/evidence/G-157.md`
 - [x] G-158. Implement DAP framed message reader/writer. Validation: Test: fragmented packets, multiple packets, invalid length and unexpected EOF handled. — Evidence: `docs/evidence/G-158.md`
 - [x] G-159. Implement DAP request correlation and event routing. Validation: Test: responses and events interleave without lost requests; timeout and disconnect resolve pending operations. — Evidence: `docs/evidence/G-159.md`
-- [ ] G-160. Implement DAP initialize and capability negotiation. Validation: Test: fake adapter reports supportsSetVariable and other flags; unsupported operations return structured errors.
-- [ ] G-161. Implement debugger session state machine. Validation: Test: legal transitions from starting to running/stopped/terminated; illegal operations rejected.
-- [ ] G-162. Implement launch and configurationDone sequence. Validation: Test: fake adapter verifies initialize, launch, breakpoint setup and configurationDone ordering without deadlock.
+- [x] G-160. Implement DAP initialize and capability negotiation. Validation: Test: fake adapter reports supportsSetVariable and other flags; unsupported operations return structured errors. — Evidence: `docs/evidence/G-160.md`
+- [x] G-161. Implement debugger session state machine. Validation: Test: legal transitions from starting to running/stopped/terminated; illegal operations rejected. — Evidence: `docs/evidence/G-161.md`
+- [x] G-162. Implement launch and configurationDone sequence. Validation: Test: fake adapter verifies initialize, launch, breakpoint setup and configurationDone ordering without deadlock. — Evidence: `docs/evidence/G-162.md`
 - [ ] G-163. Implement attach-to-process debugging. Validation: Test: attach request carries selected process ID and capabilities; failed attach leaves no active session.
 - [ ] G-164. Implement stop and restart debugging. Validation: Test: disconnect/terminate obey ownership; restart restores configuration and breakpoints.
 - [ ] G-165. Implement source breakpoint store. Validation: Test: add/remove/enable/disable breakpoints keyed by canonical path and line; no duplicates.
