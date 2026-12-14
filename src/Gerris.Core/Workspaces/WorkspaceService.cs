@@ -1,6 +1,7 @@
 using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
+using Gerris.Core.Search;
 
 namespace Gerris.Core.Workspaces;
 
@@ -17,6 +18,7 @@ public sealed class Workspace
         Documents = new DocumentRegistry(root, limits);
         Files = new WorkspaceFiles(root, exclusions);
         Operations = new FileOperations(root, Documents);
+        Search = new WorkspaceSearch(root, exclusions, Documents, limits);
     }
 
     public WorkspaceRoot Root { get; }
@@ -29,6 +31,8 @@ public sealed class Workspace
     public WorkspaceFiles Files { get; }
 
     public FileOperations Operations { get; }
+
+    public WorkspaceSearch Search { get; }
 
     /// <summary>External-change reconciliation for open documents; null when the workspace was opened without watching.</summary>
     public ExternalChangeMonitor? ExternalChanges { get; internal set; }
