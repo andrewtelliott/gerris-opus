@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Scriptable child process for process/terminal/protocol tests (G-015). Launched through Gerris.TestKit.FakeProcess. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>gerris-fake-process</AssemblyName>
+    <RootNamespace>Gerris.FakeProcess</RootNamespace>
+  </PropertyGroup>
+</Project>

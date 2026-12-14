@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Xml.Linq;
+using Gerris.TestKit;
 
 namespace Gerris.Architecture.Tests;
 
@@ -46,7 +47,7 @@ public sealed class ProjectBoundaryTests
     [DataRow("Gerris.Headless", "gerris-headless")]
     public void DependencyManifest_CoreAndHeadless_HasNoAvaloniaPackages(string project, string assemblyName)
     {
-        var depsPath = Path.Combine(Repo.Root, "src", project, "bin", Repo.Configuration, "net10.0", assemblyName + ".deps.json");
+        var depsPath = Path.Combine(RepoPaths.Root, "src", project, "bin", RepoPaths.Configuration, "net10.0", assemblyName + ".deps.json");
         using var deps = JsonDocument.Parse(File.ReadAllText(depsPath));
 
         var libraries = deps.RootElement.GetProperty("libraries").EnumerateObject().Select(p => p.Name).ToList();
@@ -57,7 +58,7 @@ public sealed class ProjectBoundaryTests
     [TestMethod]
     public void ProjectReferences_AllSourceProjects_FollowAllowedLayering()
     {
-        var projects = Directory.GetFiles(Path.Combine(Repo.Root, "src"), "*.csproj", SearchOption.AllDirectories);
+        var projects = Directory.GetFiles(Path.Combine(RepoPaths.Root, "src"), "*.csproj", SearchOption.AllDirectories);
         CollectionAssert.AreEquivalent(AllowedReferences.Keys.ToList(), projects.Select(Path.GetFileNameWithoutExtension).ToList());
 
         foreach (var project in projects)
@@ -103,25 +104,4 @@ public sealed class ProjectBoundaryTests
 
     private static bool IsFramework(string name) =>
         name is "netstandard" or "mscorlib" || name.StartsWith("System", StringComparison.Ordinal) || name.StartsWith("Microsoft.", StringComparison.Ordinal);
-}
-
-internal static class Repo
-{
-    public static string Root { get; } = FindRoot();
-
-    public static string Configuration { get; } =
-        new DirectoryInfo(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)).Parent!.Name;
-
-    private static string FindRoot()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "Gerris.slnx")))
-            {
-                return dir.FullName;
-            }
-        }
-
-        throw new InvalidOperationException("Repository root (Gerris.slnx) not found.");
-    }
 }

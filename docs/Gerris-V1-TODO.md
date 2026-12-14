@@ -38,9 +38,9 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-011. Select dependencies and record feasibility decisions. Validation: Gate: review measurements and licenses, identify failed targets and blockers; stop affected implementation until viable approach is established. — Evidence: `docs/decisions/G-011-feasibility-gate.md` (blockers B1–B8; release gates unmet)
 - [~] G-012. Create solution and component project boundaries. Validation: Test/build: compile on supported OSes; verify core and headless transitive references exclude Avalonia. — Evidence: `docs/evidence/G-012.md` (Windows compile/run not run)
 - [x] G-013. Set up MSTest projects and test naming conventions. Validation: Test: intentionally failing fixture produces nonzero exit, then remove failure and verify clean run. — Evidence: `docs/evidence/G-013.md`
-- [ ] G-014. Create deterministic temporary workspace fixture. Validation: Test: parallel fixtures do not share paths; dispose cleans created files.
-- [ ] G-015. Create process test fixture with controllable stdin/stdout/stderr and exit. Validation: Test: fixture emits expected streams, accepts input and exits with requested code.
-- [ ] G-016. Create in-memory protocol transport fixture. Validation: Test: exchange framed requests/responses and simulate disconnect without timing sleeps.
+- [x] G-014. Create deterministic temporary workspace fixture. Validation: Test: parallel fixtures do not share paths; dispose cleans created files. — Evidence: `docs/evidence/G-014.md`
+- [x] G-015. Create process test fixture with controllable stdin/stdout/stderr and exit. Validation: Test: fixture emits expected streams, accepts input and exits with requested code. — Evidence: `docs/evidence/G-015.md`
+- [x] G-016. Create in-memory protocol transport fixture. Validation: Test: exchange framed requests/responses and simulate disconnect without timing sleeps. — Evidence: `docs/evidence/G-016.md`
 - [ ] G-017. Define document IDs and canonical workspace-relative paths. Validation: Test: normalized equivalent paths resolve to same ID under platform case rules; different files stay distinct.
 - [ ] G-018. Define immutable text ranges and document version values. Validation: Test: invalid ranges rejected and versions increase monotonically.
 - [ ] G-019. Define shared operation result and structured error format. Validation: Test: success/error JSON round-trips with stable codes and no stack trace leakage.

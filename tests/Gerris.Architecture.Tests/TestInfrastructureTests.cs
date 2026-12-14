@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Gerris.TestKit;
 
 namespace Gerris.Architecture.Tests;
 
@@ -60,7 +61,7 @@ public sealed class TestInfrastructureTests
 
     private static (int ExitCode, string Output) RunDotnetTest(string directory)
     {
-        var psi = new ProcessStartInfo(DotnetHost())
+        var psi = new ProcessStartInfo(RepoPaths.DotnetHost)
         {
             WorkingDirectory = directory,
             RedirectStandardOutput = true,
@@ -78,9 +79,4 @@ public sealed class TestInfrastructureTests
         process.WaitForExit();
         return (process.ExitCode, stdout + stderr.Result);
     }
-
-    private static string DotnetHost() =>
-        Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host
-            ? host
-            : Path.Combine(Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? Path.Combine(Repo.Root, ".dotnet"), OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
 }

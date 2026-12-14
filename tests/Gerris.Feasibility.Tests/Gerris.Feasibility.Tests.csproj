@@ -7,5 +7,6 @@
   <ItemGroup>
     <!-- Build-order only: the MCP test launches the prototype host as a separate process. -->
     <ProjectReference Include="..\..\prototypes\Gerris.Proto.Headless\Gerris.Proto.Headless.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Gerris.TestKit\Gerris.TestKit.csproj" />
   </ItemGroup>
 </Project>

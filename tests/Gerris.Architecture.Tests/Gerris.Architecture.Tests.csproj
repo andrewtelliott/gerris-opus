@@ -4,5 +4,6 @@
     <ProjectReference Include="..\..\src\Gerris.Core\Gerris.Core.csproj" />
     <ProjectReference Include="..\..\src\Gerris.Headless\Gerris.Headless.csproj" />
     <ProjectReference Include="..\..\src\Gerris.Desktop\Gerris.Desktop.csproj" />
+    <ProjectReference Include="..\Gerris.TestKit\Gerris.TestKit.csproj" />
   </ItemGroup>
 </Project>

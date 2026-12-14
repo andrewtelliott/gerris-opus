@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Shared deterministic test fixtures (docs/testing.md). Framework-agnostic: no MSTest dependency. -->
+  <PropertyGroup>
+    <RootNamespace>Gerris.TestKit</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Build-order only: FakeProcess is launched as a separate executable. -->
+    <ProjectReference Include="..\Gerris.FakeProcess\Gerris.FakeProcess.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>
