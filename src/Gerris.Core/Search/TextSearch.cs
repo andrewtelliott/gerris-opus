@@ -16,6 +16,16 @@ public readonly record struct SearchMatch(TextRange Range, int Line);
 /// <param name="Truncated">More matches exist beyond the requested maximum.</param>
 public sealed record SearchResult(IReadOnlyList<SearchMatch> Matches, bool Truncated);
 
+/// <summary>One proposed replacement: the matched range (snapshot coordinates), its text now, and its text after.</summary>
+public sealed record ReplacementItem(TextRange Range, int Line, string OriginalText, string NewText);
+
+/// <param name="Truncated">More matches exist beyond the requested maximum (only the listed ones would be replaced).</param>
+public sealed record ReplacementPreview(IReadOnlyList<ReplacementItem> Items, bool Truncated)
+{
+    /// <summary>The replacements as one non-overlapping edit batch in snapshot coordinates.</summary>
+    public IReadOnlyList<Documents.TextEdit> ToEdits() => [.. Items.Select(i => new Documents.TextEdit(i.Range, i.NewText))];
+}
+
 /// <summary>Convenience entry: compile <see cref="SearchQuery"/> once and search one snapshot.</summary>
 public static class TextSearch
 {
@@ -90,6 +100,65 @@ public sealed class SearchPattern
         }
     }
 
+    /// <summary>
+    /// What replacing every match with <paramref name="replacement"/> would produce, without changing anything. Literal
+    /// queries insert <paramref name="replacement"/> verbatim; regex queries apply .NET substitutions ($1, ${name}, $0, $$).
+    /// </summary>
+    public OperationResult<ReplacementPreview> PreviewReplace(TextSnapshot text, string replacement, int maxMatches = TextSearch.DefaultMaxMatches, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(replacement);
+        if (_regex is null)
+        {
+            var found = FindAll(text, maxMatches, cancellationToken);
+            return found.IsSuccess
+                ? OperationResult.Success(new ReplacementPreview([.. found.Value.Matches.Select(m => new ReplacementItem(m.Range, m.Line, text.GetText(m.Range), replacement))], found.Value.Truncated))
+                : OperationResult<ReplacementPreview>.Failure(found.Error);
+        }
+
+        if (maxMatches < 1)
+        {
+            return OperationResult<ReplacementPreview>.Failure(ErrorCodes.InvalidArgument, "The match limit must be positive.");
+        }
+
+        if (text.Length > MaxRegexTextLength)
+        {
+            return OperationResult<ReplacementPreview>.Failure(ErrorCodes.LimitExceeded,
+                $"Regular expression replace is limited to {MaxRegexTextLength} characters; this document has {text.Length}.");
+        }
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var input = text.GetText();
+            var items = new List<ReplacementItem>();
+            var nextAllowed = 0;
+            for (var match = _regex.Match(input); match.Success; match = match.NextMatch())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var (start, end) = WidenToSurrogatePairs(input, match.Index, match.Index + match.Length);
+                if (start < nextAllowed && end > start)
+                {
+                    continue;
+                }
+
+                if (items.Count == maxMatches)
+                {
+                    return OperationResult.Success(new ReplacementPreview(items, Truncated: true));
+                }
+
+                items.Add(new ReplacementItem(TextRange.FromStartLength(start, end - start), text.GetLineIndex(start), input[start..end], match.Result(replacement)));
+                nextAllowed = end;
+            }
+
+            return OperationResult.Success(new ReplacementPreview(items, Truncated: false));
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or RegexMatchTimeoutException)
+        {
+            return OperationResult<ReplacementPreview>.Failure(OperationError.FromException(exception));
+        }
+    }
+
     public OperationResult<SearchResult> FindAll(TextSnapshot text, int maxMatches = TextSearch.DefaultMaxMatches, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -123,18 +192,7 @@ public sealed class SearchPattern
         foreach (var match in regex.EnumerateMatches(input))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var start = match.Index;
-            var end = match.Index + match.Length;
-            if (start > 0 && start < input.Length && char.IsLowSurrogate(input[start]) && char.IsHighSurrogate(input[start - 1]))
-            {
-                start--;
-            }
-
-            if (end > 0 && end < input.Length && char.IsHighSurrogate(input[end - 1]) && char.IsLowSurrogate(input[end]))
-            {
-                end++;
-            }
-
+            var (start, end) = WidenToSurrogatePairs(input, match.Index, match.Index + match.Length);
             if (start < nextAllowed && end > start)
             {
                 continue; // widening made it a duplicate of the previous match
@@ -234,6 +292,22 @@ public sealed class SearchPattern
         }
 
         return OperationResult.Success(new SearchResult(matches, Truncated: false));
+    }
+
+    /// <summary>A regex match may cut a surrogate pair (".") — widen it to whole pairs so edits keep text well-formed.</summary>
+    private static (int Start, int End) WidenToSurrogatePairs(string input, int start, int end)
+    {
+        if (start > 0 && start < input.Length && char.IsLowSurrogate(input[start]) && char.IsHighSurrogate(input[start - 1]))
+        {
+            start--;
+        }
+
+        if (end > 0 && end < input.Length && char.IsHighSurrogate(input[end - 1]) && char.IsLowSurrogate(input[end]))
+        {
+            end++;
+        }
+
+        return (start, end);
     }
 
     /// <summary>Adds a match; true when the limit is exceeded (the match is then not added).</summary>

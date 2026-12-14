@@ -88,7 +88,7 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-061. Implement regex search with timeout and cancellation. Validation: Test: invalid pattern reported and pathological pattern bounded. — Evidence: `docs/evidence/G-061.md`
 - [~] G-062. Implement streaming workspace search. Validation: Test: ignored/binary files skipped; paging and cancellation work without loading workspace contents. — Evidence: `docs/evidence/G-062.md`
 - [x] G-063. Implement filename search. Validation: Test: exact, partial and case-sensitive queries return stable bounded results. — Evidence: `docs/evidence/G-063.md`
-- [ ] G-064. Implement replacement preview. Validation: Test: regex captures and literal replacements produce expected ranges without mutation.
+- [x] G-064. Implement replacement preview. Validation: Test: regex captures and literal replacements produce expected ranges without mutation. — Evidence: `docs/evidence/G-064.md`
 - [ ] G-065. Implement document replacement via edit batches. Validation: Test: replace-all is one undoable change; stale preview rejected.
 - [ ] G-066. Implement workspace replacement transaction. Validation: Test: conflict in one file rejects staged edits; preview and explicit save policy verified.
 - [ ] G-067. Implement desktop shell with editor, explorer and bottom panel. Validation: UI integration: launch and verify regions exist; no providers activated in empty workspace.
