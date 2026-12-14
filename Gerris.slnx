@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/bench/">
+    <Project Path="bench/Gerris.Fixtures/Gerris.Fixtures.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Gerris.Fixtures.Tests/Gerris.Fixtures.Tests.csproj" />
+  </Folder>
+</Solution>

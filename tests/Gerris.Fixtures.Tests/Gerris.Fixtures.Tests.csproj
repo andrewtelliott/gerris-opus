@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\bench\Gerris.Fixtures\Gerris.Fixtures.csproj" />
+  </ItemGroup>
+</Project>

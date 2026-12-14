@@ -26,8 +26,8 @@ Each line is a single task with its validation. Test means an automated MSTest u
 Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evidence: `docs/evidence/G-NNN.md`.
 
 - [x] G-001. Audit existing repository, projects, dependencies, tests and docs. Validation: Audit: record present/missing capabilities, build/test results and reuse decisions in docs; reconcile this backlog without deleting unmet requirements. — Evidence: `docs/audit/G-001-audit.md`
-- [ ] G-002. Define benchmark fixtures: empty workspace, mixed web solution, 100 MB file and 100k-file tree. Validation: Test fixture generators produce deterministic counts and sizes; record machine/OS/runtime and measurement methodology.
-- [ ] G-003. Measure VS Code baseline with equivalent enabled providers and fixtures. Validation: Benchmark: record cold start, footprint, process tree, typing, scrolling and idle CPU on macOS and Windows where available.
+- [x] G-002. Define benchmark fixtures: empty workspace, mixed web solution, 100 MB file and 100k-file tree. Validation: Test fixture generators produce deterministic counts and sizes; record machine/OS/runtime and measurement methodology. — Evidence: `docs/evidence/G-002.md`
+- [!] G-003. Measure VS Code baseline with equivalent enabled providers and fixtures. Validation: Benchmark: record cold start, footprint, process tree, typing, scrolling and idle CPU on macOS and Windows where available. — Evidence: `docs/evidence/G-003.md`
 - [ ] G-004. Prototype minimal Avalonia desktop on native ARM64 macOS and Windows. Validation: Benchmark release startup and empty process memory; record native architecture and compare against budgets.
 - [ ] G-005. Prototype AvaloniaEdit with headless-compatible text storage and viewport rendering. Validation: Benchmark localized edits, viewport and large files; document whether one authoritative buffer is possible without full-document copying.
 - [ ] G-006. Prototype native Tree-sitter binding and grammar loading. Validation: Test parse and incremental edit on both platforms; verify native binaries and licenses.
