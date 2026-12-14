@@ -91,8 +91,8 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-064. Implement replacement preview. Validation: Test: regex captures and literal replacements produce expected ranges without mutation. — Evidence: `docs/evidence/G-064.md`
 - [x] G-065. Implement document replacement via edit batches. Validation: Test: replace-all is one undoable change; stale preview rejected. — Evidence: `docs/evidence/G-065.md`
 - [x] G-066. Implement workspace replacement transaction. Validation: Test: conflict in one file rejects staged edits; preview and explicit save policy verified. — Evidence: `docs/evidence/G-066.md`
-- [ ] G-067. Implement desktop shell with editor, explorer and bottom panel. Validation: UI integration: launch and verify regions exist; no providers activated in empty workspace.
-- [ ] G-068. Connect editor control to authoritative document buffer. Validation: Test/UI: UI edit visible to core and core edit visible to UI without feedback loops or full copy per keystroke.
+- [~] G-067. Implement desktop shell with editor, explorer and bottom panel. Validation: UI integration: launch and verify regions exist; no providers activated in empty workspace. — Evidence: `docs/evidence/G-067.md`
+- [~] G-068. Connect editor control to authoritative document buffer. Validation: Test/UI: UI edit visible to core and core edit visible to UI without feedback loops or full copy per keystroke. — Evidence: `docs/evidence/G-068.md`
 - [ ] G-069. Implement single cursor and selection state. Validation: Test: move and extend selection at valid text boundaries, no multicursor state.
 - [ ] G-070. Implement keyboard insert/delete/backspace. Validation: Test: selection replacement, line joins and Unicode boundaries match reference.
 - [ ] G-071. Implement clipboard cut/copy/paste through platform clipboard. Validation: Test: fake clipboard round trip; manual native clipboard smoke on both OSes.
@@ -119,12 +119,12 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-092. Implement responsive pane visibility and resizing. Validation: UI test: collapse/reopen and resize without creating duplicate editor buffers.
 - [ ] G-093. Implement session state persistence. Validation: Test: restore workspace, tabs, active file and cursor; missing files handled gracefully.
 - [ ] G-094. Implement bounded crash recovery journal for dirty documents. Validation: Integration: simulate interrupted session and recover unsaved text; cap and cleanup verified.
-- [ ] G-095. Define language configuration schema with file extensions, grammar, queries, LSP and DAP commands. Validation: Test: valid config round-trips; invalid or duplicate definitions rejected with diagnostics.
-- [ ] G-096. Implement language registry and file detection. Validation: Test: extension and explicit filename matching; unknown files fall back to plain text.
-- [ ] G-097. Implement language-specific indentation/comment settings. Validation: Test: Python and C# settings differ and editor uses registered definition.
-- [ ] G-098. Implement trusted provider executable resolution. Validation: Test: untrusted workspace configuration cannot silently launch executable; explicit trusted configuration works.
-- [ ] G-099. Implement lazy grammar loading and disposal. Validation: Test: unused grammar not loaded; repeated requests share handle; close releases unused resources.
-- [ ] G-100. Implement initial Tree-sitter parsing. Validation: Test: fixture produces expected root and child node types; native handle disposed.
+- [x] G-095. Define language configuration schema with file extensions, grammar, queries, LSP and DAP commands. Validation: Test: valid config round-trips; invalid or duplicate definitions rejected with diagnostics. — Evidence: `docs/evidence/G-095.md`
+- [x] G-096. Implement language registry and file detection. Validation: Test: extension and explicit filename matching; unknown files fall back to plain text. — Evidence: `docs/evidence/G-096.md`
+- [x] G-097. Implement language-specific indentation/comment settings. Validation: Test: Python and C# settings differ and editor uses registered definition. — Evidence: `docs/evidence/G-097.md`
+- [~] G-098. Implement trusted provider executable resolution. Validation: Test: untrusted workspace configuration cannot silently launch executable; explicit trusted configuration works. — Evidence: `docs/evidence/G-098.md`
+- [~] G-099. Implement lazy grammar loading and disposal. Validation: Test: unused grammar not loaded; repeated requests share handle; close releases unused resources. — Evidence: `docs/evidence/G-099.md`
+- [~] G-100. Implement initial Tree-sitter parsing. Validation: Test: fixture produces expected root and child node types; native handle disposed. — Evidence: `docs/evidence/G-100.md`
 - [ ] G-101. Implement incremental Tree-sitter updates. Validation: Test: edit tree and compare result with fresh parse across randomized edits.
 - [ ] G-102. Implement syntax parse scheduling and cancellation. Validation: Test: stale parse result cannot replace newer version; UI thread not blocked.
 - [ ] G-103. Implement bounded syntax query execution. Validation: Test: known query returns captures, invalid query errors, limit/cancellation enforced.
@@ -181,9 +181,9 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-154. Implement Dockerfile language definition. Validation: Integration: directive completion and syntax coloring.
 - [ ] G-155. Implement TOML, INI, env and plain text definitions. Validation: Test: detection and expected highlighting; plain text does not start language server.
 - [ ] G-156. Implement language provider installation diagnostics. Validation: Test: missing executable/grammar reports exact prerequisite; no implicit download or launch.
-- [ ] G-157. Define DAP launch configuration and capability model. Validation: Test: valid launch/attach configurations round-trip; invalid type and required fields rejected.
-- [ ] G-158. Implement DAP framed message reader/writer. Validation: Test: fragmented packets, multiple packets, invalid length and unexpected EOF handled.
-- [ ] G-159. Implement DAP request correlation and event routing. Validation: Test: responses and events interleave without lost requests; timeout and disconnect resolve pending operations.
+- [x] G-157. Define DAP launch configuration and capability model. Validation: Test: valid launch/attach configurations round-trip; invalid type and required fields rejected. — Evidence: `docs/evidence/G-157.md`
+- [x] G-158. Implement DAP framed message reader/writer. Validation: Test: fragmented packets, multiple packets, invalid length and unexpected EOF handled. — Evidence: `docs/evidence/G-158.md`
+- [x] G-159. Implement DAP request correlation and event routing. Validation: Test: responses and events interleave without lost requests; timeout and disconnect resolve pending operations. — Evidence: `docs/evidence/G-159.md`
 - [ ] G-160. Implement DAP initialize and capability negotiation. Validation: Test: fake adapter reports supportsSetVariable and other flags; unsupported operations return structured errors.
 - [ ] G-161. Implement debugger session state machine. Validation: Test: legal transitions from starting to running/stopped/terminated; illegal operations rejected.
 - [ ] G-162. Implement launch and configurationDone sequence. Validation: Test: fake adapter verifies initialize, launch, breakpoint setup and configurationDone ordering without deadlock.
@@ -220,8 +220,8 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-193. Implement Python debug configuration. Validation: Integration: hit breakpoint, inspect and set variable using actual debugpy provider.
 - [ ] G-194. Implement PowerShell debug configuration. Validation: Integration: hit breakpoint and inspect variable using supported PowerShell adapter on both OSes where provider supports it.
 - [ ] G-195. Implement debugger cleanup and stale reference invalidation. Validation: Test: disconnect and resume invalidate all frame/variable IDs and release owned processes.
-- [ ] G-196. Define terminal session contract and bounded scrollback. Validation: Test: append/evict lines and resize metadata; closed session rejects input.
-- [ ] G-197. Implement macOS PTY adapter. Validation: Integration: interactive shell echoes input, reports terminal size and exits without leaking child process.
+- [x] G-196. Define terminal session contract and bounded scrollback. Validation: Test: append/evict lines and resize metadata; closed session rejects input. — Evidence: `docs/evidence/G-196.md`
+- [x] G-197. Implement macOS PTY adapter. Validation: Integration: interactive shell echoes input, reports terminal size and exits without leaking child process. — Evidence: `docs/evidence/G-197.md`
 - [ ] G-198. Implement Windows ConPTY adapter. Validation: Integration: same interactive shell fixture and resize on Windows; handles released after close.
 - [ ] G-199. Integrate existing terminal emulator or minimal proven library. Validation: UI integration: ANSI colors, cursor movement, backspace and resize render correctly without custom full emulator.
 - [ ] G-200. Implement terminal session creation, listing and selection. Validation: Test: independent sessions have isolated streams and IDs; no shell launched until requested.
