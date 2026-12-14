@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Documents, text storage, workspace, search, commands, events, results. No UI and no OS-process code. -->
+</Project>

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Language definitions, Tree-sitter syntax, TextMate fallback data, LSP client. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Gerris.Core\Gerris.Core.csproj" />
+    <ProjectReference Include="..\Gerris.Platform\Gerris.Platform.csproj" />
+  </ItemGroup>
+</Project>

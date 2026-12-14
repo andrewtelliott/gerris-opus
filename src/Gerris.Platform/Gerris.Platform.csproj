@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Real OS differences only: processes, pseudo-terminals, native library resolution. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Gerris.Core\Gerris.Core.csproj" />
+  </ItemGroup>
+</Project>

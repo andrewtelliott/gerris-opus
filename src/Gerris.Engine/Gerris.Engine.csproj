@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Composition root shared by desktop and headless: the single authoritative engine instance (G-022). -->
+  <ItemGroup>
+    <ProjectReference Include="..\Gerris.Core\Gerris.Core.csproj" />
+    <ProjectReference Include="..\Gerris.Platform\Gerris.Platform.csproj" />
+    <ProjectReference Include="..\Gerris.Languages\Gerris.Languages.csproj" />
+    <ProjectReference Include="..\Gerris.Debugging\Gerris.Debugging.csproj" />
+    <ProjectReference Include="..\Gerris.Tools\Gerris.Tools.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Build/run/test execution, project discovery, Git CLI, terminal sessions. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Gerris.Core\Gerris.Core.csproj" />
+    <ProjectReference Include="..\Gerris.Platform\Gerris.Platform.csproj" />
+  </ItemGroup>
+</Project>

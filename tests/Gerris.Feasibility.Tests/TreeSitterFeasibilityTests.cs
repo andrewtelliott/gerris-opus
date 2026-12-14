@@ -1,8 +1,6 @@
 using System.Runtime.InteropServices;
 using TreeSitter;
 
-[assembly: Parallelize(Scope = ExecutionScope.MethodLevel)]
-
 namespace Gerris.Feasibility.Tests;
 
 /// <summary>G-006: TreeSitter.DotNet 1.3.0 native binding, grammar loading, parse and incremental edit.</summary>

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Cross-cutting structural rules: layering and UI-framework isolation (G-012). -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Gerris.Core\Gerris.Core.csproj" />
+    <ProjectReference Include="..\..\src\Gerris.Headless\Gerris.Headless.csproj" />
+    <ProjectReference Include="..\..\src\Gerris.Desktop\Gerris.Desktop.csproj" />
+  </ItemGroup>
+</Project>

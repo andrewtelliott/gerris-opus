@@ -1,5 +1,3 @@
-[assembly: Parallelize(Scope = ExecutionScope.MethodLevel)]
-
 namespace Gerris.Fixtures.Tests;
 
 [TestClass]

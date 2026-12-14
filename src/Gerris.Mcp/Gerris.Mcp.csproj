@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- MCP tool adapters over shared engine services, permissions, paging, transports. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Gerris.Engine\Gerris.Engine.csproj" />
+  </ItemGroup>
+</Project>

@@ -9,7 +9,19 @@
     <Project Path="prototypes/Gerris.Proto.Headless/Gerris.Proto.Headless.csproj" />
     <Project Path="prototypes/Gerris.Proto.Text/Gerris.Proto.Text.csproj" />
   </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Gerris.Core/Gerris.Core.csproj" />
+    <Project Path="src/Gerris.Debugging/Gerris.Debugging.csproj" />
+    <Project Path="src/Gerris.Desktop/Gerris.Desktop.csproj" />
+    <Project Path="src/Gerris.Engine/Gerris.Engine.csproj" />
+    <Project Path="src/Gerris.Headless/Gerris.Headless.csproj" />
+    <Project Path="src/Gerris.Languages/Gerris.Languages.csproj" />
+    <Project Path="src/Gerris.Mcp/Gerris.Mcp.csproj" />
+    <Project Path="src/Gerris.Platform/Gerris.Platform.csproj" />
+    <Project Path="src/Gerris.Tools/Gerris.Tools.csproj" />
+  </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Gerris.Architecture.Tests/Gerris.Architecture.Tests.csproj" />
     <Project Path="tests/Gerris.Feasibility.Tests/Gerris.Feasibility.Tests.csproj" />
     <Project Path="tests/Gerris.Fixtures.Tests/Gerris.Fixtures.Tests.csproj" />
   </Folder>

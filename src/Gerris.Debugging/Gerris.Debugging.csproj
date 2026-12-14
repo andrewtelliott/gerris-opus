@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- DAP client, debug sessions, breakpoints, stack/variable state. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Gerris.Core\Gerris.Core.csproj" />
+    <ProjectReference Include="..\Gerris.Platform\Gerris.Platform.csproj" />
+  </ItemGroup>
+</Project>

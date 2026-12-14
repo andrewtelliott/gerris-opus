@@ -1,0 +1,7 @@
+<Project>
+  <!-- Test projects: inherit repo settings; shared conventions in docs/testing.md. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+    <Compile Include="$(MSBuildThisFileDirectory)TestConventions.cs" Link="TestConventions.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Headless host executable: engine + MCP transports, no UI framework. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>gerris-headless</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Gerris.Engine\Gerris.Engine.csproj" />
+    <ProjectReference Include="..\Gerris.Mcp\Gerris.Mcp.csproj" />
+  </ItemGroup>
+</Project>
