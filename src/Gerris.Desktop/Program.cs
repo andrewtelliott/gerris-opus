@@ -31,6 +31,7 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new Window { Title = "Gerris", Width = 1200, Height = 800 };
+            desktop.Exit += (_, _) => Engine.Dispose();
         }
 
         base.OnFrameworkInitializationCompleted();

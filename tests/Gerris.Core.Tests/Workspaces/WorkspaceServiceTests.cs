@@ -16,14 +16,14 @@ public sealed class WorkspaceServiceTests
         temp.CreateDirectory("one");
         temp.CreateDirectory("two");
         var service = new WorkspaceService();
-        var first = service.Open(temp.PathOf("one")).Value;
+        var first = service.Open(temp.PathOf("one"), watch: false).Value;
 
-        var refused = service.Open(temp.PathOf("two"));
+        var refused = service.Open(temp.PathOf("two"), watch: false);
 
         Assert.AreEqual(ErrorCodes.InvalidState, refused.Error!.Code);
         Assert.AreSame(first, service.Current);
         Assert.IsTrue(service.Close().IsSuccess);
-        var second = service.Open(temp.PathOf("two"));
+        var second = service.Open(temp.PathOf("two"), watch: false);
         Assert.IsTrue(second.IsSuccess);
         Assert.AreSame(second.Value, service.Current);
     }
@@ -34,9 +34,9 @@ public sealed class WorkspaceServiceTests
         using var temp = TempWorkspace.Create();
         temp.CreateDirectory("proj/sub");
         var service = new WorkspaceService();
-        var first = service.Open(temp.PathOf("proj")).Value;
+        var first = service.Open(temp.PathOf("proj"), watch: false).Value;
 
-        var again = service.Open(Path.Combine(temp.PathOf("proj/sub"), "..") + Path.DirectorySeparatorChar);
+        var again = service.Open(Path.Combine(temp.PathOf("proj/sub"), "..") + Path.DirectorySeparatorChar, watch: false);
 
         Assert.AreSame(first, again.Value);
     }
@@ -47,7 +47,7 @@ public sealed class WorkspaceServiceTests
         using var temp = TempWorkspace.Create();
         temp.WriteText("proj/a.txt", "a");
         var service = new WorkspaceService();
-        var workspace = service.Open(temp.PathOf("proj")).Value;
+        var workspace = service.Open(temp.PathOf("proj"), watch: false).Value;
         var released = new List<string>();
         workspace.Own(new Resource("watcher", released));
         workspace.Own(new Resource("provider", released));
@@ -72,7 +72,7 @@ public sealed class WorkspaceServiceTests
         using var temp = TempWorkspace.Create();
         temp.WriteText("proj/a.txt", "a");
         var service = new WorkspaceService();
-        var workspace = service.Open(temp.PathOf("proj")).Value;
+        var workspace = service.Open(temp.PathOf("proj"), watch: false).Value;
         var released = new List<string>();
         workspace.Own(new Resource("watcher", released));
         var document = workspace.Documents.Open("a.txt").Value.Document;
@@ -96,7 +96,7 @@ public sealed class WorkspaceServiceTests
         using var temp = TempWorkspace.Create();
         temp.WriteText("proj/a.txt", "a");
         var service = new WorkspaceService();
-        var document = service.Open(temp.PathOf("proj")).Value.Documents.Open("a.txt").Value.Document;
+        var document = service.Open(temp.PathOf("proj"), watch: false).Value.Documents.Open("a.txt").Value.Document;
         document.ApplyEdits(document.Version, [TextEdit.Insert(1, "!")]);
 
         Assert.IsTrue(service.Close(DirtyClosePolicy.Save).IsSuccess);
@@ -111,7 +111,7 @@ public sealed class WorkspaceServiceTests
         using var temp = TempWorkspace.Create();
         temp.CreateDirectory("proj");
         var service = new WorkspaceService();
-        var workspace = service.Open(temp.PathOf("proj")).Value;
+        var workspace = service.Open(temp.PathOf("proj"), watch: false).Value;
         var released = new List<string>();
         workspace.Own(new Resource("first", released));
         workspace.Own(new Resource("broken", released, fail: true));
@@ -130,7 +130,7 @@ public sealed class WorkspaceServiceTests
         using var temp = TempWorkspace.Create();
         var service = new WorkspaceService();
 
-        Assert.IsFalse(service.Open(temp.PathOf("missing")).IsSuccess);
+        Assert.IsFalse(service.Open(temp.PathOf("missing"), watch: false).IsSuccess);
         Assert.IsNull(service.Current);
     }
 

@@ -70,7 +70,7 @@ public sealed class IgnoreRulesTests
         temp.WriteText("proj/src/App/Program.cs", "class P {}");
         temp.WriteText("proj/README.md", "r");
         var service = new WorkspaceService();
-        var workspace = service.Open(temp.PathOf("proj")).Value;
+        var workspace = service.Open(temp.PathOf("proj"), watch: false).Value;
 
         CollectionAssert.AreEqual(new[] { "src", "README.md" }, workspace.Files.ListDirectory(".").Value.Select(e => e.Name).ToArray());
         CollectionAssert.AreEqual(new[] { "Program.cs" }, workspace.Files.ListDirectory("src/App").Value.Select(e => e.Name).ToArray());
@@ -87,7 +87,7 @@ public sealed class IgnoreRulesTests
         using var temp = TempWorkspace.Create();
         temp.WriteText("proj/bin/tool.sh", "#!/bin/sh");
         temp.WriteText("proj/cache/x", "x");
-        var workspace = new WorkspaceService().Open(temp.PathOf("proj"), exclude: ["cache/"]).Value;
+        var workspace = new WorkspaceService().Open(temp.PathOf("proj"), exclude: ["cache/"], watch: false).Value;
 
         CollectionAssert.AreEqual(new[] { "bin" }, workspace.Files.ListDirectory(".").Value.Select(e => e.Name).ToArray());
     }

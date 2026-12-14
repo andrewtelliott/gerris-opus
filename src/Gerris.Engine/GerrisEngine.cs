@@ -24,8 +24,10 @@ public sealed record ServiceDescription(string Name, string Implementation);
 /// The single authoritative engine. Desktop and headless construct exactly one through <see cref="Create"/>
 /// and consume the same service instances; UI and MCP are adapters in front of it.
 /// </summary>
-public sealed class GerrisEngine
+public sealed class GerrisEngine : IDisposable
 {
+    private int _disposed;
+
     private GerrisEngine(EngineOptions options)
     {
         Options = options;
@@ -53,6 +55,18 @@ public sealed class GerrisEngine
     {
         ArgumentNullException.ThrowIfNull(options);
         return new GerrisEngine(options);
+    }
+
+    /// <summary>
+    /// Shuts the engine down: the open workspace closes, unsaved changes are discarded (hosts prompt before this),
+    /// and everything the workspace owns (watchers, providers) is released. Safe to call repeatedly.
+    /// </summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            Workspaces.Close(Core.Documents.DirtyClosePolicy.Discard);
+        }
     }
 
     public IReadOnlyList<ServiceDescription> DescribeServices() =>

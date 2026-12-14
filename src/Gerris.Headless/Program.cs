@@ -23,12 +23,15 @@ public static class Program
                 Console.WriteLine(Usage);
                 return 0;
             case ["--describe"]:
-                var engine = HeadlessHost.CreateEngine();
-                var description = new HostDescription(
-                    engine.Options.Host.ToString(),
-                    engine.DescribeServices(),
-                    [.. AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name ?? "?").Order(StringComparer.Ordinal)]);
-                Console.WriteLine(JsonSerializer.Serialize(description, HeadlessJson.Default.HostDescription));
+                using (var engine = HeadlessHost.CreateEngine())
+                {
+                    var description = new HostDescription(
+                        engine.Options.Host.ToString(),
+                        engine.DescribeServices(),
+                        [.. AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name ?? "?").Order(StringComparer.Ordinal)]);
+                    Console.WriteLine(JsonSerializer.Serialize(description, HeadlessJson.Default.HostDescription));
+                }
+
                 return 0;
             default:
                 Console.Error.WriteLine(Usage);

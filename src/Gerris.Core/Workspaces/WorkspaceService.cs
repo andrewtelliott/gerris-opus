@@ -30,6 +30,9 @@ public sealed class Workspace
 
     public FileOperations Operations { get; }
 
+    /// <summary>External-change reconciliation for open documents; null when the workspace was opened without watching.</summary>
+    public ExternalChangeMonitor? ExternalChanges { get; internal set; }
+
     public bool IsClosed { get; private set; }
 
     /// <summary>Hands <paramref name="resource"/> (watcher, provider process, index) to the workspace; it is disposed when the workspace closes, newest first.</summary>
@@ -89,7 +92,8 @@ public sealed class WorkspaceService(LoadLimits? limits = null)
 
     /// <summary>Opens <paramref name="rootPath"/>; returns the current workspace if it is the same root.</summary>
     /// <param name="exclude">Exclusion patterns (<see cref="IgnoreRules"/>); null means <see cref="IgnoreRules.DefaultPatterns"/>.</param>
-    public OperationResult<Workspace> Open(string rootPath, IReadOnlyList<string>? exclude = null)
+    /// <param name="watch">Watch the tree and reconcile open documents with external changes (owned by the workspace).</param>
+    public OperationResult<Workspace> Open(string rootPath, IReadOnlyList<string>? exclude = null, bool watch = true)
     {
         var root = WorkspaceRoot.Open(rootPath);
         if (!root.IsSuccess)
@@ -111,6 +115,13 @@ public sealed class WorkspaceService(LoadLimits? limits = null)
             }
 
             opened = new Workspace(root.Value, limits, IgnoreRules.Create(exclude ?? IgnoreRules.DefaultPatterns, root.Value.Rules));
+            if (watch)
+            {
+                // Owned newest-first: the monitor is released before the watcher it listens to.
+                var watcher = opened.Own(new WorkspaceWatcher(root.Value));
+                opened.ExternalChanges = opened.Own(new ExternalChangeMonitor(opened.Documents, watcher));
+            }
+
             Current = opened;
         }
 
