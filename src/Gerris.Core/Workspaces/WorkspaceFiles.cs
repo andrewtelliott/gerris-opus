@@ -76,6 +76,24 @@ public sealed class WorkspaceFiles(WorkspaceRoot root, IgnoreRules exclusions)
             : OperationResult.Success(entry);
     }
 
+    /// <summary>
+    /// Metadata of the directory entry itself (lstat-style; <paramref name="entry"/> comes from
+    /// <see cref="WorkspaceRoot.ResolveEntry"/>). A link is never followed, so dangling links and links leaving the
+    /// workspace are described too: <see cref="FileEntry.IsLink"/> true, length 0, the link's own timestamp, and
+    /// <see cref="FileEntryKind.Directory"/> only when it currently resolves to a directory.
+    /// </summary>
+    internal static OperationResult<FileEntry> DescribeEntry(ResolvedPath entry)
+    {
+        var full = entry.Absolute.Value;
+        var link = new FileInfo(full);
+        var described = link.LinkTarget is not null
+            ? new FileEntry(entry.Relative, Directory.Exists(full) ? FileEntryKind.Directory : FileEntryKind.File, 0, link.LastWriteTimeUtc, IsLink: true)
+            : Describe(entry.Relative, full, Directory.Exists(full));
+        return described is null
+            ? OperationResult<FileEntry>.Failure(ErrorCodes.NotFound, $"'{entry.Relative}' does not exist.")
+            : OperationResult.Success(described);
+    }
+
     private OperationResult<FilePage> List(string path, int limit, string? cursor)
     {
         var resolved = root.Resolve(path);

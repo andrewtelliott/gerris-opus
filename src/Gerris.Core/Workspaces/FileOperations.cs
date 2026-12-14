@@ -50,6 +50,7 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
     /// the source keep their live buffer, version, undo history and dirty state and answer to their new paths.
     /// An existing destination is refused unless <paramref name="overwrite"/> (files only); a destination that is an
     /// open document, a directory moved into itself, or any failure leaves disk and registry unchanged.
+    /// The result describes the moved entry itself: for a link, the link (never its target).
     /// </summary>
     public OperationResult<FileEntry> Move(string source, string destination, bool overwrite = false)
     {
@@ -75,7 +76,7 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
         var sameEntry = rules.SameFile(from.Value.Relative, to.Value.Relative);
         if (sameEntry && from.Value.Relative.Value == to.Value.Relative.Value)
         {
-            return _metadata.GetMetadata(to.Value.Relative.Value);
+            return WorkspaceFiles.DescribeEntry(to.Value);
         }
 
         var sourcePath = from.Value.Absolute.Value;
@@ -120,7 +121,7 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
                 MoveEntry(sourcePath, targetPath, isDirectory, overwrite);
             }
         }));
-        return moved.IsSuccess ? _metadata.GetMetadata(to.Value.Relative.Value) : OperationResult<FileEntry>.Failure(moved.Error);
+        return moved.IsSuccess ? WorkspaceFiles.DescribeEntry(to.Value) : OperationResult<FileEntry>.Failure(moved.Error);
     }
 
     /// <summary>
@@ -128,6 +129,7 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
     /// under a temporary name beside the destination and renamed into place, so a failure part-way leaves nothing
     /// behind. An existing destination is refused unless <paramref name="overwrite"/> (file over file only); copying
     /// a directory into itself is refused. Content comes from disk, not from unsaved buffers.
+    /// The result describes the new entry itself: for a copied link, the new link (never its target).
     /// </summary>
     public OperationResult<FileEntry> Copy(string source, string destination, bool overwrite = false)
     {
@@ -186,7 +188,7 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
                 throw;
             }
         });
-        return copied.IsSuccess ? _metadata.GetMetadata(to.Value.Relative.Value) : OperationResult<FileEntry>.Failure(copied.Error);
+        return copied.IsSuccess ? WorkspaceFiles.DescribeEntry(to.Value) : OperationResult<FileEntry>.Failure(copied.Error);
     }
 
     /// <summary>
@@ -304,7 +306,9 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
 
     private static void MoveEntry(string source, string target, bool isDirectory, bool overwrite)
     {
-        if (isDirectory)
+        // A link to a directory is renamed as a directory entry too: File.Move refuses anything that resolves to
+        // a directory, while the underlying rename moves the link itself, never what it points at.
+        if (isDirectory || Directory.Exists(source))
         {
             Directory.Move(source, target);
         }
