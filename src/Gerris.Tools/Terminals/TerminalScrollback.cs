@@ -22,7 +22,9 @@ public readonly record struct TerminalLine(long Sequence, string Text, TerminalL
 /// <summary>
 /// Lines after a cursor. <see cref="MissedLines"/> counts lines the reader never saw because the cap evicted them
 /// before it read them. <see cref="NextCursor"/> continues the read; it never passes an <see cref="TerminalLineEnd.Open"/>
-/// line, so that line is returned again once it has grown or ended.
+/// line, so that line is returned again once it has grown or ended. <see cref="TruncatedBytes"/> is the text evicted
+/// so far for all readers; <see cref="TotalBytes"/> is all output received so far (UTF-8, line ends included) and
+/// only ever grows, which lets a reader wait for "anything newer than this page".
 /// </summary>
 public sealed record TerminalOutputPage(
     IReadOnlyList<TerminalLine> Lines,
@@ -30,7 +32,8 @@ public sealed record TerminalOutputPage(
     long MissedLines,
     long OldestRetained,
     long Latest,
-    long TruncatedBytes)
+    long TruncatedBytes,
+    long TotalBytes)
 {
     /// <summary>True when this reader lost output to the scrollback cap.</summary>
     public bool Truncated => MissedLines > 0;
@@ -57,6 +60,7 @@ public sealed class TerminalScrollback
     private long _retainedBytes;
     private long _truncatedBytes;
     private long _evictedLines;
+    private long _totalBytes;
 
     public TerminalScrollback(int maxBytes, int maxLines)
     {
@@ -125,6 +129,7 @@ public sealed class TerminalScrollback
     {
         lock (_gate)
         {
+            _totalBytes += Encoding.UTF8.GetByteCount(text);
             while (!text.IsEmpty)
             {
                 var newline = text.IndexOf('\n');
@@ -202,7 +207,8 @@ public sealed class TerminalScrollback
                 Math.Max(0, _firstSequence - afterSequence - 1),
                 latest < _firstSequence ? 0 : _firstSequence,
                 latest,
-                _truncatedBytes));
+                _truncatedBytes,
+                _totalBytes));
         }
     }
 

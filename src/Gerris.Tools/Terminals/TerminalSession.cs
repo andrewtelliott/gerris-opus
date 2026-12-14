@@ -34,11 +34,22 @@ public sealed record TerminalLimits(
 /// </summary>
 public sealed class TerminalSession
 {
+    /// <summary>Default page size for output reads.</summary>
+    public const int DefaultPageLines = 1000;
+
+    /// <summary>Default byte budget for output reads.</summary>
+    public const int DefaultPageBytes = 64 * 1024;
+
+    private static readonly TimeSpan MaxWait = TimeSpan.FromMinutes(10);
+
     private readonly IPseudoTerminal _terminal;
     private readonly TerminalLimits _limits;
     private readonly Thread _pump;
     private readonly Lock _sizeGate = new();
     private readonly Lock _replyGate = new();
+    private readonly Lock _signalGate = new();
+    private TaskCompletionSource _outputSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private volatile bool _outputEnded;
     private readonly string _initialTitle;
     private Task _replies = Task.CompletedTask;
     private TerminalSize _size;
@@ -87,6 +98,9 @@ public sealed class TerminalSession
     /// <summary>The shell's exit code once it has exited or been terminated by <see cref="Close"/>.</summary>
     public int? ExitCode => _terminal.Exited.IsCompletedSuccessfully ? _terminal.Exited.Result : null;
 
+    /// <summary>True once no more output can arrive: the terminal reported its end, or the session was closed.</summary>
+    public bool OutputEnded => _outputEnded;
+
     internal TerminalScrollback Scrollback { get; }
 
     /// <summary>
@@ -132,6 +146,69 @@ public sealed class TerminalSession
         }
 
         return input.IsEmpty ? OperationResult.Success() : _terminal.Write(input);
+    }
+
+    /// <summary>
+    /// Output lines with sequence &gt; <paramref name="afterSequence"/> (0 reads from the oldest retained line), at
+    /// most <paramref name="maxLines"/> lines and <paramref name="maxBytes"/> UTF-8 bytes (one line is always
+    /// returned if any exists). Continue with the page's <c>NextCursor</c>; <c>MissedLines</c> and <c>Truncated</c>
+    /// say when the scrollback cap dropped output this reader had not seen. Works in every session state.
+    /// <c>invalid_argument</c> for a cursor outside <c>[0, Latest]</c> or a limit below 1.
+    /// </summary>
+    public OperationResult<TerminalOutputPage> ReadOutput(long afterSequence = 0, int maxLines = DefaultPageLines, int maxBytes = DefaultPageBytes) =>
+        Scrollback.Read(afterSequence, maxLines, maxBytes);
+
+    /// <summary>
+    /// Like <see cref="ReadOutput"/>, but when no completed line follows the cursor and the terminal has produced
+    /// nothing since the caller's last page (<paramref name="afterTotalBytes"/> = that page's <c>TotalBytes</c>;
+    /// 0 for a first read), waits until output arrives, the output ends, or <paramref name="timeout"/> elapses
+    /// (then returns the unchanged page).
+    /// <c>cancelled</c> when <paramref name="cancellationToken"/> fires first.
+    /// </summary>
+    public async ValueTask<OperationResult<TerminalOutputPage>> WaitOutputAsync(
+        long afterSequence,
+        long afterTotalBytes,
+        TimeSpan timeout,
+        int maxLines = DefaultPageLines,
+        int maxBytes = DefaultPageBytes,
+        CancellationToken cancellationToken = default)
+    {
+        if (timeout < TimeSpan.Zero || timeout > MaxWait)
+        {
+            return OperationResult<TerminalOutputPage>.Failure(
+                ErrorCodes.InvalidArgument, $"The wait must be between 0 and {MaxWait.TotalMinutes:0} minutes.");
+        }
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        stop.CancelAfter(timeout);
+        while (true)
+        {
+            // Taken before reading, so output arriving after the read still completes this signal.
+            Task signal;
+            lock (_signalGate)
+            {
+                signal = _outputSignal.Task;
+            }
+
+            var ended = _outputEnded;
+            var page = Scrollback.Read(afterSequence, maxLines, maxBytes);
+            // Something to hand over: completed lines past the cursor, or any output newer than the caller's page.
+            if (!page.IsSuccess || page.Value.NextCursor > afterSequence || page.Value.TotalBytes > afterTotalBytes || ended)
+            {
+                return page;
+            }
+
+            try
+            {
+                await signal.WaitAsync(stop.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return cancellationToken.IsCancellationRequested
+                    ? OperationResult<TerminalOutputPage>.Failure(ErrorCodes.Cancelled, "Waiting for terminal output was cancelled.")
+                    : page;
+            }
+        }
     }
 
     /// <summary>
@@ -202,8 +279,25 @@ public sealed class TerminalSession
             var decoded = decoder.GetChars(bytes, 0, read, chars, 0, flush: false);
             Scrollback.Append(chars.AsSpan(0, decoded));
             Screen.Write(bytes.AsSpan(0, read));
+            SignalOutput();
             RaiseChanged();
         }
+
+        _outputEnded = true;
+        SignalOutput();
+        RaiseChanged();
+    }
+
+    private void SignalOutput()
+    {
+        TaskCompletionSource signal;
+        lock (_signalGate)
+        {
+            signal = _outputSignal;
+            _outputSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        signal.SetResult();
     }
 
     private OperationResult<Unit> NotRunning(TerminalState state) => OperationResult<Unit>.Failure(
