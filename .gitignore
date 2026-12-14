@@ -1,0 +1,11 @@
+.dotnet/
+.home/
+.nuget/
+bin/
+obj/
+artifacts/
+TestResults/
+BenchmarkDotNet.Artifacts/
+.bench-out/
+*.user
+.DS_Store

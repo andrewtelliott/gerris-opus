@@ -1,0 +1,353 @@
+# Gerris — V1 implementation backlog
+
+Gerris is a compact, cross-platform C# code editor and headless development engine. Brand: Gerris, with a cartoon water strider (water slider) mascot. The primary objectives are fast editing, low memory usage, professional editing and debugging, multiple languages, and complete programmatic access through MCP.
+## Execution contract
+
+Execute tasks in numeric order; do not begin the next task until the current task's acceptance procedure passes. Audit existing code first; reuse compliant implementations rather than replacing them. Record evidence and mark a task complete only after verification. Keep the backlog in `docs/Gerris-V1-TODO.md` in the repository.
+Use MSTest for all new automated correctness tests; use BenchmarkDotNet and release-mode external measurements for performance. Each task adds or updates the stated regression test unless explicitly marked as a feasibility, benchmark, or manual platform check. Run affected tests and the full regression suite before marking complete. Test observable behavior, not private implementation details. No skipped tests to claim success; explicitly record platform-specific checks not yet run.
+Prefer small cohesive components, composition, pure transformations and constructor injection at real external boundaries. Do not create speculative interfaces, factories, generic frameworks, duplicate implementations or one class per MCP tool. Shared service functions implement behavior once; desktop, MCP and headless consume them. Use deterministic fakes for filesystem/process/protocol boundaries where useful and real integration fixtures for each provider. No UI framework dependency in headless components. A single authoritative workspace owns live documents and debugger state.
+Suggested projects (adjust after audit): Gerris.Core, Gerris.Languages, Gerris.Debugging, Gerris.Tools, Gerris.Mcp, Gerris.Platform, Gerris.Desktop, Gerris.Headless; tests organized by component. Avoid unnecessary project proliferation. Trusted DLL extension loading and public SDK are V2; V1 uses internal registration and declarative language definitions, not an extension marketplace.
+Platform targets: macOS ARM64, Windows x64 and ARM64. Validate actual target machines or CI runners; cross-compilation is not runtime proof. Use .NET, Avalonia/AvaloniaEdit subject to feasibility, Tree-sitter, LSP, DAP, official MCP C# SDK, Git CLI, MSTest. Use platform-specific code only for actual OS differences. Avoid mandatory Node.js, embedded browser, database or background service. Node is allowed for opt-in providers.
+Proposed release budgets: empty desktop ≤100 MB; active desktop ≤200 MB excluding external providers; cold startup ≤1 s; input-to-present p95 ≤8 ms; 120 FPS on supported display; idle CPU ≤0.5% of one logical core; 100 MB file with graceful degradation; 100,000-file workspace without eager loading. Measure process footprint and process-tree totals separately; establish platform-specific measurement definitions, workloads and baseline in feasibility. Targets are not proven. Do not silently relax a failed budget. Track headless/MCP overhead and memory recovery. Keep parsing, I/O and provider work off UI thread; cap caches, logs, undo and scrollback; cancel obsolete work.
+Provider support is capability-driven. Verify legal redistribution/use, architecture support and standalone launch of every bundled/recommended external provider; never claim unsupported operations work. No dependency on a running VS Code instance or restricted VS Code-only debugger. Razor/Blazor and debugger feasibility are release gates, not optional omissions.
+V1 exclusions: multicursor, rectangular selection, dedicated refactoring, multi-root workspaces, custom advanced visualizations, bespoke accessibility, advanced Git UI, graphical test explorer, extension loading/marketplace. Use existing library visualizations/accessibility when available without major custom work.
+Security: authenticate local MCP, scope permissions, canonicalize paths including symlinks/junctions, deny external workspace reads/writes by default, require execution trust, avoid exposing secrets in logs, and distinguish debugger expression evaluation from read-only inspection. Do not claim external process isolation is a sandbox.
+## Ordered TODOs
+
+Each line is a single task with its validation. Test means an automated MSTest unless another method is explicitly stated. Fixtures should be committed and repeatable; manual checks supplement rather than replace automated tests where feasible.
+
+### Status legend (added by G-001 reconciliation; no requirement text was removed)
+
+- `[x]` verified: every check the validation requires was run and passed; evidence linked.
+- `[~]` verified on macOS ARM64 only: Windows x64/ARM64 checks named in the validation were **not run** (no Windows machine or runner; user decision 2026-12-14: record, do not use CI). Evidence lists each unrun check.
+- `[!]` blocked: the validation cannot pass in this environment; evidence names the gating question and who answers it. Blocked work is not counted as done.
+- `[ ]` not started.
+
+Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evidence: `docs/evidence/G-NNN.md`.
+
+- [x] G-001. Audit existing repository, projects, dependencies, tests and docs. Validation: Audit: record present/missing capabilities, build/test results and reuse decisions in docs; reconcile this backlog without deleting unmet requirements. — Evidence: `docs/audit/G-001-audit.md`
+- [ ] G-002. Define benchmark fixtures: empty workspace, mixed web solution, 100 MB file and 100k-file tree. Validation: Test fixture generators produce deterministic counts and sizes; record machine/OS/runtime and measurement methodology.
+- [ ] G-003. Measure VS Code baseline with equivalent enabled providers and fixtures. Validation: Benchmark: record cold start, footprint, process tree, typing, scrolling and idle CPU on macOS and Windows where available.
+- [ ] G-004. Prototype minimal Avalonia desktop on native ARM64 macOS and Windows. Validation: Benchmark release startup and empty process memory; record native architecture and compare against budgets.
+- [ ] G-005. Prototype AvaloniaEdit with headless-compatible text storage and viewport rendering. Validation: Benchmark localized edits, viewport and large files; document whether one authoritative buffer is possible without full-document copying.
+- [ ] G-006. Prototype native Tree-sitter binding and grammar loading. Validation: Test parse and incremental edit on both platforms; verify native binaries and licenses.
+- [ ] G-007. Prototype standalone C# and Razor language services. Validation: Integration: completion, diagnostics and references in C# and embedded Razor on both platforms; record standalone launch and licensing constraints.
+- [ ] G-008. Prototype standalone .NET DAP adapter. Validation: Integration: launch console, hit breakpoint, inspect and change variable on macOS and Windows; verify license permits Gerris usage.
+- [ ] G-009. Prototype browser and Node DAP adapters plus Blazor WASM debugging. Validation: Integration: hit mapped TypeScript/browser and managed WASM breakpoints; record required orchestration and adapter/license constraints.
+- [ ] G-010. Prototype MCP SDK and headless shared document operation. Validation: Integration: SDK client reads and edits a live buffer using STDIO and local HTTP; no desktop loaded for headless.
+- [ ] G-011. Select dependencies and record feasibility decisions. Validation: Gate: review measurements and licenses, identify failed targets and blockers; stop affected implementation until viable approach is established.
+- [ ] G-012. Create solution and component project boundaries. Validation: Test/build: compile on supported OSes; verify core and headless transitive references exclude Avalonia.
+- [ ] G-013. Set up MSTest projects and test naming conventions. Validation: Test: intentionally failing fixture produces nonzero exit, then remove failure and verify clean run.
+- [ ] G-014. Create deterministic temporary workspace fixture. Validation: Test: parallel fixtures do not share paths; dispose cleans created files.
+- [ ] G-015. Create process test fixture with controllable stdin/stdout/stderr and exit. Validation: Test: fixture emits expected streams, accepts input and exits with requested code.
+- [ ] G-016. Create in-memory protocol transport fixture. Validation: Test: exchange framed requests/responses and simulate disconnect without timing sleeps.
+- [ ] G-017. Define document IDs and canonical workspace-relative paths. Validation: Test: normalized equivalent paths resolve to same ID under platform case rules; different files stay distinct.
+- [ ] G-018. Define immutable text ranges and document version values. Validation: Test: invalid ranges rejected and versions increase monotonically.
+- [ ] G-019. Define shared operation result and structured error format. Validation: Test: success/error JSON round-trips with stable codes and no stack trace leakage.
+- [ ] G-020. Implement cancellation-aware command registry. Validation: Test: register, invoke, reject duplicate IDs and propagate cancellation.
+- [ ] G-021. Implement bounded workspace event stream with sequence IDs. Validation: Test: ordered delivery, bounded retention and explicit gap indication.
+- [ ] G-022. Implement service composition for desktop/headless without speculative factories. Validation: Test: both hosts resolve same service implementations; headless does not load UI assemblies.
+- [ ] G-023. Implement platform path comparison and normalization. Validation: Test: platform separators, root boundaries and case behavior with OS-specific fixtures.
+- [ ] G-024. Implement safe workspace path resolution. Validation: Test: traversal, symlink/junction escape and sibling-prefix paths rejected; permitted internal paths succeed.
+- [ ] G-025. Implement platform process launch with argument arrays. Validation: Test: spaces and shell metacharacters are passed literally to fixture.
+- [ ] G-026. Implement asynchronous process stream capture. Validation: Test: stdout/stderr delivered independently without deadlock under high output.
+- [ ] G-027. Implement process cancellation and cleanup. Validation: Integration: cancellation terminates owned process tree and closes streams on each OS.
+- [ ] G-028. Implement bounded output buffer. Validation: Test: exceeding byte cap evicts oldest output and returns truncation marker.
+- [ ] G-029. Implement native library resolution per runtime architecture. Validation: Test: known RID resolves correct binary; missing/incompatible binary yields actionable error.
+- [ ] G-030. Implement text buffer using selected efficient library or piece-tree implementation. Validation: Test: insert/delete/replace produce correct output against string reference implementation.
+- [ ] G-031. Implement indexed line lookup. Validation: Test: line starts and offsets match reference after randomized edits including empty lines.
+- [ ] G-032. Implement text coordinate conversions for UTF-16, UTF-8 and scalar positions. Validation: Test: round trips with emoji, combining marks and CJK; reject invalid interior positions.
+- [ ] G-033. Implement newline detection and preservation. Validation: Test: LF, CRLF and mixed newline fixtures survive untouched save; inserted newline follows document setting.
+- [ ] G-034. Implement encoding detection and preservation. Validation: Test: UTF-8 BOM/no BOM and UTF-16 fixtures round-trip; invalid input reports failure without overwriting.
+- [ ] G-035. Implement document loading with large-file guard. Validation: Test: oversized and binary files return explicit safe mode/error; ordinary file loads correctly.
+- [ ] G-036. Implement document registry and reference reuse. Validation: Test: opening same canonical path returns same buffer/version without duplicate load.
+- [ ] G-037. Implement document range reads without full-buffer copying. Validation: Test: boundary reads and empty ranges correct; benchmark allocations proportional to requested slice.
+- [ ] G-038. Implement atomic version-checked single-document edit batch. Validation: Test: overlapping or stale edits fail without changes; valid edits apply as one version.
+- [ ] G-039. Implement undo and redo for edit batches. Validation: Test: round trip restores text and new edit invalidates redo; versions never roll back.
+- [ ] G-040. Bound undo history by configurable bytes. Validation: Test: oldest edits evicted, newest remain undoable, cap enforced.
+- [ ] G-041. Implement dirty state against saved content identity. Validation: Test: edit marks dirty, undo to saved content clears dirty, save clears dirty.
+- [ ] G-042. Implement atomic file save with conflict detection. Validation: Integration: external modification prevents overwrite; simulated write failure preserves original.
+- [ ] G-043. Implement save-as with document registry identity update. Validation: Test: successful save changes path and registry; failed save retains original identity.
+- [ ] G-044. Implement close-document policy for dirty files. Validation: Test: reject/discard/save choices behave predictably; failed save leaves document open.
+- [ ] G-045. Implement document reload from disk. Validation: Test: reload clean document updates version; dirty reload requires explicit discard.
+- [ ] G-046. Implement open-document versioned snapshots for background consumers. Validation: Test: later edits do not mutate a captured snapshot; release frees retained references.
+- [ ] G-047. Implement multi-document edit transaction staging and preview. Validation: Test: staged changes invisible before commit; preview matches proposed changes.
+- [ ] G-048. Implement atomic in-memory multi-document commit and rollback. Validation: Test: stale version in one document rejects all edits; rollback discards stage; do not promise atomic disk writes.
+- [ ] G-049. Implement workspace open/close for one root. Validation: Test: second root requires closing first; close releases owned resources.
+- [ ] G-050. Implement lazy directory enumeration. Validation: Test: expanding one directory does not enumerate descendants or load file contents.
+- [ ] G-051. Implement file metadata and paginated listing. Validation: Test: deterministic ordering, continuation and invalid cursor rejection.
+- [ ] G-052. Implement file and directory creation. Validation: Test: creates inside root, rejects duplicates and escape paths.
+- [ ] G-053. Implement rename and move with open-document identity synchronization. Validation: Test: moved open file retains buffer and version; collision leaves state unchanged.
+- [ ] G-054. Implement copy path with overwrite policy. Validation: Test: copies file/tree contents, rejects self-recursion and collisions.
+- [ ] G-055. Implement delete path with explicit recursive option. Validation: Test: nonempty directory rejected without opt-in; open dirty document protected.
+- [ ] G-056. Implement filesystem watcher with event coalescing. Validation: Integration: create/change/rename observed once logically; burst coalescing and disposal tested.
+- [ ] G-057. Implement external change handling for clean and dirty documents. Validation: Test: clean reloads, dirty produces conflict event without data loss.
+- [ ] G-058. Implement ignore and exclusion configuration. Validation: Test: patterns exclude build artifacts and node_modules; explicit file opening remains possible within root.
+- [ ] G-059. Implement workspace shutdown resource cleanup. Validation: Test: closes watchers, documents and owned providers; repeated close is safe.
+- [ ] G-060. Implement document search with literal and case options. Validation: Test: matches and offsets correct including Unicode and empty pattern rejection.
+- [ ] G-061. Implement regex search with timeout and cancellation. Validation: Test: invalid pattern reported and pathological pattern bounded.
+- [ ] G-062. Implement streaming workspace search. Validation: Test: ignored/binary files skipped; paging and cancellation work without loading workspace contents.
+- [ ] G-063. Implement filename search. Validation: Test: exact, partial and case-sensitive queries return stable bounded results.
+- [ ] G-064. Implement replacement preview. Validation: Test: regex captures and literal replacements produce expected ranges without mutation.
+- [ ] G-065. Implement document replacement via edit batches. Validation: Test: replace-all is one undoable change; stale preview rejected.
+- [ ] G-066. Implement workspace replacement transaction. Validation: Test: conflict in one file rejects staged edits; preview and explicit save policy verified.
+- [ ] G-067. Implement desktop shell with editor, explorer and bottom panel. Validation: UI integration: launch and verify regions exist; no providers activated in empty workspace.
+- [ ] G-068. Connect editor control to authoritative document buffer. Validation: Test/UI: UI edit visible to core and core edit visible to UI without feedback loops or full copy per keystroke.
+- [ ] G-069. Implement single cursor and selection state. Validation: Test: move and extend selection at valid text boundaries, no multicursor state.
+- [ ] G-070. Implement keyboard insert/delete/backspace. Validation: Test: selection replacement, line joins and Unicode boundaries match reference.
+- [ ] G-071. Implement clipboard cut/copy/paste through platform clipboard. Validation: Test: fake clipboard round trip; manual native clipboard smoke on both OSes.
+- [ ] G-072. Implement undo/redo keyboard commands. Validation: Test: UI command and core command use same undo history.
+- [ ] G-073. Implement indentation and outdent commands. Validation: Test: selected lines, tabs/spaces and empty lines use configured width.
+- [ ] G-074. Implement language-aware newline autoindent. Validation: Test: block and ordinary line cases; unsupported language uses simple whitespace rule.
+- [ ] G-075. Implement line comment toggle. Validation: Test: configured marker applied/removed on selected lines, mixed selection handled.
+- [ ] G-076. Implement duplicate line and delete line commands. Validation: Test: first/last line and newline conventions preserved.
+- [ ] G-077. Implement go-to-line and column. Validation: Test: valid target selected; out-of-range input handled without exception.
+- [ ] G-078. Implement tab management and dirty indicator. Validation: Test: open/reopen selects one tab, dirty state follows shared document, close honors policy.
+- [ ] G-079. Implement explorer tree bound to lazy workspace listing. Validation: UI integration: expand/collapse and file activation; no eager traversal.
+- [ ] G-080. Implement open/save/save-as and close dialogs. Validation: Test: fake dialog cancel leaves state unchanged; manual native picker smoke.
+- [ ] G-081. Implement quick file picker. Validation: Test: incremental query cancellation and selecting result opens correct document.
+- [ ] G-082. Implement navigation history. Validation: Test: backward/forward restores file and position; new navigation clears forward history.
+- [ ] G-083. Implement settings persistence with defaults and validation. Validation: Test: invalid values rejected, unknown fields tolerated, atomic save survives simulated failure.
+- [ ] G-084. Implement font family selection. Validation: UI test: chosen installed font updates editor and persists; missing font falls back.
+- [ ] G-085. Implement font size selection. Validation: Test/UI: valid range applied, invalid values rejected and persistence verified.
+- [ ] G-086. Implement light/dark theme and configurable syntax palette. Validation: Test: token categories map to selected colors; theme change does not reparse document.
+- [ ] G-087. Implement command palette and keyboard shortcut mapping. Validation: Test: registered commands searchable; collision reported; platform modifiers mapped correctly.
+- [ ] G-088. Enable library-provided bracket matching. Validation: Test/UI: paired and unmatched brackets render correctly; defer if library lacks feature.
+- [ ] G-089. Enable library-provided folding and indentation guides. Validation: Test/UI: fold/unfold retains text and position; defer unsupported visual features rather than custom-build.
+- [ ] G-090. Implement document and workspace search UI. Validation: Test: results navigate to exact match; cancel stops pending search; replacement requires preview.
+- [ ] G-091. Implement line number gutter and diagnostic/breakpoint markers using existing control APIs. Validation: UI test: markers follow edits and visible line positions; no per-line UI objects.
+- [ ] G-092. Implement responsive pane visibility and resizing. Validation: UI test: collapse/reopen and resize without creating duplicate editor buffers.
+- [ ] G-093. Implement session state persistence. Validation: Test: restore workspace, tabs, active file and cursor; missing files handled gracefully.
+- [ ] G-094. Implement bounded crash recovery journal for dirty documents. Validation: Integration: simulate interrupted session and recover unsaved text; cap and cleanup verified.
+- [ ] G-095. Define language configuration schema with file extensions, grammar, queries, LSP and DAP commands. Validation: Test: valid config round-trips; invalid or duplicate definitions rejected with diagnostics.
+- [ ] G-096. Implement language registry and file detection. Validation: Test: extension and explicit filename matching; unknown files fall back to plain text.
+- [ ] G-097. Implement language-specific indentation/comment settings. Validation: Test: Python and C# settings differ and editor uses registered definition.
+- [ ] G-098. Implement trusted provider executable resolution. Validation: Test: untrusted workspace configuration cannot silently launch executable; explicit trusted configuration works.
+- [ ] G-099. Implement lazy grammar loading and disposal. Validation: Test: unused grammar not loaded; repeated requests share handle; close releases unused resources.
+- [ ] G-100. Implement initial Tree-sitter parsing. Validation: Test: fixture produces expected root and child node types; native handle disposed.
+- [ ] G-101. Implement incremental Tree-sitter updates. Validation: Test: edit tree and compare result with fresh parse across randomized edits.
+- [ ] G-102. Implement syntax parse scheduling and cancellation. Validation: Test: stale parse result cannot replace newer version; UI thread not blocked.
+- [ ] G-103. Implement bounded syntax query execution. Validation: Test: known query returns captures, invalid query errors, limit/cancellation enforced.
+- [ ] G-104. Implement syntax tree/node projection to compact DTOs. Validation: Test: IDs scoped to version, child/parent lookup and range correct; stale ID rejected.
+- [ ] G-105. Implement syntax error and comment extraction. Validation: Test: malformed code and comment fixture yield expected ranges.
+- [ ] G-106. Implement token highlighting from grammar queries. Validation: Test: keywords, strings and comments map to palette categories and correct spans.
+- [ ] G-107. Implement incremental visible-range highlighting. Validation: Test: edited viewport updates without rebuilding full token list; stale results discarded.
+- [ ] G-108. Implement mixed-language injection ranges. Validation: Test: HTML script/style and Razor embedded spans routed to appropriate grammar without overlap corruption.
+- [ ] G-109. Implement embedded coordinate mapping. Validation: Test: host-to-projected range round trip including Unicode and multiline Razor blocks.
+- [ ] G-110. Implement fallback syntax coloring for unavailable grammars. Validation: Test: TextMate or plain fallback selected; no crash on missing grammar.
+- [ ] G-111. Implement language service process lifecycle. Validation: Test: start on demand, share per applicable workspace, stop on idle/close and recover from failure.
+- [ ] G-112. Implement JSON-RPC message framing. Validation: Test: fragmented and combined Content-Length messages decode; malformed frames rejected.
+- [ ] G-113. Implement JSON-RPC correlation and cancellation. Validation: Test: out-of-order responses match IDs; cancellation and timeout resolve pending requests.
+- [ ] G-114. Implement LSP initialization and capability negotiation. Validation: Test: fake server receives initialize/initialized; unsupported capabilities remain unavailable.
+- [ ] G-115. Implement LSP workspace configuration and root URI. Validation: Test: workspace URI and configuration notifications match fixture.
+- [ ] G-116. Implement LSP document open/close synchronization. Validation: Test: open once, close once, send current unsaved text.
+- [ ] G-117. Implement LSP incremental change synchronization. Validation: Test: changes use negotiated position encoding and ordered versions; full-sync fallback supported.
+- [ ] G-118. Implement LSP save and watched-file notifications. Validation: Test: fake server receives configured save and file change events.
+- [ ] G-119. Implement completion requests and result normalization. Validation: Test: list/item forms, incomplete responses and text edit ranges parsed correctly.
+- [ ] G-120. Implement completion application. Validation: Test: version-checked insertion and additional text edits apply atomically; stale completion rejected.
+- [ ] G-121. Implement completion popup and keyboard selection. Validation: UI test: selecting item inserts correct text; typing cancels obsolete popup.
+- [ ] G-122. Implement hover information. Validation: Test: markup normalized safely; stale results discarded; UI shows result at correct position.
+- [ ] G-123. Implement signature help. Validation: Test: active signature/parameter indexes preserved; unsupported server returns capability error.
+- [ ] G-124. Implement diagnostics collection by document and provider. Validation: Test: replace stale diagnostics, deduplicate and clear on close; versioned results validated.
+- [ ] G-125. Implement diagnostics panel and navigation. Validation: UI test: selecting diagnostic navigates to exact range; severity filter works.
+- [ ] G-126. Implement definition and declaration lookup. Validation: Test: location and location-link responses normalized; navigation handles external locations according to policy.
+- [ ] G-127. Implement implementation and type definition lookup. Validation: Test: provider capabilities gate requests; returned locations normalized.
+- [ ] G-128. Implement find references. Validation: Test: include-declaration option forwarded; results paginated and navigate correctly.
+- [ ] G-129. Implement document symbols and workspace symbol search. Validation: Test: flat/hierarchical symbols normalized; cancellation and paging work.
+- [ ] G-130. Implement language provider failure reporting and restart. Validation: Test: unexpected exit clears pending requests, marks status and restart restores documents.
+- [ ] G-131. Implement Razor provider synchronization and mixed-language completion routing. Validation: Integration: C# expression, HTML attribute and Razor directive completions with actual provider.
+- [ ] G-132. Implement Razor diagnostics and navigation mapping. Validation: Integration: error and reference in Razor map to original file/range; no virtual path leakage.
+- [ ] G-133. Implement LSP server adapter configuration for provider-specific startup needs. Validation: Test: configurable args/environment/init options without hardcoding language into core.
+- [ ] G-134. Implement C# language definition and provider integration. Validation: Integration: real completion, diagnostics, references in multi-project .NET fixture.
+- [ ] G-135. Implement Razor .cshtml language definition. Validation: Integration: MVC and Razor Pages fixture coloring, completion and navigation.
+- [ ] G-136. Implement Blazor .razor language definition. Validation: Integration: component tag and C# completion, component reference and diagnostics.
+- [ ] G-137. Implement HTML language definition. Validation: Integration: tags/attributes completion, malformed markup diagnostic and coloring.
+- [ ] G-138. Implement CSS language definition. Validation: Integration: property completion, invalid rule diagnostic and coloring.
+- [ ] G-139. Implement SCSS/Sass and Less definitions. Validation: Integration: each dialect highlights variables and returns provider-supported completion.
+- [ ] G-140. Implement JavaScript language definition. Validation: Integration: function completion, reference and diagnostic in real JS fixture.
+- [ ] G-141. Implement TypeScript language definition. Validation: Integration: typed completion, reference and compiler diagnostic.
+- [ ] G-142. Implement JSX and TSX definitions. Validation: Integration: embedded markup highlights and component completion/references work for both.
+- [ ] G-143. Implement Vue language definition. Validation: Integration: script/template/style coloring and component completion through compatible provider.
+- [ ] G-144. Implement Angular template provider configuration. Validation: Integration: template binding completion and TS navigation; document unsupported capabilities explicitly.
+- [ ] G-145. Implement Python language definition. Validation: Integration: completion, references, syntax and diagnostics using real provider.
+- [ ] G-146. Implement SQL language definition. Validation: Test: SQL highlighting and configured provider capability; no mandatory database connection.
+- [ ] G-147. Implement XML and XSLT definitions. Validation: Integration: XML schema completion and XSLT coloring; provider-dependent intelligence explicitly reported.
+- [ ] G-148. Implement JSON and JSONC definitions. Validation: Integration: schema completion and dialect-appropriate comment diagnostics.
+- [ ] G-149. Implement YAML language definition. Validation: Integration: schema completion and invalid indentation diagnostic.
+- [ ] G-150. Implement Markdown language definition. Validation: Test: headings, links and fenced code coloring; provider capabilities exposed.
+- [ ] G-151. Implement PowerShell language definition. Validation: Integration: command completion and syntax diagnostics on installed supported runtime.
+- [ ] G-152. Implement Bash/Shell language definition. Validation: Integration: shell coloring and provider-supported completion; platform runtime prerequisite reported.
+- [ ] G-153. Implement MSBuild and solution file definitions. Validation: Test: .csproj/.props/.targets/.sln/.slnx detection and coloring; schema completion where supported.
+- [ ] G-154. Implement Dockerfile language definition. Validation: Integration: directive completion and syntax coloring.
+- [ ] G-155. Implement TOML, INI, env and plain text definitions. Validation: Test: detection and expected highlighting; plain text does not start language server.
+- [ ] G-156. Implement language provider installation diagnostics. Validation: Test: missing executable/grammar reports exact prerequisite; no implicit download or launch.
+- [ ] G-157. Define DAP launch configuration and capability model. Validation: Test: valid launch/attach configurations round-trip; invalid type and required fields rejected.
+- [ ] G-158. Implement DAP framed message reader/writer. Validation: Test: fragmented packets, multiple packets, invalid length and unexpected EOF handled.
+- [ ] G-159. Implement DAP request correlation and event routing. Validation: Test: responses and events interleave without lost requests; timeout and disconnect resolve pending operations.
+- [ ] G-160. Implement DAP initialize and capability negotiation. Validation: Test: fake adapter reports supportsSetVariable and other flags; unsupported operations return structured errors.
+- [ ] G-161. Implement debugger session state machine. Validation: Test: legal transitions from starting to running/stopped/terminated; illegal operations rejected.
+- [ ] G-162. Implement launch and configurationDone sequence. Validation: Test: fake adapter verifies initialize, launch, breakpoint setup and configurationDone ordering without deadlock.
+- [ ] G-163. Implement attach-to-process debugging. Validation: Test: attach request carries selected process ID and capabilities; failed attach leaves no active session.
+- [ ] G-164. Implement stop and restart debugging. Validation: Test: disconnect/terminate obey ownership; restart restores configuration and breakpoints.
+- [ ] G-165. Implement source breakpoint store. Validation: Test: add/remove/enable/disable breakpoints keyed by canonical path and line; no duplicates.
+- [ ] G-166. Synchronize source breakpoints with DAP. Validation: Test: complete file breakpoint set sent on updates; verified and unverified adapter results retained.
+- [ ] G-167. Implement conditional breakpoints. Validation: Test: condition forwarded when supported; unsupported condition fails without silently removing it.
+- [ ] G-168. Implement exception breakpoint configuration. Validation: Test: adapter filters advertised and selected filters sent correctly.
+- [ ] G-169. Implement thread listing and selection. Validation: Test: thread events update list; terminated thread removed; session-scoped IDs preserved.
+- [ ] G-170. Implement pause and continue. Validation: Test: fake adapter observes correct thread and updates state from events.
+- [ ] G-171. Implement step into, over and out. Validation: Test: each maps to correct DAP request; rejected while running unless supported.
+- [ ] G-172. Implement stopped event waiting. Validation: Test: sequence cursor avoids lost events; timeout/cancel and disconnect return predictably.
+- [ ] G-173. Implement paged stack trace retrieval. Validation: Test: frame paging preserves order, source location and thread identity.
+- [ ] G-174. Implement scope retrieval for stack frames. Validation: Test: locals/globals and expensive scope flags preserved; stale frame rejected.
+- [ ] G-175. Implement paginated variable retrieval. Validation: Test: named/indexed children, references and paging mapped; stale stop-generation reference rejected.
+- [ ] G-176. Implement variable editing via DAP setVariable. Validation: Test: fake adapter receives parent reference/name/value and refreshed value returned; unsupported adapter rejected.
+- [ ] G-177. Implement expression evaluation with execution permission. Validation: Test: context and frame forwarded; read-only permission cannot evaluate arbitrary expressions.
+- [ ] G-178. Implement setExpression when supported. Validation: Test: expression/value passed and affected variable cache invalidated; unsupported capability reported.
+- [ ] G-179. Implement watch expressions. Validation: Test: add/remove and refresh on stop; evaluation failure isolated per watch.
+- [ ] G-180. Implement debugger output collection. Validation: Test: stdout/stderr/console categories retained in bounded ordered buffer.
+- [ ] G-181. Implement debug session manager for simultaneous frontend/backend sessions. Validation: Test: two fake adapters run independently; terminating one does not stop the other.
+- [ ] G-182. Implement compound debug launch configuration. Validation: Test: start configured sessions in order; partial failure rolls back owned sessions and processes.
+- [ ] G-183. Implement breakpoint gutter interaction. Validation: UI test: toggling gutter updates same breakpoint store used by MCP; verified state reflected.
+- [ ] G-184. Implement debug toolbar. Validation: UI test: running/stopped state enables only valid actions; button invokes same command as MCP.
+- [ ] G-185. Implement call stack and thread panels. Validation: UI test: select frame changes source navigation and variable scope; no stale frame remains after continue.
+- [ ] G-186. Implement variables panel with expandable children and editing. Validation: UI test: edit updates shared debugger state; unsupported editing disabled; large child set paged.
+- [ ] G-187. Implement watch and debug console panels. Validation: UI test: watches update on stop and output streams remain bounded; evaluation requires permission.
+- [ ] G-188. Implement .NET console DAP launch profile. Validation: Integration: launch real console fixture, hit breakpoint, step and set variable; assert changed program output.
+- [ ] G-189. Implement .NET web DAP launch profile. Validation: Integration: start MVC/API fixture, trigger HTTP request and hit managed breakpoint.
+- [ ] G-190. Implement Node and browser DAP configuration. Validation: Integration: hit Node breakpoint and browser JS breakpoint using standalone adapters on each OS.
+- [ ] G-191. Implement source map navigation for browser debugging. Validation: Integration: TypeScript breakpoint binds to generated JS and stack maps to original TS source.
+- [ ] G-192. Implement Blazor WebAssembly debug orchestration. Validation: Integration: launch fixture and hit managed WASM breakpoint using validated standalone adapter; fail release gate if unsupported.
+- [ ] G-193. Implement Python debug configuration. Validation: Integration: hit breakpoint, inspect and set variable using actual debugpy provider.
+- [ ] G-194. Implement PowerShell debug configuration. Validation: Integration: hit breakpoint and inspect variable using supported PowerShell adapter on both OSes where provider supports it.
+- [ ] G-195. Implement debugger cleanup and stale reference invalidation. Validation: Test: disconnect and resume invalidate all frame/variable IDs and release owned processes.
+- [ ] G-196. Define terminal session contract and bounded scrollback. Validation: Test: append/evict lines and resize metadata; closed session rejects input.
+- [ ] G-197. Implement macOS PTY adapter. Validation: Integration: interactive shell echoes input, reports terminal size and exits without leaking child process.
+- [ ] G-198. Implement Windows ConPTY adapter. Validation: Integration: same interactive shell fixture and resize on Windows; handles released after close.
+- [ ] G-199. Integrate existing terminal emulator or minimal proven library. Validation: UI integration: ANSI colors, cursor movement, backspace and resize render correctly without custom full emulator.
+- [ ] G-200. Implement terminal session creation, listing and selection. Validation: Test: independent sessions have isolated streams and IDs; no shell launched until requested.
+- [ ] G-201. Implement terminal input and output reading. Validation: Test: input forwarded, output paginated by sequence, truncation explicit.
+- [ ] G-202. Implement terminal interrupt and close. Validation: Integration: interrupt foreground process and close terminal on each OS without killing unrelated processes.
+- [ ] G-203. Implement terminal panel. Validation: UI test: create/select/close session, send input and render output; scrollback remains capped.
+- [ ] G-204. Define execution configuration schema for build/run/test commands. Validation: Test: working directory, argument arrays, environment and command identifiers validate and round-trip.
+- [ ] G-205. Implement solution/project discovery. Validation: Test: nested .sln/.slnx/.csproj and package.json discovered while ignored folders skipped.
+- [ ] G-206. Implement startup project selection. Validation: Test: selection persists, deleted project invalidates selection, no solution-wide process launched accidentally.
+- [ ] G-207. Implement launchSettings.json parsing. Validation: Test: project profiles, arguments, environment and application URLs resolved; unsupported profile types explicitly rejected.
+- [ ] G-208. Implement environment and argument merging. Validation: Test: overrides follow documented precedence, secrets redacted in status/logs.
+- [ ] G-209. Implement configurable build command execution. Validation: Integration: fixture build exits with expected status and streams; cancellation stops process tree.
+- [ ] G-210. Implement build diagnostics parsing. Validation: Test: MSBuild file/line/severity/message and npm/compiler fixture diagnostics normalized; unknown output retained.
+- [ ] G-211. Implement build status and output panel. Validation: UI test: start/cancel/status and diagnostic navigation use shared service.
+- [ ] G-212. Implement clean and dependency restore commands. Validation: Integration: dotnet clean/restore and npm install or ci invoked only on explicit trusted request; fixture records arguments.
+- [ ] G-213. Implement application run/stop command. Validation: Integration: launch fixture with arguments/env, capture exit and output; stop terminates only owned processes.
+- [ ] G-214. Implement interactive console run and debugger terminal requests. Validation: Integration: console fixture receives stdin through terminal; output and exit observable; DAP runInTerminal handled safely.
+- [ ] G-215. Implement web launch readiness and external browser opening. Validation: Test: fake readiness probe triggers browser once only after server ready; no embedded browser.
+- [ ] G-216. Implement HTTP/HTTPS development profile handling. Validation: Integration: launch fixture on configured URLs; certificate failures reported without bypassing trust checks.
+- [ ] G-217. Implement test configuration discovery and selection. Validation: Test: configured MSTest, npm and Python runner profiles detected without starting them.
+- [ ] G-218. Implement test discovery command and result parsing. Validation: Integration: real MSTest fixture lists named tests; unsupported runner capability explicit.
+- [ ] G-219. Implement run-all and filtered test execution. Validation: Integration: fixture includes pass/fail tests; filtered run executes expected test only.
+- [ ] G-220. Implement structured test result ingestion. Validation: Test: TRX and configured runner result fixtures map to pass/fail/skip, duration and failure message.
+- [ ] G-221. Implement test status, output and cancellation. Validation: Test: operation transitions and cancellation preserve partial results; outputs bounded.
+- [ ] G-222. Implement debug-test launch integration. Validation: Integration: start selected .NET test under debugger and hit breakpoint in test body; verify adapter-specific attach lifecycle.
+- [ ] G-223. Implement basic test results panel without graphical test explorer. Validation: UI test: display status, failed test and source navigation; invoke shared run command.
+- [ ] G-224. Implement Git repository detection and CLI availability. Validation: Test: temporary repo detected, non-repo and missing Git return explicit status.
+- [ ] G-225. Implement Git status parser. Validation: Integration: staged, unstaged, untracked and renamed files reported correctly using porcelain output.
+- [ ] G-226. Implement Git diff retrieval. Validation: Integration: staged/unstaged and commit diffs return correct patch with output cap.
+- [ ] G-227. Implement changed-file and per-file diff queries. Validation: Integration: repo fixture changes multiple files; filters and paths preserve spaces and Unicode.
+- [ ] G-228. Implement branch listing and current branch lookup. Validation: Integration: normal and detached HEAD reported correctly.
+- [ ] G-229. Implement branch creation and switching. Validation: Integration: create/switch in temporary repo; dirty conflicting switch fails without force.
+- [ ] G-230. Implement stage and unstage. Validation: Integration: selected paths update index only; other changes untouched.
+- [ ] G-231. Implement commit creation. Validation: Integration: message and selected staged changes committed; missing identity and empty commit return actionable error.
+- [ ] G-232. Implement commit and history retrieval. Validation: Integration: commit metadata and paginated history match fixture; invalid revision rejected.
+- [ ] G-233. Implement basic Git panel. Validation: UI test: status/diff/stage/unstage/commit/branch actions invoke shared Git service; no automatic destructive action.
+- [ ] G-234. Define MCP permission scopes and tool metadata. Validation: Test: read/edit/debug/execute/configure scopes independently grant/deny expected tools.
+- [ ] G-235. Implement MCP request context and workspace binding. Validation: Test: session bound to authorized root; cross-session or stale workspace IDs rejected.
+- [ ] G-236. Implement MCP tool registration through shared command/service methods. Validation: Test: duplicate tool IDs rejected; handlers reuse same service instances as UI.
+- [ ] G-237. Implement standardized MCP error and capability responses. Validation: Test: stale version, unsupported operation, permission denial and provider failure have stable codes.
+- [ ] G-238. Implement MCP STDIO host. Validation: Integration: official client initializes, lists tools and reads fixture; logs go to stderr only.
+- [ ] G-239. Implement local authenticated Streamable HTTP host. Validation: Integration: valid credential accepted, invalid/missing credential rejected, listener bound to loopback; origin validation tested.
+- [ ] G-240. Implement MCP session lifecycle and credential configuration. Validation: Test: session close cancels owned operations; credentials excluded from logs and stored via appropriate local protection.
+- [ ] G-241. Implement selectable MCP tool profiles. Validation: Test: programmer/read-only/debug/full profiles expose only authorized tool schemas; tools/list matches profile.
+- [ ] G-242. Implement bounded MCP response paging and continuation. Validation: Test: large output truncated with next cursor; invalid/expired cursor returns error; no unbounded serialization.
+- [ ] G-243. Implement asynchronous MCP operation registry. Validation: Test: start returns ID; poll status and cancel work; completed entries expire within cap.
+- [ ] G-244. Implement MCP event retrieval and wait. Validation: Test: sequence cursor, timeout, cancellation and lost-event marker work across debug and workspace streams.
+- [ ] G-245. Expose MCP workspace lifecycle tools: get_workspace, open_workspace, close_workspace. Validation: Integration: authorized client opens/closes root; UI and MCP observe same workspace; root changes require explicit permission.
+- [ ] G-246. Expose MCP workspace tree and metadata tools: get_workspace_tree, list_files, get_file_info. Validation: Integration: query fixture with pagination and exclusion; traversal attempts denied.
+- [ ] G-247. Expose MCP file creation tools: create_file, create_directory. Validation: Integration: files created through MCP appear in workspace explorer; collisions and escaped paths denied.
+- [ ] G-248. Expose MCP file mutation tools: rename_path, move_path, copy_path, delete_path. Validation: Integration: operations update same registry; dirty files and recursive deletion protected.
+- [ ] G-249. Expose MCP document lifecycle tools: open_document, close_document, list_open_documents, get_document_info. Validation: Integration: UI-opened unsaved document returned by MCP and vice versa; close honors dirty policy.
+- [ ] G-250. Expose MCP document read tools: read_document, read_document_range, get_document_version. Validation: Integration: unsaved Unicode text and version returned; range/paging and read permission enforced.
+- [ ] G-251. Expose MCP document edit tools: apply_edits, replace_document, undo_edit, redo_edit. Validation: Integration: valid edit visible in UI; stale edit rejected; undo/redo use shared history.
+- [ ] G-252. Expose MCP document persistence tools: save_document, save_all_documents, reload_document. Validation: Integration: write permissions enforced; external conflicts preserve data; save writes expected text.
+- [ ] G-253. Expose MCP document diff tools: get_unsaved_changes, get_document_diff. Validation: Integration: diff matches saved vs current text and returns bounded output.
+- [ ] G-254. Expose MCP search tools: search_document, search_workspace, find_files. Validation: Integration: literal/regex/exclusions/paging return same results as desktop search.
+- [ ] G-255. Expose MCP replace tools: preview_replacement, replace_in_document, replace_in_workspace. Validation: Integration: preview nonmutating; stale preview rejected; authorized replacement uses shared transaction.
+- [ ] G-256. Expose MCP syntax tree tools: get_syntax_tree, get_syntax_node, get_enclosing_node, get_parent_node, get_child_nodes. Validation: Integration: tree/node version and ranges match live buffer; stale node IDs rejected.
+- [ ] G-257. Expose MCP syntax query tools: query_syntax_tree, get_syntax_errors, get_comments, get_syntax_tokens, get_supported_languages. Validation: Integration: known captures and errors match fixture; limits and unavailable grammar responses verified.
+- [ ] G-258. Expose MCP completion tools: get_completions, get_hover_information, get_signature_help. Validation: Integration: unsaved document forwarded to fake/real LSP and results normalized with version.
+- [ ] G-259. Expose MCP navigation tools: find_definition, find_declaration, find_implementation, find_references, get_type_definition. Validation: Integration: provider capabilities and mapped source locations preserved; unsupported calls explicit.
+- [ ] G-260. Expose MCP symbol and diagnostic tools: get_document_symbols, search_workspace_symbols, get_diagnostics, get_language_server_status. Validation: Integration: live diagnostics and server states match shared service; paged results bounded.
+- [ ] G-261. Expose MCP debugger configuration tools: list_debug_configurations, get_debugger_capabilities, list_debug_sessions, get_debug_status. Validation: Integration: two sessions distinguishable and unsupported flags accurate; no implicit launch.
+- [ ] G-262. Expose MCP debug lifecycle tools: start_debugging, attach_debugger, stop_debugging, restart_debugging. Validation: Integration: execution/debug scopes required; fake session visible to UI and cleanup verified.
+- [ ] G-263. Expose MCP debug control tools: list_debug_threads, pause_execution, continue_execution, step_into, step_over, step_out. Validation: Integration: selected session/thread respected and invalid running/stopped operations rejected.
+- [ ] G-264. Expose MCP debug event/output tools: wait_for_debug_event, get_debug_output. Validation: Integration: stop event retrieved without race, timeout/cancel and output paging verified.
+- [ ] G-265. Expose MCP breakpoint tools: set_breakpoint, remove_breakpoint, list_breakpoints, clear_breakpoints, enable_breakpoint, disable_breakpoint, set_breakpoint_condition, set_exception_breakpoints, get_breakpoint_status. Validation: Integration: breakpoint state and verification visible in UI; unsupported condition and scope denial tested.
+- [ ] G-266. Expose MCP stack and scope tools: get_call_stack, get_stack_frame, get_scopes. Validation: Integration: correct frame/thread/session returned; stale stop references rejected.
+- [ ] G-267. Expose MCP variable read tools: get_local_variables, get_global_variables, get_variable_children, get_variable_value. Validation: Integration: nested values paginated; stale IDs and unsupported scope handled.
+- [ ] G-268. Expose MCP variable write tools: set_variable_value, set_expression_value. Validation: Integration: fake/real adapter changes value; UI reflects update; capability and permission checks enforced.
+- [ ] G-269. Expose MCP expression and watch tools: evaluate_expression, add_watch, remove_watch, get_watch_values. Validation: Integration: expression requires execution scope; watch results refresh after stop.
+- [ ] G-270. Expose MCP build tools: list_build_configurations, build_project, clean_project, get_build_diagnostics, get_build_status, cancel_build. Validation: Integration: build returns operation ID and actual diagnostics; cancellation and execution permission verified.
+- [ ] G-271. Expose MCP run tools: run_project, stop_process, get_process_status, get_process_output. Validation: Integration: launch trusted fixture, capture stdout/stderr and exit; deny unauthorized execution.
+- [ ] G-272. Expose MCP test tools: list_test_configurations, discover_tests, run_tests, run_test, debug_test, get_test_status, get_test_results, get_test_output, cancel_test_run. Validation: Integration: MSTest fixture produces structured pass/fail; filter, debug and cancellation tested; scopes enforced.
+- [ ] G-273. Expose MCP Git query tools: get_git_status, get_git_diff, get_file_diff, get_changed_files, get_current_branch, list_branches, get_commit, get_commit_history, get_commit_diff. Validation: Integration: temporary repo results match direct Git service with limits.
+- [ ] G-274. Expose MCP Git mutation tools: create_branch, switch_branch, stage_files, unstage_files, commit_changes. Validation: Integration: explicit write permission required; state matches UI; dirty switch failure non-destructive.
+- [ ] G-275. Expose MCP terminal tools: create_terminal, list_terminals, write_terminal, read_terminal_output, interrupt_terminal, close_terminal, get_terminal_status. Validation: Integration: interactive process responds to input; execution scope and bounded output enforced.
+- [ ] G-276. Expose MCP command and configuration tools: list_commands, get_command_info, execute_command, get_settings, get_setting, set_setting, list_language_configurations, get_language_configuration. Validation: Integration: only registered nonvisual commands available; indirect command invocation cannot bypass permissions; secrets omitted.
+- [ ] G-277. Expose MCP transaction tools: begin_transaction, preview_transaction, commit_transaction, rollback_transaction, get_transaction_status. Validation: Integration: staged multi-document edit preview correct; conflicting version rejects all; rollback leaves text unchanged.
+- [ ] G-278. Expose MCP system and operation tools: get_editor_status, get_capabilities, get_memory_usage, get_active_services, get_operation_status, cancel_operation, get_events, get_service_diagnostics. Validation: Integration: status reflects active services, metrics and bounded events; secrets redacted.
+- [ ] G-279. Implement MCP language-provider management commands for explicit restart and setup guidance. Validation: Integration: restart preserves open documents; unavailable provider reports prerequisites; execution trust required.
+- [ ] G-280. Implement MCP build/test/run configuration discovery and project selection commands. Validation: Integration: agent selects startup project and runs named profile; no arbitrary command injection via profile ID.
+- [ ] G-281. Implement MCP resource access for read-only workspace/document URIs. Validation: Integration: official client reads authorized resource; escaped paths and stale versions rejected.
+- [ ] G-282. Implement MCP schema/catalog regression test. Validation: Test: expected tool names, required fields, scopes and result contracts compared with committed manifest; no missing or duplicate tools.
+- [ ] G-283. Implement headless executable startup arguments. Validation: Integration: start with workspace/config and transport options; invalid arguments yield nonzero exit and help.
+- [ ] G-284. Implement headless lifecycle and graceful shutdown. Validation: Integration: terminate host, verify child providers and watchers exit and no UI assembly loaded.
+- [ ] G-285. Implement desktop MCP host activation. Validation: Integration: enable server on demand; external client sees current UI buffer and debugger state; disabling releases listener.
+- [ ] G-286. Implement headless vs desktop ownership policy. Validation: Integration: connecting to desktop does not spawn second workspace engine; standalone headless creates only one engine; concurrent disk writers warned/blocked according to policy.
+- [ ] G-287. Implement workspace trust persistence. Validation: Test: new root untrusted, explicit grant persists, revoked grant stops new execution; workspace files cannot grant trust themselves.
+- [ ] G-288. Implement permissions enforcement at service boundary. Validation: Test: direct and indirect MCP calls cannot bypass path, scope or execution restrictions; UI uses trusted local context.
+- [ ] G-289. Implement bounded caches and idle provider shutdown policy. Validation: Test: configured cache cap enforced; idle provider disposed without losing open document state; active requests protected.
+- [ ] G-290. Implement secret redaction in diagnostics and logs. Validation: Test: configured tokens and environment secrets absent from logs, MCP output and exceptions.
+- [ ] G-291. Implement malicious protocol input limits. Validation: Test: oversized frames, deeply nested JSON and invalid ranges rejected without crash or unbounded allocation.
+- [ ] G-292. Implement cancellation and race regression suite. Validation: Test: simultaneous UI/MCP edit with same version permits exactly one; stale provider result ignored; close during build safe.
+- [ ] G-293. Implement Gerris product identity and mascot asset integration. Validation: Manual/UI: approved original or properly licensed cartoon water strider asset appears in About/app icon as appropriate; no startup animation or heavy asset dependency.
+- [ ] G-294. Implement platform packaging for macOS ARM64. Validation: Integration/manual: release package installs and launches on clean Mac; bundled native libraries load; document signing/notarization status.
+- [ ] G-295. Implement platform packaging for Windows x64. Validation: Integration/manual: release package installs and launches on clean x64 Windows; native libraries and ConPTY work.
+- [ ] G-296. Implement platform packaging for Windows ARM64. Validation: Integration/manual: native ARM64 package installs and launches on actual ARM64 Windows; report any provider architecture limitations.
+- [ ] G-297. Implement native OS menu and standard shortcuts. Validation: Manual/UI: macOS Command and Windows Ctrl bindings, quit and file menu work; no duplicate commands.
+- [ ] G-298. Implement inherited accessibility smoke test. Validation: Manual: keyboard-only navigation and available framework accessibility on each OS; document inherited limitations without bespoke implementation.
+- [ ] G-299. Implement automated cross-platform build/test pipeline. Validation: CI: MSTest suite runs on available macOS/Windows native runners; missing architecture coverage reported as blocker, not pass.
+- [ ] G-300. Benchmark empty editor and headless footprint. Validation: Benchmark: compare release cold/steady footprint with 100 MB desktop target; report headless and MCP incremental overhead.
+- [ ] G-301. Benchmark active mixed-language editing footprint. Validation: Benchmark: desktop ≤200 MB excluding external providers; record whole process tree and provider breakdown separately.
+- [ ] G-302. Benchmark cold startup. Validation: Benchmark: repeated fresh launches report median/p95 readiness and compare ≤1 s target; document cache conditions.
+- [ ] G-303. Benchmark keystroke-to-present latency. Validation: Benchmark: instrument input through rendered frame under representative edits; p95 ≤8 ms target, no hidden UI-thread stalls.
+- [ ] G-304. Benchmark scrolling performance. Validation: Benchmark: measure actual presented frames on supported 120 Hz display and dropped frames; report target and workload.
+- [ ] G-305. Benchmark 100 MB file behavior. Validation: Benchmark: open, scroll, search and localized edit without crash; record graceful disabling of expensive features and memory/time.
+- [ ] G-306. Benchmark 100k-file workspace. Validation: Benchmark: open root, expand folder, search and cancel; verify no eager file content load and bounded memory.
+- [ ] G-307. Benchmark idle CPU and provider lifetime. Validation: Benchmark: measure stable idle CPU ≤0.5% of one logical core; report active external providers separately; no continuous polling.
+- [ ] G-308. Benchmark memory recovery after repeated workspace cycles. Validation: Benchmark: repeated open/edit/close, track footprint plateau and provider/process disposal; document leaks and fix before release.
+- [ ] G-309. Benchmark simultaneous agent and human editing. Validation: Benchmark: concurrent MCP queries and UI edits; p95 editing latency and correct version conflicts verified.
+- [ ] G-310. Set up performance regression baseline and gating. Validation: Test/CI: compare like-for-like release runs, machine metadata and tolerances; synthetic regression triggers gate; absolute budget misses remain visible.
+- [ ] G-311. Validate full .NET console development workflow. Validation: Integration: open project, edit, complete, find references, build/run interactive input, debug/change variable, run MSTest via desktop and MCP.
+- [ ] G-312. Validate ASP.NET Core MVC and Razor Pages workflows. Validation: Integration: edit mixed Razor/C#/CSS/JS, completion/references, build, start HTTPS profile and debug HTTP request using both interfaces.
+- [ ] G-313. Validate Web API and Minimal API workflows. Validation: Integration: edit endpoint, build, run, issue request, hit breakpoint and inspect response-related state.
+- [ ] G-314. Validate .NET worker and class library workflows. Validation: Integration: build library and worker, navigate cross-project references, run worker and debug library code via host.
+- [ ] G-315. Validate Blazor Server and WebAssembly workflows. Validation: Integration: edit component, completion, build/run, server/client breakpoint and variable inspection; record adapter capability limitations as release blockers.
+- [ ] G-316. Validate static web and Node workflows. Validation: Integration: launch external browser and Node process, hit JS breakpoint, run configured tests and inspect output.
+- [ ] G-317. Validate React, Angular and Vue workflows. Validation: Integration: for each fixture install dependencies explicitly, edit template/TS, build, run, debug mapped source and execute tests; no bespoke editor subsystem.
+- [ ] G-318. Validate Python and PowerShell workflows. Validation: Integration: edit, complete, run, debug and inspect variables with actual supported providers; platform prerequisites documented.
+- [ ] G-319. Validate headless autonomous repair workflow. Validation: Integration: MCP client reads source, finds references, reproduces failing MSTest, debugs, changes variable, patches versioned text, builds and reruns passing regression test without UI.
+- [ ] G-320. Validate desktop and MCP simultaneous debugging workflow. Validation: Integration: MCP sets breakpoint, human sees it, human steps, MCP reads new stack, MCP edits variable, human sees value and final output confirms change.
+- [ ] G-321. Validate crash recovery and filesystem conflict end-to-end. Validation: Integration: dirty edit, external change and simulated crash; recover without silently overwriting external file.
+- [ ] G-322. Validate language configuration extensibility without rebuilding Gerris. Validation: Integration: add a test language configuration and grammar/provider, open matching file and obtain highlighting/completion without modifying core or recompiling.
+- [ ] G-323. Document installation and provider prerequisites. Validation: Review: clean-machine instructions reproduce required C#/Razor/web/console workflows; license and unsupported capabilities clearly listed.
+- [ ] G-324. Document MCP setup and tool catalog. Validation: Test/review: examples connect via STDIO and HTTP, select profiles and perform read/edit/debug/test; generated catalog matches registered schemas.
+- [ ] G-325. Document component architecture and V2 extension seam. Validation: Review: dependency diagram matches code, public service contracts documented, trusted DLL loading explicitly deferred; no speculative extension SDK implemented.
+- [ ] G-326. Perform final release gate and reconcile backlog. Validation: Gate: full MSTest suite, integration matrix, performance evidence, provider licenses and actual platform checks reviewed; unresolved failures remain open; no claim of V1 completion until required gates pass.

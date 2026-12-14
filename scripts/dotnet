@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Repo-local .NET wrapper. All SDK, NuGet and CLI state stays inside the repository
+# (sandbox rule: no writes outside the working directory, no telemetry, no dev-cert keychain writes).
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export DOTNET_ROOT="$REPO/.dotnet"
+export PATH="$DOTNET_ROOT:$PATH"
+export HOME="$REPO/.home"
+export DOTNET_CLI_HOME="$REPO/.home"
+export NUGET_PACKAGES="$REPO/.nuget/packages"
+export NUGET_HTTP_CACHE_PATH="$REPO/.nuget/http-cache"
+export NUGET_PLUGINS_CACHE_PATH="$REPO/.nuget/plugins-cache"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_NOLOGO=1
+export DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+export DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false
+export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=1
+export AVALONIA_TELEMETRY_OPTOUT=1
+export MSBUILDDISABLENODEREUSE=1
+mkdir -p "$HOME"
+exec "$DOTNET_ROOT/dotnet" "$@"
