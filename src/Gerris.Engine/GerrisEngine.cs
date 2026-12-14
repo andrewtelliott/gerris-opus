@@ -1,6 +1,7 @@
 using Gerris.Core.Commands;
 using Gerris.Core.Events;
 using Gerris.Core.Paths;
+using Gerris.Core.Workspaces;
 
 namespace Gerris.Engine;
 
@@ -32,6 +33,7 @@ public sealed class GerrisEngine
         PathRules = PathRules.Default;
         Commands = new CommandRegistry();
         Events = new EventStream<EngineEvent>(options.EventCapacity, Time);
+        Workspaces = new WorkspaceService();
     }
 
     public EngineOptions Options { get; }
@@ -43,6 +45,9 @@ public sealed class GerrisEngine
     public CommandRegistry Commands { get; }
 
     public EventStream<EngineEvent> Events { get; }
+
+    /// <summary>The engine's single open workspace (UI, MCP and headless all act on this one).</summary>
+    public WorkspaceService Workspaces { get; }
 
     public static GerrisEngine Create(EngineOptions options)
     {
@@ -56,6 +61,7 @@ public sealed class GerrisEngine
         Describe(nameof(Events), Events),
         Describe(nameof(PathRules), PathRules),
         Describe(nameof(Time), Time),
+        Describe(nameof(Workspaces), Workspaces),
     ];
 
     private static ServiceDescription Describe(string name, object service) => new(name, service.GetType().FullName!);

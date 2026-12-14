@@ -1,0 +1,191 @@
+using System.IO.Enumeration;
+using System.Text;
+using Gerris.Core.Paths;
+using Gerris.Core.Results;
+
+namespace Gerris.Core.Workspaces;
+
+public enum FileEntryKind
+{
+    File,
+    Directory,
+}
+
+/// <summary>Metadata of one workspace entry. Producing it never opens the file.</summary>
+/// <param name="IsLink">The entry itself is a symbolic link (its target decides <see cref="Kind"/> and <see cref="Length"/>).</param>
+public sealed record FileEntry(WorkspacePath Path, FileEntryKind Kind, long Length, DateTimeOffset LastWriteUtc, bool IsLink)
+{
+    public string Name => Path.Name;
+}
+
+/// <param name="NextCursor">Opaque continuation for the next page; null on the last page.</param>
+public sealed record FilePage(IReadOnlyList<FileEntry> Entries, string? NextCursor);
+
+/// <summary>
+/// Lazy, one-level-at-a-time access to the workspace tree. Listing a directory reads that directory only
+/// (never descendants) and stats only the entries returned (never reads contents). Order is deterministic:
+/// directories first, then names case-insensitively, ties broken ordinally.
+/// </summary>
+public sealed class WorkspaceFiles(WorkspaceRoot root)
+{
+    public const int MaxPageSize = 5000;
+
+    private static readonly EnumerationOptions OneLevel = new()
+    {
+        RecurseSubdirectories = false,
+        IgnoreInaccessible = false,
+        AttributesToSkip = 0,
+        ReturnSpecialDirectories = false,
+    };
+
+    /// <summary>All immediate children of <paramref name="path"/> (G-050).</summary>
+    public OperationResult<IReadOnlyList<FileEntry>> ListDirectory(string path)
+    {
+        var page = List(path, int.MaxValue, cursor: null);
+        return page.IsSuccess ? OperationResult.Success(page.Value.Entries) : OperationResult<IReadOnlyList<FileEntry>>.Failure(page.Error);
+    }
+
+    /// <summary>
+    /// Up to <paramref name="limit"/> children of <paramref name="path"/> following <paramref name="cursor"/>. Cursors are
+    /// keyset positions, so entries added or removed between pages never cause duplicates, and entries sorting after the
+    /// cursor are never skipped. A cursor from another directory or a malformed one is rejected.
+    /// </summary>
+    public OperationResult<FilePage> ListPage(string path, int limit, string? cursor)
+    {
+        if (limit is < 1 or > MaxPageSize)
+        {
+            return OperationResult<FilePage>.Failure(ErrorCodes.InvalidArgument, $"Page size must be between 1 and {MaxPageSize}.");
+        }
+
+        return List(path, limit, cursor);
+    }
+
+    /// <summary>Metadata of one file or directory (links resolved: the canonical target is described).</summary>
+    public OperationResult<FileEntry> GetMetadata(string path)
+    {
+        var resolved = root.Resolve(path);
+        if (!resolved.IsSuccess)
+        {
+            return OperationResult<FileEntry>.Failure(resolved.Error);
+        }
+
+        var entry = resolved.Value.Exists ? Describe(resolved.Value.Relative, resolved.Value.Absolute.Value, Directory.Exists(resolved.Value.Absolute.Value)) : null;
+        return entry is null
+            ? OperationResult<FileEntry>.Failure(ErrorCodes.NotFound, $"'{path}' does not exist.")
+            : OperationResult.Success(entry);
+    }
+
+    private OperationResult<FilePage> List(string path, int limit, string? cursor)
+    {
+        var resolved = root.Resolve(path);
+        if (!resolved.IsSuccess)
+        {
+            return OperationResult<FilePage>.Failure(resolved.Error);
+        }
+
+        var directory = resolved.Value.Absolute.Value;
+        if (!Directory.Exists(directory))
+        {
+            return File.Exists(directory)
+                ? OperationResult<FilePage>.Failure(ErrorCodes.InvalidArgument, $"'{resolved.Value.Relative}' is a file, not a directory.")
+                : OperationResult<FilePage>.Failure(ErrorCodes.NotFound, $"'{path}' does not exist.");
+        }
+
+        var directoryKey = root.Rules.Key(resolved.Value.Relative);
+        Key? after = null;
+        if (cursor is not null)
+        {
+            after = DecodeCursor(cursor, directoryKey);
+            if (after is null)
+            {
+                return OperationResult<FilePage>.Failure(ErrorCodes.InvalidArgument, "The cursor is malformed or belongs to a different listing.");
+            }
+        }
+
+        List<Key> keys;
+        try
+        {
+            keys = [.. new FileSystemEnumerable<Key>(directory, (ref FileSystemEntry e) => new Key(e.IsDirectory, e.FileName.ToString()), OneLevel)];
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return OperationResult<FilePage>.Failure(OperationError.FromException(exception));
+        }
+
+        var selected = keys
+            .Where(k => after is null || Key.Comparer.Compare(k, after) > 0)
+            .Order(Key.Comparer)
+            .Take(limit == int.MaxValue ? int.MaxValue : limit + 1)
+            .ToList();
+        var hasMore = selected.Count > limit;
+        if (hasMore)
+        {
+            selected.RemoveAt(selected.Count - 1);
+        }
+
+        var entries = new List<FileEntry>(selected.Count);
+        foreach (var key in selected)
+        {
+            if (WorkspacePath.TryParse(resolved.Value.Relative.IsRoot ? key.Name : resolved.Value.Relative.Value + "/" + key.Name, root.Rules, out var child, out _)
+                && Describe(child, Path.Combine(directory, key.Name), key.IsDirectory) is { } entry)
+            {
+                entries.Add(entry);
+            }
+        }
+
+        return OperationResult.Success(new FilePage(entries, hasMore ? EncodeCursor(directoryKey, selected[^1]) : null));
+    }
+
+    /// <summary>Stats one entry (no content access); null if it vanished meanwhile.</summary>
+    private static FileEntry? Describe(WorkspacePath path, string fullPath, bool isDirectory)
+    {
+        FileSystemInfo info = isDirectory ? new DirectoryInfo(fullPath) : new FileInfo(fullPath);
+        if (!info.Exists)
+        {
+            return null;
+        }
+
+        return new FileEntry(
+            path,
+            isDirectory ? FileEntryKind.Directory : FileEntryKind.File,
+            info is FileInfo file ? file.Length : 0,
+            info.LastWriteTimeUtc,
+            info.Attributes.HasFlag(FileAttributes.ReparsePoint));
+    }
+
+    private static string EncodeCursor(string directoryKey, Key last) =>
+        Convert.ToBase64String(Encoding.UTF8.GetBytes($"v1\0{directoryKey}\0{(last.IsDirectory ? 'd' : 'f')}\0{last.Name}"));
+
+    private static Key? DecodeCursor(string cursor, string directoryKey)
+    {
+        string text;
+        try
+        {
+            text = Encoding.UTF8.GetString(Convert.FromBase64String(cursor));
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+
+        // NUL separates fields: it cannot occur in a path or file name on any supported platform.
+        var parts = text.Split('\0', 4);
+        return parts.Length == 4 && parts[0] == "v1" && parts[1] == directoryKey && parts[2] is "d" or "f" && parts[3].Length > 0
+            ? new Key(parts[2] == "d", parts[3])
+            : null;
+    }
+
+    private sealed record Key(bool IsDirectory, string Name)
+    {
+        public static IComparer<Key> Comparer { get; } = Comparer<Key>.Create((a, b) =>
+        {
+            if (a.IsDirectory != b.IsDirectory)
+            {
+                return a.IsDirectory ? -1 : 1;
+            }
+
+            var byName = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            return byName != 0 ? byName : string.CompareOrdinal(a.Name, b.Name);
+        });
+    }
+}

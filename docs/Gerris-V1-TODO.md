@@ -73,9 +73,9 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-046. Implement open-document versioned snapshots for background consumers. Validation: Test: later edits do not mutate a captured snapshot; release frees retained references. — Evidence: `docs/evidence/G-046.md`
 - [x] G-047. Implement multi-document edit transaction staging and preview. Validation: Test: staged changes invisible before commit; preview matches proposed changes. — Evidence: `docs/evidence/G-047.md`
 - [x] G-048. Implement atomic in-memory multi-document commit and rollback. Validation: Test: stale version in one document rejects all edits; rollback discards stage; do not promise atomic disk writes. — Evidence: `docs/evidence/G-048.md`
-- [ ] G-049. Implement workspace open/close for one root. Validation: Test: second root requires closing first; close releases owned resources.
-- [ ] G-050. Implement lazy directory enumeration. Validation: Test: expanding one directory does not enumerate descendants or load file contents.
-- [ ] G-051. Implement file metadata and paginated listing. Validation: Test: deterministic ordering, continuation and invalid cursor rejection.
+- [x] G-049. Implement workspace open/close for one root. Validation: Test: second root requires closing first; close releases owned resources. — Evidence: `docs/evidence/G-049.md`
+- [~] G-050. Implement lazy directory enumeration. Validation: Test: expanding one directory does not enumerate descendants or load file contents. — Evidence: `docs/evidence/G-050.md`
+- [x] G-051. Implement file metadata and paginated listing. Validation: Test: deterministic ordering, continuation and invalid cursor rejection. — Evidence: `docs/evidence/G-051.md`
 - [ ] G-052. Implement file and directory creation. Validation: Test: creates inside root, rejects duplicates and escape paths.
 - [ ] G-053. Implement rename and move with open-document identity synchronization. Validation: Test: moved open file retains buffer and version; collision leaves state unchanged.
 - [ ] G-054. Implement copy path with overwrite policy. Validation: Test: copies file/tree contents, rejects self-recursion and collisions.

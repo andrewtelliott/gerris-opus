@@ -1,0 +1,164 @@
+using Gerris.Core.Documents;
+using Gerris.Core.Paths;
+using Gerris.Core.Results;
+
+namespace Gerris.Core.Workspaces;
+
+/// <summary>An open workspace: one root folder, its open documents, and the resources it owns until closed.</summary>
+public sealed class Workspace
+{
+    private readonly List<IDisposable> _owned = [];
+    private readonly Lock _gate = new();
+
+    internal Workspace(WorkspaceRoot root, LoadLimits? limits)
+    {
+        Root = root;
+        Documents = new DocumentRegistry(root, limits);
+        Files = new WorkspaceFiles(root);
+    }
+
+    public WorkspaceRoot Root { get; }
+
+    public DocumentRegistry Documents { get; }
+
+    public WorkspaceFiles Files { get; }
+
+    public bool IsClosed { get; private set; }
+
+    /// <summary>Hands <paramref name="resource"/> (watcher, provider process, index) to the workspace; it is disposed when the workspace closes, newest first.</summary>
+    public T Own<T>(T resource)
+        where T : IDisposable
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(IsClosed, this);
+            _owned.Add(resource);
+            return resource;
+        }
+    }
+
+    /// <summary>Disposes every owned resource (newest first) even if some throw; returns the failures.</summary>
+    internal IReadOnlyList<Exception> Release()
+    {
+        IDisposable[] owned;
+        lock (_gate)
+        {
+            IsClosed = true;
+            owned = [.. _owned];
+            _owned.Clear();
+        }
+
+        var failures = new List<Exception>();
+        for (var i = owned.Length - 1; i >= 0; i--)
+        {
+            try
+            {
+                owned[i].Dispose();
+            }
+#pragma warning disable CA1031 // One failing resource must not keep the others alive; failures are reported to the caller.
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                failures.Add(exception);
+            }
+        }
+
+        return failures;
+    }
+}
+
+/// <summary>
+/// Owns the (at most one) open workspace for an engine. Opening a different root while one is open is refused;
+/// close it first. Closing applies one dirty-document policy to every open document before anything is released.
+/// </summary>
+public sealed class WorkspaceService(LoadLimits? limits = null)
+{
+    private readonly Lock _gate = new();
+
+    public Workspace? Current { get; private set; }
+
+    /// <summary>Raised after the open workspace changes (opened: the workspace; closed: null).</summary>
+    public event Action<Workspace?>? CurrentChanged;
+
+    /// <summary>Opens <paramref name="rootPath"/>; returns the current workspace if it is the same root.</summary>
+    public OperationResult<Workspace> Open(string rootPath)
+    {
+        var root = WorkspaceRoot.Open(rootPath);
+        if (!root.IsSuccess)
+        {
+            return OperationResult<Workspace>.Failure(root.Error);
+        }
+
+        Workspace opened;
+        lock (_gate)
+        {
+            if (Current is { } current)
+            {
+                var rules = current.Root.Rules;
+                return string.Equals(rules.Key(current.Root.Path), rules.Key(root.Value.Path), StringComparison.Ordinal)
+                    ? OperationResult.Success(current)
+                    : OperationResult<Workspace>.Failure(ErrorCodes.InvalidState,
+                        $"Workspace '{current.Root.Path}' is open; close it before opening '{root.Value.Path}'.",
+                        new Dictionary<string, string> { ["open"] = current.Root.Path.Value });
+            }
+
+            opened = new Workspace(root.Value, limits);
+            Current = opened;
+        }
+
+        CurrentChanged?.Invoke(opened);
+        return OperationResult.Success(opened);
+    }
+
+    /// <summary>
+    /// Closes the open workspace (a no-op when none is open). With <see cref="DirtyClosePolicy.Reject"/>, any dirty
+    /// document refuses the whole close; with <see cref="DirtyClosePolicy.Save"/>, a failed save keeps everything open.
+    /// Then all documents close and owned resources are disposed.
+    /// </summary>
+    public OperationResult<Unit> Close(DirtyClosePolicy whenDirty = DirtyClosePolicy.Reject)
+    {
+        Workspace closing;
+        lock (_gate)
+        {
+            if (Current is null)
+            {
+                return OperationResult.Success(Unit.Value);
+            }
+
+            closing = Current;
+            var dirty = closing.Documents.OpenDocuments.Where(d => d.Document.IsDirty).ToList();
+            if (dirty.Count > 0 && whenDirty == DirtyClosePolicy.Reject)
+            {
+                return OperationResult<Unit>.Failure(ErrorCodes.InvalidState,
+                    $"{dirty.Count} document(s) have unsaved changes: {string.Join(", ", dirty.Select(d => d.Id))}.",
+                    new Dictionary<string, string> { ["reason"] = "unsaved_changes", ["documents"] = string.Join('\n', dirty.Select(d => d.Id)) });
+            }
+
+            if (whenDirty == DirtyClosePolicy.Save)
+            {
+                foreach (var document in dirty)
+                {
+                    var saved = closing.Documents.Save(document.Id);
+                    if (!saved.IsSuccess)
+                    {
+                        return OperationResult<Unit>.Failure(saved.Error);
+                    }
+                }
+            }
+
+            foreach (var document in closing.Documents.OpenDocuments)
+            {
+                closing.Documents.Close(document.Id, DirtyClosePolicy.Discard);
+            }
+
+            Current = null;
+        }
+
+        var failures = closing.Release();
+        CurrentChanged?.Invoke(null);
+        return failures.Count == 0
+            ? OperationResult.Success(Unit.Value)
+            : OperationResult<Unit>.Failure(ErrorCodes.Internal,
+                $"The workspace closed, but {failures.Count} owned resource(s) failed to release: {string.Join("; ", failures.Select(f => f.GetType().Name + ": " + f.Message))}");
+    }
+}

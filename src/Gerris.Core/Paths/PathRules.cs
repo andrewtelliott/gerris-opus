@@ -28,9 +28,13 @@ public sealed record PathRules(PathCaseSensitivity Case, bool UnicodeNormalizati
         OperatingSystem.IsWindows() ? Windows : OperatingSystem.IsMacOS() ? MacOS : Linux;
 
     /// <summary>Comparison key: two workspace paths denote the same file exactly when their keys are equal (ordinal).</summary>
-    public string Key(WorkspacePath path)
+    public string Key(WorkspacePath path) => Key(path.Value);
+
+    /// <summary>Comparison key for an absolute path on a volume with these rules.</summary>
+    public string Key(AbsolutePath path) => Key(path.Value);
+
+    private string Key(string value)
     {
-        var value = path.Value;
         if (UnicodeNormalizationInsensitive && !value.IsNormalized(NormalizationForm.FormC))
         {
             value = value.Normalize(NormalizationForm.FormC);
