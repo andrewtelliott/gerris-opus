@@ -58,4 +58,5 @@ public sealed record BreakpointMode
 [JsonSerializable(typeof(ColumnDescriptor[]))]
 [JsonSerializable(typeof(BreakpointMode[]))]
 [JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(System.Text.Json.JsonElement))]
 internal sealed partial class DapJsonContext : JsonSerializerContext;
