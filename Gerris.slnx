@@ -23,6 +23,7 @@
     <Project Path="tests/Gerris.Architecture.Tests/Gerris.Architecture.Tests.csproj" />
     <Project Path="tests/Gerris.Core.Tests/Gerris.Core.Tests.csproj" />
     <Project Path="tests/Gerris.Debugging.Tests/Gerris.Debugging.Tests.csproj" />
+    <Project Path="tests/Gerris.Desktop.Tests/Gerris.Desktop.Tests.csproj" />
     <Project Path="tests/Gerris.FakeProcess/Gerris.FakeProcess.csproj" />
     <Project Path="tests/Gerris.Feasibility.Tests/Gerris.Feasibility.Tests.csproj" />
     <Project Path="tests/Gerris.Fixtures.Tests/Gerris.Fixtures.Tests.csproj" />

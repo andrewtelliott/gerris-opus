@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Desktop UI tests. Avalonia.Headless has no MSTest adapter, so UiSession drives one headless session itself. -->
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Gerris.Desktop\Gerris.Desktop.csproj" />
+    <ProjectReference Include="..\Gerris.TestKit\Gerris.TestKit.csproj" />
+  </ItemGroup>
+</Project>
