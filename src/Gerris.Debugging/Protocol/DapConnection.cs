@@ -547,6 +547,15 @@ internal static class DapErrors
         return new OperationError(code, text, details);
     }
 
+    /// <summary>
+    /// True when <paramref name="error"/> is the adapter's own answer (a response with <c>success: false</c>), as
+    /// opposed to a local timeout or cancellation or the end of the connection.
+    /// </summary>
+    public static bool IsAdapterRejection(OperationError error) =>
+        error.Details is { } details
+        && details.TryGetValue("reason", out var reason)
+        && reason is "request_failed" or "not_stopped" or "cancelled";
+
     /// <summary>Replaces <c>{name}</c> with <c>variables[name]</c> (DAP <c>Message.format</c>); unknown names stay as written.</summary>
     private static string Format(string format, JsonElement variables)
     {

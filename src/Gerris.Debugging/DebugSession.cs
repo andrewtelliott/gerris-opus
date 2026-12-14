@@ -19,6 +19,12 @@ public sealed record DebugSessionOptions
     /// <summary>How long a request waits for its response unless the caller passes another limit.</summary>
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// How long <see cref="DebugSession.StartAsync"/> waits, after <c>initialize</c> is answered, for the adapter to
+    /// accept configuration and answer <c>launch</c>/<c>attach</c>.
+    /// </summary>
+    public TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
     public TimeProvider Time { get; init; } = TimeProvider.System;
 }
 
@@ -33,9 +39,10 @@ public sealed record DebugSessionOptions
 /// in the current state are rejected without contacting the adapter.
 /// </para>
 /// </summary>
-public sealed class DebugSession : IAsyncDisposable
+public sealed partial class DebugSession : IAsyncDisposable
 {
     private readonly object _gate = new();
+    private readonly TaskCompletionSource _configurationSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly DapConnection _connection;
     private readonly DebugSessionOptions _options;
     private DebugAdapterCapabilities _capabilities = DebugAdapterCapabilities.None;
@@ -52,7 +59,7 @@ public sealed class DebugSession : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(configuration);
         Configuration = configuration;
         _options = options ?? new DebugSessionOptions();
-        _connection = new DapConnection(fromAdapter, toAdapter, OnEvent, _ => Apply(DebugSessionTrigger.Terminated), _options.Time);
+        _connection = new DapConnection(fromAdapter, toAdapter, OnEvent, OnClosed, _options.Time);
     }
 
     public DebugConfiguration Configuration { get; }
@@ -305,6 +312,7 @@ public sealed class DebugSession : IAsyncDisposable
                     _configurable = true;
                 }
 
+                _configurationSignal.TrySetResult();
                 break;
 
             case "stopped":
@@ -334,6 +342,12 @@ public sealed class DebugSession : IAsyncDisposable
 
                 break;
         }
+    }
+
+    private void OnClosed(OperationError reason)
+    {
+        Apply(DebugSessionTrigger.Terminated);
+        _configurationSignal.TrySetResult();
     }
 
     private void SetCapabilities(DebugAdapterCapabilities capabilities)

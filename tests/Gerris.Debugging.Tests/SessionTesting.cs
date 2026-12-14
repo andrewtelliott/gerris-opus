@@ -32,6 +32,27 @@ internal static class SessionTesting
         return await initializing.WaitAsync(Patience);
     }
 
+    /// <summary>
+    /// Plays the adapter side of a complete start for an adapter whose only capability is
+    /// <c>supportsConfigurationDoneRequest</c>: initialize, launch/attach, <c>initialized</c> event,
+    /// configurationDone, then (after <paramref name="beforeLaunchResponse"/>) the launch/attach response.
+    /// </summary>
+    public static async Task<OperationResult<DebugSessionStart>> StartWithAsync(this DebugSession session, FakeDebugAdapter adapter, Func<Task>? beforeLaunchResponse = null)
+    {
+        var starting = session.StartAsync();
+        await adapter.RespondAsync(await adapter.ReceiveAsync("initialize"), """{"supportsConfigurationDoneRequest":true}""");
+        var launch = await adapter.ReceiveAsync(session.Configuration.Command);
+        await adapter.EventAsync("initialized");
+        await adapter.RespondAsync(await adapter.ReceiveAsync("configurationDone"));
+        if (beforeLaunchResponse is not null)
+        {
+            await beforeLaunchResponse();
+        }
+
+        await adapter.RespondAsync(launch);
+        return await starting.WaitAsync(Patience);
+    }
+
     /// <summary>Completes when the session is in <paramref name="expected"/> (now or after a later transition).</summary>
     public static async Task WaitForStateAsync(this DebugSession session, DebugSessionState expected)
     {
