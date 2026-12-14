@@ -9,6 +9,7 @@
     <Project Path="prototypes/Gerris.Proto.Text/Gerris.Proto.Text.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Gerris.Feasibility.Tests/Gerris.Feasibility.Tests.csproj" />
     <Project Path="tests/Gerris.Fixtures.Tests/Gerris.Fixtures.Tests.csproj" />
   </Folder>
 </Solution>
