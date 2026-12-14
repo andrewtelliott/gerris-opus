@@ -45,6 +45,11 @@ public sealed class TextSnapshot
 
     public string GetText() => GetText(0, Length);
 
+    public string GetText(TextRange range) => GetText(range.Start, range.Length);
+
+    /// <summary>Chunk-backed segments covering <paramref name="range"/>, without copying.</summary>
+    public IEnumerable<ReadOnlyMemory<char>> EnumerateSegments(TextRange range) => EnumerateSegments(range.Start, range.Length);
+
     public string GetText(int start, int length)
     {
         CheckRange(start, length);
