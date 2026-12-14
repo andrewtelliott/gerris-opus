@@ -59,8 +59,8 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-032. Implement text coordinate conversions for UTF-16, UTF-8 and scalar positions. Validation: Test: round trips with emoji, combining marks and CJK; reject invalid interior positions. — Evidence: `docs/evidence/G-032.md`
 - [x] G-033. Implement newline detection and preservation. Validation: Test: LF, CRLF and mixed newline fixtures survive untouched save; inserted newline follows document setting. — Evidence: `docs/evidence/G-033.md`
 - [x] G-034. Implement encoding detection and preservation. Validation: Test: UTF-8 BOM/no BOM and UTF-16 fixtures round-trip; invalid input reports failure without overwriting. — Evidence: `docs/evidence/G-034.md`
-- [ ] G-035. Implement document loading with large-file guard. Validation: Test: oversized and binary files return explicit safe mode/error; ordinary file loads correctly.
-- [ ] G-036. Implement document registry and reference reuse. Validation: Test: opening same canonical path returns same buffer/version without duplicate load.
+- [x] G-035. Implement document loading with large-file guard. Validation: Test: oversized and binary files return explicit safe mode/error; ordinary file loads correctly. — Evidence: `docs/evidence/G-035.md`
+- [x] G-036. Implement document registry and reference reuse. Validation: Test: opening same canonical path returns same buffer/version without duplicate load. — Evidence: `docs/evidence/G-036.md`
 - [ ] G-037. Implement document range reads without full-buffer copying. Validation: Test: boundary reads and empty ranges correct; benchmark allocations proportional to requested slice.
 - [ ] G-038. Implement atomic version-checked single-document edit batch. Validation: Test: overlapping or stale edits fail without changes; valid edits apply as one version.
 - [ ] G-039. Implement undo and redo for edit batches. Validation: Test: round trip restores text and new edit invalidates redo; versions never roll back.
