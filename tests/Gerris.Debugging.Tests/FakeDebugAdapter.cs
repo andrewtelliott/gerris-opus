@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Gerris.TestKit;
 
@@ -75,6 +77,24 @@ internal sealed class FakeDebugAdapter
 
     /// <summary>Sends any JSON as one framed message; <c>$seq</c> is replaced by the adapter's next sequence number.</summary>
     public Task SendRawAsync(string json) => SendAsync(seq => json.Replace("$seq", seq.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
+
+    /// <summary>
+    /// Sends several messages in a single write, so the client finds them in one packet (an adapter that answers
+    /// and reports an event back to back). <c>$seq</c> is replaced as in <see cref="SendRawAsync"/>.
+    /// </summary>
+    public async Task SendTogetherAsync(params string[] messages)
+    {
+        using var packet = new MemoryStream();
+        foreach (var message in messages)
+        {
+            var body = Encoding.UTF8.GetBytes(message.Replace("$seq", (++_seq).ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+            var header = Encoding.ASCII.GetBytes($"Content-Length: {body.Length}\r\n\r\n");
+            packet.Write(header, 0, header.Length);
+            packet.Write(body, 0, body.Length);
+        }
+
+        await SendBytesAsync(packet.ToArray());
+    }
 
     /// <summary>Writes bytes with no framing applied (for malformed frames).</summary>
     public async Task SendBytesAsync(byte[] bytes)
