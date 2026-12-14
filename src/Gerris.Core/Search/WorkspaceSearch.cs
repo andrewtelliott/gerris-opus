@@ -1,4 +1,3 @@
-using System.IO.Enumeration;
 using System.Text;
 using Gerris.Core.Documents;
 using Gerris.Core.Paths;
@@ -21,6 +20,21 @@ public sealed record SearchSkips(int Binary, int TooLarge, int Unreadable);
 /// <param name="NextCursor">Continue after the last returned file; null when the whole workspace was searched.</param>
 public sealed record WorkspaceSearchPage(IReadOnlyList<FileSearchHit> Files, string? NextCursor, int FilesScanned, SearchSkips Skipped);
 
+/// <param name="Text">A file name fragment, or a path fragment when it contains '/'.</param>
+public sealed record FileNameQuery(string Text, bool MatchCase = false);
+
+public enum FileNameMatchKind
+{
+    Exact,
+    Prefix,
+    Substring,
+}
+
+public sealed record FileNameMatch(WorkspacePath Path, FileNameMatchKind Kind);
+
+/// <param name="Truncated">More files matched than were returned.</param>
+public sealed record FileNameSearchResult(IReadOnlyList<FileNameMatch> Matches, bool Truncated, int FilesScanned);
+
 /// <summary>
 /// Searches the workspace one file at a time in a stable order (lexicographic by path segments), so memory holds one
 /// file plus results, never the workspace. Excluded directories are never entered and links are not followed.
@@ -34,21 +48,57 @@ public sealed class WorkspaceSearch(WorkspaceRoot root, IgnoreRules exclusions, 
     public const int MaxPreviewLength = 300;
     public const long MaxFileBytes = 64L * 1024 * 1024;
 
-    private static readonly EnumerationOptions OneLevel = new()
-    {
-        RecurseSubdirectories = false,
-        IgnoreInaccessible = true,
-        AttributesToSkip = 0,
-        ReturnSpecialDirectories = false,
-    };
-
-    private static readonly IComparer<string> NameOrder = Comparer<string>.Create((a, b) =>
-    {
-        var byName = string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
-        return byName != 0 ? byName : string.CompareOrdinal(a, b);
-    });
-
     private readonly LoadLimits _limits = limits ?? LoadLimits.Default;
+
+    /// <summary>
+    /// Files whose name (or, for queries containing '/', workspace path) matches <paramref name="query"/>: exact
+    /// matches first, then prefixes, then substrings; within each tier in stable path order. Excluded trees are not
+    /// searched. Returns at most <paramref name="maxResults"/>, flagging truncation. Reads directory listings only.
+    /// </summary>
+    public OperationResult<FileNameSearchResult> FindFiles(FileNameQuery query, int maxResults, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var invalid = TextSearchValidation.ValidatePattern(query.Text);
+        if (invalid is not null || maxResults < 1)
+        {
+            return OperationResult<FileNameSearchResult>.Failure(ErrorCodes.InvalidArgument, invalid ?? "The result limit must be positive.");
+        }
+
+        var comparison = query.MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var byPath = query.Text.Contains('/', StringComparison.Ordinal);
+        var tiers = new[] { new List<FileNameMatch>(), new List<FileNameMatch>(), new List<FileNameMatch>() };
+        var total = 0;
+        var scanned = 0;
+        try
+        {
+            foreach (var (path, _) in WorkspaceWalker.Files(root, exclusions))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                scanned++;
+                var candidate = byPath ? path.Value : path.Name;
+                FileNameMatchKind? kind = candidate.Equals(query.Text, comparison) ? FileNameMatchKind.Exact
+                    : candidate.StartsWith(query.Text, comparison) ? FileNameMatchKind.Prefix
+                    : candidate.Contains(query.Text, comparison) ? FileNameMatchKind.Substring
+                    : null;
+                if (kind is { } matched)
+                {
+                    total++;
+                    var tier = tiers[(int)matched];
+                    if (tier.Count < maxResults)
+                    {
+                        tier.Add(new FileNameMatch(path, matched));
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException exception)
+        {
+            return OperationResult<FileNameSearchResult>.Failure(OperationError.FromException(exception));
+        }
+
+        var matches = tiers.SelectMany(t => t).Take(maxResults).ToList();
+        return OperationResult.Success(new FileNameSearchResult(matches, total > matches.Count, scanned));
+    }
 
     public OperationResult<WorkspaceSearchPage> SearchPage(SearchQuery query, int maxFiles, string? cursor, CancellationToken cancellationToken = default)
     {
@@ -77,7 +127,7 @@ public sealed class WorkspaceSearch(WorkspaceRoot root, IgnoreRules exclusions, 
         int scanned = 0, binary = 0, tooLarge = 0, unreadable = 0;
         try
         {
-            foreach (var (path, fullPath) in EnumerateFiles(WorkspacePath.Root, root.Path.Value, after, 0))
+            foreach (var (path, fullPath) in WorkspaceWalker.Files(root, exclusions, after))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 scanned++;
@@ -111,57 +161,6 @@ public sealed class WorkspaceSearch(WorkspaceRoot root, IgnoreRules exclusions, 
         }
 
         return OperationResult.Success(new WorkspaceSearchPage(hits, null, scanned, new SearchSkips(binary, tooLarge, unreadable)));
-    }
-
-    /// <summary>Files below <paramref name="directory"/> in lexicographic path order, strictly after <paramref name="after"/>.</summary>
-    private IEnumerable<(WorkspacePath Path, string FullPath)> EnumerateFiles(WorkspacePath relative, string directory, IReadOnlyList<string>? after, int depth)
-    {
-        List<(string Name, bool IsDirectory, bool IsLink)> children;
-        try
-        {
-            children = [.. new FileSystemEnumerable<(string, bool, bool)>(directory,
-                (ref FileSystemEntry e) => (e.FileName.ToString(), e.IsDirectory, (e.Attributes & FileAttributes.ReparsePoint) != 0), OneLevel)];
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            yield break;
-        }
-
-        children.Sort((a, b) => NameOrder.Compare(a.Name, b.Name));
-        var bound = after is not null && depth < after.Count ? after[depth] : null;
-        foreach (var (name, isDirectory, isLink) in children)
-        {
-            if (isLink)
-            {
-                continue;
-            }
-
-            var order = bound is null ? 1 : NameOrder.Compare(name, bound);
-            if (order < 0 || (order == 0 && !isDirectory))
-            {
-                continue; // sorts before (or is) the cursor
-            }
-
-            if (!WorkspacePath.TryParse(relative.IsRoot ? name : relative.Value + "/" + name, root.Rules, out var path, out _)
-                || exclusions.IsExcluded(path, isDirectory))
-            {
-                continue;
-            }
-
-            var full = Path.Combine(directory, name);
-            if (isDirectory)
-            {
-                // Only the directory on the cursor's path resumes mid-way; later siblings are searched in full.
-                foreach (var file in EnumerateFiles(path, full, order == 0 ? after : null, depth + 1))
-                {
-                    yield return file;
-                }
-            }
-            else
-            {
-                yield return (path, full);
-            }
-        }
     }
 
     private TextSnapshot? Load(WorkspacePath path, string fullPath, ref int binary, ref int tooLarge, ref int unreadable)
