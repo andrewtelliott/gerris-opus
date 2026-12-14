@@ -3,4 +3,9 @@
     <ProjectReference Include="..\..\src\Gerris.Languages\Gerris.Languages.csproj" />
     <ProjectReference Include="..\Gerris.TestKit\Gerris.TestKit.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Source files in other languages that the syntax tests parse; never compiled. -->
+    <Compile Remove="Syntax\Fixtures\**" />
+    <None Include="Syntax\Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

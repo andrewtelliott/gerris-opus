@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using Gerris.Core.Results;
 using Gerris.Languages.Definitions;
 using Gerris.Languages.Syntax;
@@ -56,6 +56,7 @@ public sealed class GrammarStoreTests
 
     [TestMethod]
     [OSCondition(OperatingSystems.OSX)]
+    [SupportedOSPlatform("macos")]
     public void Dispose_LastLease_UnloadsTheNativeLibraryFromTheProcess()
     {
         // A private copy of a grammar: no other test can hold this image, so its load state is this test's alone.
@@ -65,17 +66,17 @@ public sealed class GrammarStoreTests
         File.Copy(bundled, library);
         var store = new GrammarStore(new NativeLibraryLocator([directory.Root]));
 
-        Assert.IsFalse(IsLoadedInProcess(library), "Nothing may be loaded before the first request.");
+        Assert.IsFalse(LoadedImages.Contains(library), "Nothing may be loaded before the first request.");
 
         var first = store.Acquire("json").Value;
         var second = store.Acquire("json").Value;
-        Assert.IsTrue(IsLoadedInProcess(library));
+        Assert.IsTrue(LoadedImages.Contains(library));
 
         first.Dispose();
-        Assert.IsTrue(IsLoadedInProcess(library));
+        Assert.IsTrue(LoadedImages.Contains(library));
 
         second.Dispose();
-        Assert.IsFalse(IsLoadedInProcess(library), "The native library is still mapped after the last lease was released.");
+        Assert.IsFalse(LoadedImages.Contains(library), "The native library is still mapped after the last lease was released.");
     }
 
     [TestMethod]
@@ -134,25 +135,4 @@ public sealed class GrammarStoreTests
         Assert.Contains("tree_sitter_renamed", result.Error.Message);
         Assert.IsEmpty(store.Loaded);
     }
-
-    private const int RtldNoLoad = 0x10;
-
-    /// <summary>macOS: asks dyld whether the image is mapped, without loading it (RTLD_NOLOAD).</summary>
-    private static bool IsLoadedInProcess(string library)
-    {
-        var handle = dlopen(library, RtldNoLoad);
-        if (handle == 0)
-        {
-            return false;
-        }
-
-        _ = dlclose(handle);
-        return true;
-    }
-
-    [DllImport("libSystem.B.dylib")]
-    private static extern nint dlopen([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int mode);
-
-    [DllImport("libSystem.B.dylib")]
-    private static extern int dlclose(nint handle);
 }
