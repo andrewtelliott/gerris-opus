@@ -3,8 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using AvaloniaEdit;
 using Gerris.Core.Workspaces;
+using Gerris.Desktop.Editing;
 using Gerris.Engine;
 
 namespace Gerris.Desktop.Shell;
@@ -26,7 +26,6 @@ internal sealed class ShellWindow : Window
         Width = 1200;
         Height = 800;
 
-        Editor = new TextEditor { IsReadOnly = true, ShowLineNumbers = true };
         ExplorerPane = Region("ExplorerPane", "EXPLORER", _workspaceLabel);
         EditorArea = new Panel { Name = "EditorArea", Children = { Editor } };
         BottomPanel = Region("BottomPanel", "OUTPUT", new Panel());
@@ -49,13 +48,14 @@ internal sealed class ShellWindow : Window
 
     public Panel EditorArea { get; }
 
-    public TextEditor Editor { get; }
+    public CodeEditor Editor { get; } = new();
 
     public Control BottomPanel { get; }
 
     protected override void OnClosed(EventArgs e)
     {
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        Editor.CloseDocument();
         base.OnClosed(e);
     }
 
