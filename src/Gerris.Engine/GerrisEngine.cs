@@ -2,6 +2,7 @@ using Gerris.Core.Commands;
 using Gerris.Core.Events;
 using Gerris.Core.Paths;
 using Gerris.Core.Workspaces;
+using Gerris.Languages.Definitions;
 
 namespace Gerris.Engine;
 
@@ -36,6 +37,7 @@ public sealed class GerrisEngine : IDisposable
         Commands = new CommandRegistry();
         Events = new EventStream<EngineEvent>(options.EventCapacity, Time);
         Workspaces = new WorkspaceService();
+        Languages = LanguageRegistry.Load(LanguageRegistry.BuiltInDirectory);
     }
 
     public EngineOptions Options { get; }
@@ -50,6 +52,9 @@ public sealed class GerrisEngine : IDisposable
 
     /// <summary>The engine's single open workspace (UI, MCP and headless all act on this one).</summary>
     public WorkspaceService Workspaces { get; }
+
+    /// <summary>Known languages (definition files shipped in <c>languages/</c>): detection and editing settings for every host.</summary>
+    public LanguageRegistry Languages { get; }
 
     public static GerrisEngine Create(EngineOptions options)
     {
@@ -73,6 +78,7 @@ public sealed class GerrisEngine : IDisposable
     [
         Describe(nameof(Commands), Commands),
         Describe(nameof(Events), Events),
+        Describe(nameof(Languages), Languages),
         Describe(nameof(PathRules), PathRules),
         Describe(nameof(Time), Time),
         Describe(nameof(Workspaces), Workspaces),

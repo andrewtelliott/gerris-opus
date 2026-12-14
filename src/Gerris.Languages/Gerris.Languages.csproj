@@ -1,7 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Language definitions, Tree-sitter syntax, TextMate fallback data, LSP client. -->
+  <PropertyGroup>
+    <!-- Native interop with grammar libraries and the Tree-sitter parser (function pointers, LibraryImport). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Native assets are filtered to the bundled grammars by the root Directory.Build.targets. -->
+    <PackageReference Include="TreeSitter.DotNet" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Gerris.Core\Gerris.Core.csproj" />
     <ProjectReference Include="..\Gerris.Platform\Gerris.Platform.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Built-in language definitions are data: copied to languages/ next to every host and test output. -->
+    <Content Include="Definitions\Data\*.json" Link="languages\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

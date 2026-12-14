@@ -1,0 +1,8 @@
+{
+  "id": "javascriptreact",
+  "name": "JavaScript JSX",
+  "extensions": [".jsx"],
+  "grammar": "javascript",
+  "comments": { "line": "//", "block": { "start": "/*", "end": "*/" } },
+  "indentation": { "increaseAfter": ["{", "(", "["], "decreaseBefore": ["}", ")", "]"] }
+}

@@ -1,0 +1,7 @@
+{
+  "id": "yaml",
+  "name": "YAML",
+  "extensions": [".yaml", ".yml"],
+  "comments": { "line": "#" },
+  "indentation": { "size": 2 }
+}

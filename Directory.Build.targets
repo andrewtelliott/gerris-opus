@@ -1,0 +1,34 @@
+<Project>
+  <!--
+    TreeSitter.DotNet ships 26 grammars for 10 runtime identifiers (633 MB of native libraries), and NuGet copies all
+    of them into every executable and test output that references the package, directly or through Gerris.Languages.
+    Gerris ships only the grammars it uses (G-011) for its platform targets, so the package's native assets are
+    filtered here, in the items that feed both the copy to the output directory and the generated deps.json.
+
+    GerrisTreeSitterGrammar is the single allowlist: a grammar id maps to (lib)tree-sitter-<id>. Adding a bundled
+    grammar means adding it here; tests/Gerris.Languages.Tests fails when a shipped language definition names a
+    grammar that is not listed.
+  -->
+  <ItemGroup>
+    <GerrisTreeSitterGrammar Include="bash;c-sharp;css;embedded-template;html;javascript;jsdoc;json;python;razor;tsx;typescript" />
+  </ItemGroup>
+  <PropertyGroup>
+    <GerrisTreeSitterRuntimes>;osx-arm64;win-x64;win-arm64;</GerrisTreeSitterRuntimes>
+  </PropertyGroup>
+
+  <Target Name="GerrisFilterTreeSitterNatives" AfterTargets="ResolvePackageAssets">
+    <PropertyGroup>
+      <_GerrisTreeSitterFiles>;tree-sitter;libtree-sitter;@(GerrisTreeSitterGrammar->'tree-sitter-%(Identity)');@(GerrisTreeSitterGrammar->'libtree-sitter-%(Identity)');</_GerrisTreeSitterFiles>
+    </PropertyGroup>
+    <ItemGroup>
+      <!-- Portable builds: assets stay under runtimes/<rid>/native/. -->
+      <_GerrisTreeSitterNative Include="@(RuntimeTargetsCopyLocalItems)" Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'TreeSitter.DotNet'" />
+      <_GerrisTreeSitterDropped Include="@(_GerrisTreeSitterNative)" Condition="!$(GerrisTreeSitterRuntimes.Contains(';%(_GerrisTreeSitterNative.RuntimeIdentifier);')) Or !$(_GerrisTreeSitterFiles.Contains(';%(_GerrisTreeSitterNative.Filename);'))" />
+      <RuntimeTargetsCopyLocalItems Remove="@(_GerrisTreeSitterDropped)" />
+      <!-- Builds for one runtime identifier: assets are copied next to the application. -->
+      <_GerrisTreeSitterRidNative Include="@(NativeCopyLocalItems)" Condition="'%(NativeCopyLocalItems.NuGetPackageId)' == 'TreeSitter.DotNet'" />
+      <_GerrisTreeSitterRidDropped Include="@(_GerrisTreeSitterRidNative)" Condition="!$(_GerrisTreeSitterFiles.Contains(';%(_GerrisTreeSitterRidNative.Filename);'))" />
+      <NativeCopyLocalItems Remove="@(_GerrisTreeSitterRidDropped)" />
+    </ItemGroup>
+  </Target>
+</Project>

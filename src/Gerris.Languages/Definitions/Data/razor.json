@@ -1,0 +1,8 @@
+{
+  "id": "razor",
+  "name": "Razor",
+  "extensions": [".razor", ".cshtml"],
+  "grammar": "razor",
+  "comments": { "block": { "start": "@*", "end": "*@" } },
+  "indentation": { "increaseAfter": ["{"], "decreaseBefore": ["}"] }
+}

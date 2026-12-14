@@ -1,0 +1,5 @@
+{
+  "name": "gerris",
+  "features": ["syntax", "lsp"],
+  "limits": { "maxFiles": 100000, "strict": true }
+}
