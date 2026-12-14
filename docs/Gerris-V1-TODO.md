@@ -66,9 +66,9 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-039. Implement undo and redo for edit batches. Validation: Test: round trip restores text and new edit invalidates redo; versions never roll back. — Evidence: `docs/evidence/G-039.md`
 - [x] G-040. Bound undo history by configurable bytes. Validation: Test: oldest edits evicted, newest remain undoable, cap enforced. — Evidence: `docs/evidence/G-040.md`
 - [x] G-041. Implement dirty state against saved content identity. Validation: Test: edit marks dirty, undo to saved content clears dirty, save clears dirty. — Evidence: `docs/evidence/G-041.md`
-- [ ] G-042. Implement atomic file save with conflict detection. Validation: Integration: external modification prevents overwrite; simulated write failure preserves original.
-- [ ] G-043. Implement save-as with document registry identity update. Validation: Test: successful save changes path and registry; failed save retains original identity.
-- [ ] G-044. Implement close-document policy for dirty files. Validation: Test: reject/discard/save choices behave predictably; failed save leaves document open.
+- [~] G-042. Implement atomic file save with conflict detection. Validation: Integration: external modification prevents overwrite; simulated write failure preserves original. — Evidence: `docs/evidence/G-042.md`
+- [x] G-043. Implement save-as with document registry identity update. Validation: Test: successful save changes path and registry; failed save retains original identity. — Evidence: `docs/evidence/G-043.md`
+- [x] G-044. Implement close-document policy for dirty files. Validation: Test: reject/discard/save choices behave predictably; failed save leaves document open. — Evidence: `docs/evidence/G-044.md`
 - [ ] G-045. Implement document reload from disk. Validation: Test: reload clean document updates version; dirty reload requires explicit discard.
 - [ ] G-046. Implement open-document versioned snapshots for background consumers. Validation: Test: later edits do not mutate a captured snapshot; release frees retained references.
 - [ ] G-047. Implement multi-document edit transaction staging and preview. Validation: Test: staged changes invisible before commit; preview matches proposed changes.
