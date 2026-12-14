@@ -51,6 +51,18 @@ public sealed class Workspace
         }
     }
 
+    /// <summary>Types of the resources the workspace owns right now, oldest first: shows what opening and using it has activated.</summary>
+    public IReadOnlyList<Type> OwnedResourceTypes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _owned.Select(resource => resource.GetType())];
+            }
+        }
+    }
+
     /// <summary>Disposes every owned resource (newest first) even if some throw; returns the failures.</summary>
     internal IReadOnlyList<Exception> Release()
     {
