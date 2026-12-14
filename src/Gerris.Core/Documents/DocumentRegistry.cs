@@ -53,7 +53,7 @@ public sealed class DocumentRegistry
     public WorkspaceRoot Root { get; }
 
     public IReadOnlyList<OpenDocument> OpenDocuments =>
-        [.. _documents.Values.Where(l => l.IsValueCreated && l.Value.IsSuccess).Select(l => l.Value.Value).OrderBy(d => d.Id.Path)];
+        [.. _documents.Values.Where(l => l.IsValueCreated && l.Value.IsSuccess && !l.Value.Value.Document.IsClosed).Select(l => l.Value.Value).OrderBy(d => d.Id.Path)];
 
     public OperationResult<OpenDocument> Open(string path)
     {
@@ -69,13 +69,19 @@ public sealed class DocumentRegistry
             var entry = _documents.GetOrAdd(id, key => new Lazy<OperationResult<OpenDocument>>(
                 () => LoadEntry(key, resolved.Value), LazyThreadSafetyMode.ExecutionAndPublication));
             var result = entry.Value;
-            if (result.IsSuccess)
+            if (result.IsSuccess && !result.Value.Document.IsClosed)
             {
                 return result;
             }
 
             // Failed loads are not cached: a later open retries (the file may have been fixed or created).
+            // Neither is a document a concurrent Close just closed: it is about to leave, so load afresh.
             _documents.TryRemove(new KeyValuePair<DocumentId, Lazy<OperationResult<OpenDocument>>>(id, entry));
+            if (result.IsSuccess)
+            {
+                continue;
+            }
+
             if (!ReferenceEquals(result.Error, ReservationReleased))
             {
                 return result;
@@ -84,7 +90,9 @@ public sealed class DocumentRegistry
     }
 
     public OpenDocument? Find(DocumentId id) =>
-        _documents.TryGetValue(id, out var entry) && entry.IsValueCreated && entry.Value.IsSuccess ? entry.Value.Value : null;
+        _documents.TryGetValue(id, out var entry) && entry.IsValueCreated && entry.Value.IsSuccess && !entry.Value.Value.Document.IsClosed
+            ? entry.Value.Value
+            : null;
 
     public OpenDocument? Find(string path)
     {
@@ -96,7 +104,9 @@ public sealed class DocumentRegistry
     /// Closes a document. A clean document always closes. A dirty one follows <paramref name="whenDirty"/>:
     /// <see cref="DirtyClosePolicy.Reject"/> refuses (<c>invalid_state</c>, reason <c>unsaved_changes</c>),
     /// <see cref="DirtyClosePolicy.Discard"/> drops the changes, <see cref="DirtyClosePolicy.Save"/> saves first and
-    /// stays open if the save fails (or the document was edited while saving).
+    /// stays open if the save fails (or the document was edited while saving). The dirty check and the close are one
+    /// atomic step (<see cref="Document.TryClose"/>): an edit racing the close either lands first and is honored by
+    /// the policy, or fails with <c>invalid_state</c> (reason <c>closed</c>); it is never silently dropped.
     /// </summary>
     public OperationResult<Unit> Close(DocumentId id, DirtyClosePolicy whenDirty = DirtyClosePolicy.Reject)
     {
@@ -106,33 +116,31 @@ public sealed class DocumentRegistry
             return OperationResult<Unit>.Failure(ErrorCodes.NotFound, $"'{id}' is not open.");
         }
 
-        if (open.Document.IsDirty)
+        if (whenDirty is not (DirtyClosePolicy.Reject or DirtyClosePolicy.Discard or DirtyClosePolicy.Save))
         {
-            switch (whenDirty)
+            throw new ArgumentOutOfRangeException(nameof(whenDirty), whenDirty, null);
+        }
+
+        if (whenDirty == DirtyClosePolicy.Save && open.Document.IsDirty)
+        {
+            var saved = Save(id);
+            if (!saved.IsSuccess)
             {
-                case DirtyClosePolicy.Reject:
-                    return UnsavedChanges(open);
-                case DirtyClosePolicy.Save:
-                    var saved = Save(id);
-                    if (!saved.IsSuccess)
-                    {
-                        return OperationResult<Unit>.Failure(saved.Error);
-                    }
-
-                    if (open.Document.IsDirty)
-                    {
-                        return UnsavedChanges(open);
-                    }
-
-                    break;
-                case DirtyClosePolicy.Discard:
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(whenDirty), whenDirty, null);
+                return OperationResult<Unit>.Failure(saved.Error);
             }
         }
 
-        _documents.TryRemove(id, out _);
+        if (!open.Document.TryClose(discardDirty: whenDirty == DirtyClosePolicy.Discard).IsSuccess)
+        {
+            return UnsavedChanges(open);
+        }
+
+        // Remove this document's own entry only: a concurrent Open may already have replaced it with a fresh load.
+        if (_documents.TryGetValue(open.Id, out var entry) && entry.IsValueCreated && entry.Value.IsSuccess && ReferenceEquals(entry.Value.Value, open))
+        {
+            _documents.TryRemove(new KeyValuePair<DocumentId, Lazy<OperationResult<OpenDocument>>>(open.Id, entry));
+        }
+
         return OperationResult.Success(Unit.Value);
     }
 

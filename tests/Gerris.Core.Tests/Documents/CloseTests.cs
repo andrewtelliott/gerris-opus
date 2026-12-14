@@ -108,6 +108,87 @@ public sealed class CloseTests
         Assert.AreEqual(ErrorCodes.NotFound, registry.Close(open.Id).Error!.Code);
     }
 
+    [TestMethod]
+    public void Close_ThenUseOfRetainedDocument_EveryMutationFailsWithClosedState()
+    {
+        using var workspace = TempWorkspace.Create();
+        workspace.WriteText("proj/a.txt", "base");
+        var registry = Registry(workspace);
+        var open = registry.Open("a.txt").Value;
+        Edit(open.Document, TextEdit.Insert(4, "+1"));
+        Edit(open.Document, TextEdit.Insert(6, "+2"));
+        open.Document.Undo();
+        Assert.IsTrue(registry.Save(open.Id).IsSuccess);
+        var version = open.Document.Version;
+
+        Assert.IsTrue(registry.Close(open.Id).IsSuccess);
+
+        foreach (var result in new[]
+        {
+            open.Document.ApplyEdits(version, [TextEdit.Insert(0, "late")]),
+            open.Document.Undo(),
+            open.Document.Redo(),
+            open.Document.InsertNewline(0),
+            open.Document.Reload("fresh", open.Document.Format, discardChanges: true),
+        })
+        {
+            Assert.AreEqual(ErrorCodes.InvalidState, result.Error!.Code);
+            Assert.AreEqual("closed", result.Error.Details!["reason"]);
+        }
+
+        Assert.AreEqual(("base+1", version, false), (open.Document.Snapshot.GetText(), open.Document.Version, open.Document.IsDirty));
+        Assert.AreEqual("base+1", registry.Open("a.txt").Value.Document.Snapshot.GetText(), "A reopen loads a fresh document.");
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    public void Close_RacingAnEdit_NeverClosesADocumentWhoseEditSucceeded()
+    {
+        using var workspace = TempWorkspace.Create();
+        workspace.WriteText("proj/a.txt", "base");
+        var registry = Registry(workspace);
+        const int Rounds = 5_000;
+        OpenDocument? open = null;
+        var closed = false;
+        var edited = false;
+        var lost = 0;
+        var refusedWhileClean = 0;
+        using var start = new Barrier(2, _ => open = registry.Open("a.txt").Value);
+        using var finish = new Barrier(2, _ =>
+        {
+            if (closed && edited)
+            {
+                lost++;
+            }
+            else if (!closed)
+            {
+                refusedWhileClean += open!.Document.IsDirty ? 0 : 1;
+                registry.Close(open.Id, DirtyClosePolicy.Discard);
+            }
+        });
+
+        var closer = new Thread(() =>
+        {
+            for (var round = 0; round < Rounds; round++)
+            {
+                start.SignalAndWait();
+                closed = registry.Close(open!.Id, DirtyClosePolicy.Reject).IsSuccess;
+                finish.SignalAndWait();
+            }
+        });
+        closer.Start();
+        for (var round = 0; round < Rounds; round++)
+        {
+            start.SignalAndWait();
+            edited = open!.Document.ApplyEdits(DocumentVersion.Initial, [TextEdit.Insert(0, "x")]).IsSuccess;
+            finish.SignalAndWait();
+        }
+
+        closer.Join();
+        Assert.AreEqual(0, lost, "Close(Reject) reported success for a document that accepted an edit: the edit was silently dropped.");
+        Assert.AreEqual(0, refusedWhileClean, "A refused close means the edit landed first.");
+    }
+
     private static void Edit(Document document, params TextEdit[] edits) =>
         Assert.IsTrue(document.ApplyEdits(document.Version, edits).IsSuccess);
 

@@ -60,6 +60,27 @@ public sealed class TransactionCommitTests
     }
 
     [TestMethod]
+    public void Commit_DocumentClosedAfterStaging_FailsWithInvalidStateAndChangesNoOtherDocument()
+    {
+        using var fixture = Fixture.Create(("a.txt", "alpha"), ("b.txt", "beta"), ("c.txt", "gamma"));
+        var docs = new[] { "a.txt", "b.txt", "c.txt" }.Select(p => fixture.Registry.Open(p).Value).ToArray();
+        using var transaction = new EditTransaction(fixture.Registry);
+        foreach (var open in docs)
+        {
+            transaction.Stage(open.Id.Path.Value, open.Document.Version, [TextEdit.Insert(0, "[tx]")]);
+        }
+
+        Assert.IsTrue(fixture.Registry.Close(docs[1].Id).IsSuccess);
+
+        var result = transaction.Commit();
+
+        Assert.AreEqual(ErrorCodes.InvalidState, result.Error!.Code);
+        Assert.AreEqual(("closed", "b.txt"), (result.Error.Details!["reason"], result.Error.Details["document"]));
+        CollectionAssert.AreEqual(new[] { "alpha", "beta", "gamma" }, docs.Select(d => d.Document.Snapshot.GetText()).ToArray());
+        Assert.IsTrue(docs.All(d => d.Document.Version.Value == 1 && !d.Document.IsDirty));
+    }
+
+    [TestMethod]
     public void Rollback_DiscardsStageReleasesLeasesAndBlocksCommit()
     {
         using var fixture = Fixture.Create(("a.txt", "alpha"));

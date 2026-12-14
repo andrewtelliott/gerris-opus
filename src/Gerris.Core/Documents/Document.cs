@@ -7,7 +7,8 @@ namespace Gerris.Core.Documents;
 /// An open document: the authoritative text buffer, its version and its on-disk format.
 /// All mutations go through <see cref="ApplyEdits"/>, <see cref="Undo"/> or <see cref="Redo"/>: each is validated
 /// against the expected version and applied atomically as exactly one new version, or rejected without any change.
-/// Undo and redo are new versions too, so a version number never comes back.
+/// Undo and redo are new versions too, so a version number never comes back. Once closed by its registry, every
+/// mutation fails with <c>invalid_state</c> (reason <c>closed</c>); text and version stay readable.
 /// </summary>
 public sealed class Document
 {
@@ -26,6 +27,7 @@ public sealed class Document
     private long _nextStateId;
     private long _savedStateId;
     private int _retainedSnapshots;
+    private volatile bool _closed;
 
     /// <param name="undoLimitBytes">Cap on retained undo/redo history (UTF-16 bytes of recorded text plus per-edit overhead).</param>
     public Document(TextBuffer buffer, DocumentFormat format, long undoLimitBytes = DefaultUndoLimitBytes)
@@ -75,6 +77,29 @@ public sealed class Document
             {
                 return _stateId != _savedStateId;
             }
+        }
+    }
+
+    /// <summary>True once the registry closed this document: it accepts no further changes.</summary>
+    public bool IsClosed => _closed;
+
+    /// <summary>
+    /// Marks the document closed, atomically with the dirty check: refused (<c>invalid_state</c>, reason
+    /// <c>unsaved_changes</c>) while dirty unless <paramref name="discardDirty"/>. An edit either commits before this
+    /// (and is seen as dirty) or fails afterwards; it can never land in a document that was reported closed.
+    /// </summary>
+    internal OperationResult<Unit> TryClose(bool discardDirty)
+    {
+        lock (_gate)
+        {
+            if (!_closed && !discardDirty && _stateId != _savedStateId)
+            {
+                return OperationResult<Unit>.Failure(ErrorCodes.InvalidState, "The document has unsaved changes.",
+                    new Dictionary<string, string> { ["reason"] = "unsaved_changes" });
+            }
+
+            _closed = true;
+            return OperationResult.Success(Unit.Value);
         }
     }
 
@@ -265,6 +290,11 @@ public sealed class Document
     {
         lock (_gate)
         {
+            if (_closed)
+            {
+                return OperationResult<DocumentChange>.Failure(Closed());
+            }
+
             if (_undo.Count == 0)
             {
                 return OperationResult<DocumentChange>.Failure(ErrorCodes.InvalidState, "Nothing to undo.");
@@ -291,6 +321,11 @@ public sealed class Document
     {
         lock (_gate)
         {
+            if (_closed)
+            {
+                return OperationResult<DocumentChange>.Failure(Closed());
+            }
+
             if (_redo.Count == 0)
             {
                 return OperationResult<DocumentChange>.Failure(ErrorCodes.InvalidState, "Nothing to redo.");
@@ -321,6 +356,11 @@ public sealed class Document
     {
         lock (_gate)
         {
+            if (_closed)
+            {
+                return OperationResult<DocumentChange>.Failure(Closed());
+            }
+
             var wasDirty = _stateId != _savedStateId;
             if (wasDirty && !discardChanges)
             {
@@ -409,6 +449,11 @@ public sealed class Document
     private OperationError? Check(DocumentVersion expectedVersion, IReadOnlyList<TextEdit> edits, out List<TextEdit> sorted)
     {
         sorted = Sort(edits);
+        if (_closed)
+        {
+            return Closed();
+        }
+
         if (expectedVersion != _version)
         {
             return new OperationError(ErrorCodes.StaleVersion,
@@ -419,6 +464,9 @@ public sealed class Document
         var validation = ValidateSorted(sorted, _buffer.Length);
         return validation is null ? null : new OperationError(ErrorCodes.InvalidArgument, validation);
     }
+
+    private static OperationError Closed() =>
+        new(ErrorCodes.InvalidState, "The document is closed.", new Dictionary<string, string> { ["reason"] = "closed" });
 
     /// <summary>Null when the sorted edits all fit in a text of <paramref name="length"/> and do not overlap.</summary>
     internal static string? ValidateSorted(List<TextEdit> sorted, int length)
