@@ -90,7 +90,7 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-063. Implement filename search. Validation: Test: exact, partial and case-sensitive queries return stable bounded results. — Evidence: `docs/evidence/G-063.md`
 - [x] G-064. Implement replacement preview. Validation: Test: regex captures and literal replacements produce expected ranges without mutation. — Evidence: `docs/evidence/G-064.md`
 - [x] G-065. Implement document replacement via edit batches. Validation: Test: replace-all is one undoable change; stale preview rejected. — Evidence: `docs/evidence/G-065.md`
-- [ ] G-066. Implement workspace replacement transaction. Validation: Test: conflict in one file rejects staged edits; preview and explicit save policy verified.
+- [x] G-066. Implement workspace replacement transaction. Validation: Test: conflict in one file rejects staged edits; preview and explicit save policy verified. — Evidence: `docs/evidence/G-066.md`
 - [ ] G-067. Implement desktop shell with editor, explorer and bottom panel. Validation: UI integration: launch and verify regions exist; no providers activated in empty workspace.
 - [ ] G-068. Connect editor control to authoritative document buffer. Validation: Test/UI: UI edit visible to core and core edit visible to UI without feedback loops or full copy per keystroke.
 - [ ] G-069. Implement single cursor and selection state. Validation: Test: move and extend selection at valid text boundaries, no multicursor state.
