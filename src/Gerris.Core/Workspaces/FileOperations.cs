@@ -13,6 +13,8 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
 {
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
+    private readonly WorkspaceFiles _metadata = new(root, IgnoreRules.None);
+
     /// <summary>Creates a new file (missing parent directories inside the root are created); fails if anything exists there.</summary>
     public OperationResult<FileEntry> CreateFile(string path, string initialText = "")
     {
@@ -73,7 +75,7 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
         var sameEntry = rules.SameFile(from.Value.Relative, to.Value.Relative);
         if (sameEntry && from.Value.Relative.Value == to.Value.Relative.Value)
         {
-            return new WorkspaceFiles(root).GetMetadata(to.Value.Relative.Value);
+            return _metadata.GetMetadata(to.Value.Relative.Value);
         }
 
         var sourcePath = from.Value.Absolute.Value;
@@ -118,7 +120,7 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
                 MoveEntry(sourcePath, targetPath, isDirectory, overwrite);
             }
         }));
-        return moved.IsSuccess ? new WorkspaceFiles(root).GetMetadata(to.Value.Relative.Value) : OperationResult<FileEntry>.Failure(moved.Error);
+        return moved.IsSuccess ? _metadata.GetMetadata(to.Value.Relative.Value) : OperationResult<FileEntry>.Failure(moved.Error);
     }
 
     /// <summary>
@@ -184,7 +186,7 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
                 throw;
             }
         });
-        return copied.IsSuccess ? new WorkspaceFiles(root).GetMetadata(to.Value.Relative.Value) : OperationResult<FileEntry>.Failure(copied.Error);
+        return copied.IsSuccess ? _metadata.GetMetadata(to.Value.Relative.Value) : OperationResult<FileEntry>.Failure(copied.Error);
     }
 
     /// <summary>
@@ -387,6 +389,6 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
                 : OperationError.FromException(exception));
         }
 
-        return new WorkspaceFiles(root).GetMetadata(target.Relative.Value);
+        return _metadata.GetMetadata(target.Relative.Value);
     }
 }

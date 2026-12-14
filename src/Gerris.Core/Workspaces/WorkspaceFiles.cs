@@ -24,9 +24,10 @@ public sealed record FilePage(IReadOnlyList<FileEntry> Entries, string? NextCurs
 /// <summary>
 /// Lazy, one-level-at-a-time access to the workspace tree. Listing a directory reads that directory only
 /// (never descendants) and stats only the entries returned (never reads contents). Order is deterministic:
-/// directories first, then names case-insensitively, ties broken ordinally.
+/// directories first, then names case-insensitively, ties broken ordinally. Entries matching
+/// <paramref name="exclusions"/> are not listed; explicit metadata lookups are not filtered.
 /// </summary>
-public sealed class WorkspaceFiles(WorkspaceRoot root)
+public sealed class WorkspaceFiles(WorkspaceRoot root, IgnoreRules exclusions)
 {
     public const int MaxPageSize = 5000;
 
@@ -112,9 +113,21 @@ public sealed class WorkspaceFiles(WorkspaceRoot root)
             return OperationResult<FilePage>.Failure(OperationError.FromException(exception));
         }
 
-        var selected = keys
-            .Where(k => after is null || Key.Comparer.Compare(k, after) > 0)
-            .Order(Key.Comparer)
+        // Names that are not valid workspace segments under these rules (e.g. "a\b" on Windows) are skipped.
+        var parent = resolved.Value.Relative;
+        var candidates = new List<(Key Key, WorkspacePath Path)>(keys.Count);
+        foreach (var key in keys)
+        {
+            if ((after is null || Key.Comparer.Compare(key, after) > 0)
+                && WorkspacePath.TryParse(parent.IsRoot ? key.Name : parent.Value + "/" + key.Name, root.Rules, out var child, out _)
+                && !exclusions.IsExcluded(child, key.IsDirectory))
+            {
+                candidates.Add((key, child));
+            }
+        }
+
+        var selected = candidates
+            .OrderBy(c => c.Key, Key.Comparer)
             .Take(limit == int.MaxValue ? int.MaxValue : limit + 1)
             .ToList();
         var hasMore = selected.Count > limit;
@@ -124,16 +137,15 @@ public sealed class WorkspaceFiles(WorkspaceRoot root)
         }
 
         var entries = new List<FileEntry>(selected.Count);
-        foreach (var key in selected)
+        foreach (var (key, child) in selected)
         {
-            if (WorkspacePath.TryParse(resolved.Value.Relative.IsRoot ? key.Name : resolved.Value.Relative.Value + "/" + key.Name, root.Rules, out var child, out _)
-                && Describe(child, Path.Combine(directory, key.Name), key.IsDirectory) is { } entry)
+            if (Describe(child, Path.Combine(directory, key.Name), key.IsDirectory) is { } entry)
             {
                 entries.Add(entry);
             }
         }
 
-        return OperationResult.Success(new FilePage(entries, hasMore ? EncodeCursor(directoryKey, selected[^1]) : null));
+        return OperationResult.Success(new FilePage(entries, hasMore ? EncodeCursor(directoryKey, selected[^1].Key) : null));
     }
 
     /// <summary>Stats one entry (no content access); null if it vanished meanwhile.</summary>

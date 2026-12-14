@@ -10,15 +10,19 @@ public sealed class Workspace
     private readonly List<IDisposable> _owned = [];
     private readonly Lock _gate = new();
 
-    internal Workspace(WorkspaceRoot root, LoadLimits? limits)
+    internal Workspace(WorkspaceRoot root, LoadLimits? limits, IgnoreRules exclusions)
     {
         Root = root;
+        Exclusions = exclusions;
         Documents = new DocumentRegistry(root, limits);
-        Files = new WorkspaceFiles(root);
+        Files = new WorkspaceFiles(root, exclusions);
         Operations = new FileOperations(root, Documents);
     }
 
     public WorkspaceRoot Root { get; }
+
+    /// <summary>What listing, search and pickers leave out (explicit opens are never filtered).</summary>
+    public IgnoreRules Exclusions { get; }
 
     public DocumentRegistry Documents { get; }
 
@@ -84,7 +88,8 @@ public sealed class WorkspaceService(LoadLimits? limits = null)
     public event Action<Workspace?>? CurrentChanged;
 
     /// <summary>Opens <paramref name="rootPath"/>; returns the current workspace if it is the same root.</summary>
-    public OperationResult<Workspace> Open(string rootPath)
+    /// <param name="exclude">Exclusion patterns (<see cref="IgnoreRules"/>); null means <see cref="IgnoreRules.DefaultPatterns"/>.</param>
+    public OperationResult<Workspace> Open(string rootPath, IReadOnlyList<string>? exclude = null)
     {
         var root = WorkspaceRoot.Open(rootPath);
         if (!root.IsSuccess)
@@ -105,7 +110,7 @@ public sealed class WorkspaceService(LoadLimits? limits = null)
                         new Dictionary<string, string> { ["open"] = current.Root.Path.Value });
             }
 
-            opened = new Workspace(root.Value, limits);
+            opened = new Workspace(root.Value, limits, IgnoreRules.Create(exclude ?? IgnoreRules.DefaultPatterns, root.Value.Rules));
             Current = opened;
         }
 

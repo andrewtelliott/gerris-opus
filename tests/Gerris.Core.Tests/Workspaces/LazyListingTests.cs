@@ -19,7 +19,7 @@ public sealed class LazyListingTests
         temp.WriteText("proj/README.md", "readme");
         temp.WriteText("proj/b.txt", "bb");
         temp.CreateDirectory("proj/docs");
-        var files = new WorkspaceFiles(WorkspaceRoot.Open(temp.PathOf("proj")).Value);
+        var files = new WorkspaceFiles(WorkspaceRoot.Open(temp.PathOf("proj")).Value, IgnoreRules.None);
 
         var root = files.ListDirectory(string.Empty).Value;
         var src = files.ListDirectory("src").Value;
@@ -39,7 +39,7 @@ public sealed class LazyListingTests
         temp.WriteText("proj/locked-dir/inner/secret.txt", "s");
         var secretFile = temp.WriteText("proj/locked.bin", new string('z', 4321));
         var lockedDir = temp.PathOf("proj/locked-dir");
-        var files = new WorkspaceFiles(WorkspaceRoot.Open(temp.PathOf("proj")).Value);
+        var files = new WorkspaceFiles(WorkspaceRoot.Open(temp.PathOf("proj")).Value, IgnoreRules.None);
         File.SetUnixFileMode(secretFile, UnixFileMode.None);
         File.SetUnixFileMode(lockedDir, UnixFileMode.None);
         try
@@ -72,7 +72,7 @@ public sealed class LazyListingTests
             }
         }
 
-        var files = new WorkspaceFiles(WorkspaceRoot.Open(temp.PathOf("proj")).Value);
+        var files = new WorkspaceFiles(WorkspaceRoot.Open(temp.PathOf("proj")).Value, IgnoreRules.None);
 
         var root = files.ListDirectory(string.Empty).Value;
 
@@ -85,7 +85,7 @@ public sealed class LazyListingTests
     {
         using var temp = TempWorkspace.Create();
         temp.WriteText("proj/a.txt", "a");
-        var files = new WorkspaceFiles(WorkspaceRoot.Open(temp.PathOf("proj")).Value);
+        var files = new WorkspaceFiles(WorkspaceRoot.Open(temp.PathOf("proj")).Value, IgnoreRules.None);
 
         Assert.AreEqual(ErrorCodes.InvalidArgument, files.ListDirectory("a.txt").Error!.Code);
         Assert.AreEqual(ErrorCodes.NotFound, files.ListDirectory("missing").Error!.Code);
@@ -100,7 +100,7 @@ public sealed class LazyListingTests
         temp.WriteText("proj/real/x.txt", "x");
         File.CreateSymbolicLink(temp.PathOf("proj/link-to-real"), "real");
         File.CreateSymbolicLink(temp.PathOf("proj/dangling"), "nowhere");
-        var files = new WorkspaceFiles(WorkspaceRoot.Open(temp.PathOf("proj")).Value);
+        var files = new WorkspaceFiles(WorkspaceRoot.Open(temp.PathOf("proj")).Value, IgnoreRules.None);
 
         var root = files.ListDirectory(string.Empty).Value;
 

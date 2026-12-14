@@ -99,7 +99,7 @@ public sealed class PaginatedListingTests
         temp.WriteText("proj/two/a.txt", "a");
         temp.WriteText("proj/two/b.txt", "b");
         var root = WorkspaceRoot.Open(temp.PathOf("proj")).Value;
-        var files = new WorkspaceFiles(root);
+        var files = new WorkspaceFiles(root, IgnoreRules.None);
         var fromOne = files.ListPage("one", 1, null).Value.NextCursor;
         var fromTwo = files.ListPage("two", 1, null).Value.NextCursor;
         Assert.IsNotNull(fromOne);
@@ -157,5 +157,5 @@ public sealed class PaginatedListingTests
         return pages;
     }
 
-    private static WorkspaceFiles Files(TempWorkspace temp) => new(WorkspaceRoot.Open(temp.PathOf("proj")).Value);
+    private static WorkspaceFiles Files(TempWorkspace temp) => new(WorkspaceRoot.Open(temp.PathOf("proj")).Value, IgnoreRules.None);
 }
