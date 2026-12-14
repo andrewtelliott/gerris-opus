@@ -41,12 +41,12 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-014. Create deterministic temporary workspace fixture. Validation: Test: parallel fixtures do not share paths; dispose cleans created files. — Evidence: `docs/evidence/G-014.md`
 - [x] G-015. Create process test fixture with controllable stdin/stdout/stderr and exit. Validation: Test: fixture emits expected streams, accepts input and exits with requested code. — Evidence: `docs/evidence/G-015.md`
 - [x] G-016. Create in-memory protocol transport fixture. Validation: Test: exchange framed requests/responses and simulate disconnect without timing sleeps. — Evidence: `docs/evidence/G-016.md`
-- [ ] G-017. Define document IDs and canonical workspace-relative paths. Validation: Test: normalized equivalent paths resolve to same ID under platform case rules; different files stay distinct.
-- [ ] G-018. Define immutable text ranges and document version values. Validation: Test: invalid ranges rejected and versions increase monotonically.
-- [ ] G-019. Define shared operation result and structured error format. Validation: Test: success/error JSON round-trips with stable codes and no stack trace leakage.
-- [ ] G-020. Implement cancellation-aware command registry. Validation: Test: register, invoke, reject duplicate IDs and propagate cancellation.
-- [ ] G-021. Implement bounded workspace event stream with sequence IDs. Validation: Test: ordered delivery, bounded retention and explicit gap indication.
-- [ ] G-022. Implement service composition for desktop/headless without speculative factories. Validation: Test: both hosts resolve same service implementations; headless does not load UI assemblies.
+- [x] G-017. Define document IDs and canonical workspace-relative paths. Validation: Test: normalized equivalent paths resolve to same ID under platform case rules; different files stay distinct. — Evidence: `docs/evidence/G-017.md` (real-volume check on APFS only)
+- [x] G-018. Define immutable text ranges and document version values. Validation: Test: invalid ranges rejected and versions increase monotonically. — Evidence: `docs/evidence/G-018.md`
+- [x] G-019. Define shared operation result and structured error format. Validation: Test: success/error JSON round-trips with stable codes and no stack trace leakage. — Evidence: `docs/evidence/G-019.md`
+- [x] G-020. Implement cancellation-aware command registry. Validation: Test: register, invoke, reject duplicate IDs and propagate cancellation. — Evidence: `docs/evidence/G-020.md`
+- [x] G-021. Implement bounded workspace event stream with sequence IDs. Validation: Test: ordered delivery, bounded retention and explicit gap indication. — Evidence: `docs/evidence/G-021.md`
+- [x] G-022. Implement service composition for desktop/headless without speculative factories. Validation: Test: both hosts resolve same service implementations; headless does not load UI assemblies. — Evidence: `docs/evidence/G-022.md`
 - [ ] G-023. Implement platform path comparison and normalization. Validation: Test: platform separators, root boundaries and case behavior with OS-specific fixtures.
 - [ ] G-024. Implement safe workspace path resolution. Validation: Test: traversal, symlink/junction escape and sibling-prefix paths rejected; permitted internal paths succeed.
 - [ ] G-025. Implement platform process launch with argument arrays. Validation: Test: spaces and shell metacharacters are passed literally to fixture.
