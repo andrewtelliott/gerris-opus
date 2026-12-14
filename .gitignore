@@ -1,6 +1,7 @@
-.dotnet/
+/.dotnet
 .home/
-.nuget/
+/.nuget
+/.worktrees/
 bin/
 obj/
 artifacts/
