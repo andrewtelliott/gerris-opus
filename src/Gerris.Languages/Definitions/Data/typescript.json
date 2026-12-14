@@ -1,0 +1,6 @@
+{
+  "id": "typescript",
+  "name": "TypeScript",
+  "extensions": [".ts", ".mts", ".cts"],
+  "grammar": "typescript"
+}

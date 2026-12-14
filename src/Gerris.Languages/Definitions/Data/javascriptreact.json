@@ -1,0 +1,6 @@
+{
+  "id": "javascriptreact",
+  "name": "JavaScript JSX",
+  "extensions": [".jsx"],
+  "grammar": "javascript"
+}

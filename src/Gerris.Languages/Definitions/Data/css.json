@@ -1,0 +1,6 @@
+{
+  "id": "css",
+  "name": "CSS",
+  "extensions": [".css"],
+  "grammar": "css"
+}

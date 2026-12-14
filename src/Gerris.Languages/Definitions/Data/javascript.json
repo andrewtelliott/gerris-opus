@@ -1,0 +1,6 @@
+{
+  "id": "javascript",
+  "name": "JavaScript",
+  "extensions": [".js", ".mjs", ".cjs"],
+  "grammar": "javascript"
+}

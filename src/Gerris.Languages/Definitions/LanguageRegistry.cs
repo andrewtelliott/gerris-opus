@@ -4,6 +4,7 @@ namespace Gerris.Languages.Definitions;
 /// The set of known languages, immutable once built (adding a language means building a new registry). Definitions
 /// are registered in order; one whose id, extension or file name is already taken is rejected as a whole and
 /// reported in <see cref="Diagnostics"/>, so the first definition always wins and nothing is half-registered.
+/// <see cref="PlainText"/> is always registered first: it is the fallback of <see cref="Detect"/> and cannot be redefined.
 /// </summary>
 public sealed class LanguageRegistry
 {
@@ -13,9 +14,14 @@ public sealed class LanguageRegistry
     private readonly List<LanguageDefinition> _languages = [];
     private readonly List<DefinitionDiagnostic> _diagnostics = [];
 
-    private LanguageRegistry()
-    {
-    }
+    private LanguageRegistry() => Register(PlainText);
+
+    /// <summary>The language of every file nothing else claims: no grammar, no providers, default editing settings.</summary>
+    public static LanguageDefinition PlainText { get; } = new("plaintext") { Name = "Plain Text", Source = "built-in" };
+
+    /// <summary>The definition files shipped next to the application (<c>languages/*.json</c>).</summary>
+    public static DefinitionDirectory BuiltInDirectory { get; } =
+        new(Path.Combine(AppContext.BaseDirectory, "languages"), DefinitionOrigin.BuiltIn);
 
     /// <summary>Registered languages in registration order.</summary>
     public IReadOnlyList<LanguageDefinition> Languages => _languages;
@@ -55,6 +61,35 @@ public sealed class LanguageRegistry
     }
 
     public LanguageDefinition? Find(string id) => _byId.GetValueOrDefault(id);
+
+    /// <summary>
+    /// The language of a file, from its name alone (the file need not exist; '/' and '\' both separate directories).
+    /// An exact file name wins over extensions, and the longest matching extension wins (<c>.d.ts</c> over
+    /// <c>.ts</c>); both compare ignoring case. Anything unrecognized is <see cref="PlainText"/>.
+    /// </summary>
+    public LanguageDefinition Detect(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        var name = path.AsSpan(path.AsSpan().LastIndexOfAny('/', '\\') + 1);
+        if (_byFileName.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(name, out var byName))
+        {
+            return byName;
+        }
+
+        var extensions = _byExtension.GetAlternateLookup<ReadOnlySpan<char>>();
+        for (var dot = name.IndexOf('.'); dot >= 0;)
+        {
+            if (extensions.TryGetValue(name[dot..], out var byExtension))
+            {
+                return byExtension;
+            }
+
+            var next = name[(dot + 1)..].IndexOf('.');
+            dot = next < 0 ? -1 : dot + 1 + next;
+        }
+
+        return PlainText;
+    }
 
     private void Register(LanguageDefinition definition)
     {

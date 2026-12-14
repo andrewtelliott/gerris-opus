@@ -1,0 +1,6 @@
+{
+  "id": "python",
+  "name": "Python",
+  "extensions": [".py", ".pyi", ".pyw"],
+  "grammar": "python"
+}

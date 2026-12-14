@@ -1,0 +1,6 @@
+{
+  "id": "csharp",
+  "name": "C#",
+  "extensions": [".cs", ".csx"],
+  "grammar": "c-sharp"
+}

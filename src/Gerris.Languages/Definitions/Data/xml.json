@@ -1,0 +1,5 @@
+{
+  "id": "xml",
+  "name": "XML",
+  "extensions": [".xml", ".xsd", ".xsl", ".xslt"]
+}

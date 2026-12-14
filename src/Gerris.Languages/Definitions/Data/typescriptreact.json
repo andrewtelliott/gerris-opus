@@ -1,0 +1,6 @@
+{
+  "id": "typescriptreact",
+  "name": "TypeScript JSX",
+  "extensions": [".tsx"],
+  "grammar": "tsx"
+}

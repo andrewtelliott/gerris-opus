@@ -17,7 +17,7 @@ public sealed class LanguageRegistryTests
         ]);
 
         Assert.AreEqual("First", registry.Find("alpha")!.Name);
-        Assert.HasCount(1, registry.Languages);
+        CollectionAssert.AreEqual(new[] { "plaintext", "alpha" }, registry.Languages.Select(l => l.Id).ToList());
         var diagnostic = registry.Diagnostics.Single();
         Assert.AreEqual("second.json", diagnostic.Source);
         Assert.AreEqual("id", diagnostic.Property);
@@ -35,7 +35,7 @@ public sealed class LanguageRegistryTests
             new LanguageDefinition("delta") { Extensions = [".b"] },
         ]);
 
-        CollectionAssert.AreEqual(new[] { "alpha", "delta" }, registry.Languages.Select(l => l.Id).ToList());
+        CollectionAssert.AreEqual(new[] { "plaintext", "alpha", "delta" }, registry.Languages.Select(l => l.Id).ToList());
         Assert.IsNull(registry.Find("beta"));
         CollectionAssert.AreEqual(
             new[] { "beta: extensions[1]", "gamma: fileNames[0]" },
@@ -48,7 +48,7 @@ public sealed class LanguageRegistryTests
     {
         var registry = LanguageRegistry.Create([new LanguageDefinition("alpha") { Extensions = ["no-dot"] }]);
 
-        Assert.IsEmpty(registry.Languages);
+        Assert.IsNull(registry.Find("alpha"));
         Assert.AreEqual("extensions[0]", registry.Diagnostics.Single().Property);
     }
 

@@ -1,0 +1,6 @@
+{
+  "id": "razor",
+  "name": "Razor",
+  "extensions": [".razor", ".cshtml"],
+  "grammar": "razor"
+}
