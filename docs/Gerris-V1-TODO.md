@@ -49,11 +49,11 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-022. Implement service composition for desktop/headless without speculative factories. Validation: Test: both hosts resolve same service implementations; headless does not load UI assemblies. — Evidence: `docs/evidence/G-022.md`
 - [~] G-023. Implement platform path comparison and normalization. Validation: Test: platform separators, root boundaries and case behavior with OS-specific fixtures. — Evidence: `docs/evidence/G-023.md` (Windows OS fixture not run)
 - [~] G-024. Implement safe workspace path resolution. Validation: Test: traversal, symlink/junction escape and sibling-prefix paths rejected; permitted internal paths succeed. — Evidence: `docs/evidence/G-024.md` (Windows junction test not run)
-- [ ] G-025. Implement platform process launch with argument arrays. Validation: Test: spaces and shell metacharacters are passed literally to fixture.
-- [ ] G-026. Implement asynchronous process stream capture. Validation: Test: stdout/stderr delivered independently without deadlock under high output.
-- [ ] G-027. Implement process cancellation and cleanup. Validation: Integration: cancellation terminates owned process tree and closes streams on each OS.
-- [ ] G-028. Implement bounded output buffer. Validation: Test: exceeding byte cap evicts oldest output and returns truncation marker.
-- [ ] G-029. Implement native library resolution per runtime architecture. Validation: Test: known RID resolves correct binary; missing/incompatible binary yields actionable error.
+- [x] G-025. Implement platform process launch with argument arrays. Validation: Test: spaces and shell metacharacters are passed literally to fixture. — Evidence: `docs/evidence/G-025.md`
+- [x] G-026. Implement asynchronous process stream capture. Validation: Test: stdout/stderr delivered independently without deadlock under high output. — Evidence: `docs/evidence/G-026.md`
+- [~] G-027. Implement process cancellation and cleanup. Validation: Integration: cancellation terminates owned process tree and closes streams on each OS. — Evidence: `docs/evidence/G-027.md` (Windows not run)
+- [x] G-028. Implement bounded output buffer. Validation: Test: exceeding byte cap evicts oldest output and returns truncation marker. — Evidence: `docs/evidence/G-028.md`
+- [x] G-029. Implement native library resolution per runtime architecture. Validation: Test: known RID resolves correct binary; missing/incompatible binary yields actionable error. — Evidence: `docs/evidence/G-029.md`
 - [ ] G-030. Implement text buffer using selected efficient library or piece-tree implementation. Validation: Test: insert/delete/replace produce correct output against string reference implementation.
 - [ ] G-031. Implement indexed line lookup. Validation: Test: line starts and offsets match reference after randomized edits including empty lines.
 - [ ] G-032. Implement text coordinate conversions for UTF-16, UTF-8 and scalar positions. Validation: Test: round trips with emoji, combining marks and CJK; reject invalid interior positions.

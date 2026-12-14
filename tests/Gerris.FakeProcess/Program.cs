@@ -10,7 +10,7 @@ using System.Text.Json;
 //   env:<NAME>           print the variable value ("<unset>" if missing)
 //   pwd                  print the working directory
 //   pid                  print the process id
-//   spawn-child          start a child fake process that waits for stdin EOF; print "child:<pid>"
+//   spawn-child          start a child fake process that sleeps forever (inheriting stdout/stderr); print "child:<pid>"
 //   wait                 block until stdin reaches EOF
 //   sleep-forever        block until killed
 //   exit:<code>          exit immediately with <code>
@@ -73,8 +73,10 @@ foreach (var operation in args)
             break;
         case "spawn-child":
         {
-            var psi = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, RedirectStandardInput = true };
-            psi.ArgumentList.Add("wait");
+            // The child inherits this process's stdout/stderr, so the parent's pipes stay open while it lives:
+            // only killing the whole tree lets a reader see end-of-file.
+            var psi = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+            psi.ArgumentList.Add("sleep-forever");
             var child = Process.Start(psi)!;
             stdout.WriteLine("child:" + child.Id);
             break;
