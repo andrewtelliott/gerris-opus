@@ -41,5 +41,42 @@ public sealed record PathRules(PathCaseSensitivity Case, bool UnicodeNormalizati
 
     public bool SameFile(WorkspacePath a, WorkspacePath b) => string.Equals(Key(a), Key(b), StringComparison.Ordinal);
 
+    /// <summary>Absolute-path syntax that goes with these rules.</summary>
+    public PathStyle Style => BackslashIsSeparator ? PathStyle.Windows : PathStyle.Unix;
+
+    /// <summary>
+    /// Platform defaults refined by observing the volume that holds <paramref name="existingDirectory"/>: the case rule
+    /// comes from whether a case-flipped spelling of the nearest cased ancestor name resolves to an existing entry that
+    /// is not a separate, exactly-named sibling. Never writes to the file system.
+    /// </summary>
+    public static PathRules Probe(string existingDirectory)
+    {
+        for (var directory = new DirectoryInfo(Path.GetFullPath(existingDirectory)); directory?.Parent is not null; directory = directory.Parent)
+        {
+            var flipped = FlipCase(directory.Name);
+            if (string.Equals(flipped, directory.Name, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var resolves = Directory.Exists(Path.Combine(directory.Parent.FullName, flipped));
+            var separateSibling = resolves && directory.Parent.EnumerateFileSystemInfos()
+                .Any(entry => string.Equals(entry.Name, flipped, StringComparison.Ordinal));
+            return Default with { Case = resolves && !separateSibling ? PathCaseSensitivity.Insensitive : PathCaseSensitivity.Sensitive };
+        }
+
+        return Default;
+    }
+
+    private static string FlipCase(string name) =>
+        string.Create(name.Length, name, static (span, source) =>
+        {
+            for (var i = 0; i < source.Length; i++)
+            {
+                var c = source[i];
+                span[i] = char.IsUpper(c) ? char.ToLowerInvariant(c) : char.ToUpperInvariant(c);
+            }
+        });
+
     internal bool IsSeparator(char c) => c == '/' || (BackslashIsSeparator && c == '\\');
 }

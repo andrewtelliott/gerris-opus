@@ -47,8 +47,8 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-020. Implement cancellation-aware command registry. Validation: Test: register, invoke, reject duplicate IDs and propagate cancellation. — Evidence: `docs/evidence/G-020.md`
 - [x] G-021. Implement bounded workspace event stream with sequence IDs. Validation: Test: ordered delivery, bounded retention and explicit gap indication. — Evidence: `docs/evidence/G-021.md`
 - [x] G-022. Implement service composition for desktop/headless without speculative factories. Validation: Test: both hosts resolve same service implementations; headless does not load UI assemblies. — Evidence: `docs/evidence/G-022.md`
-- [ ] G-023. Implement platform path comparison and normalization. Validation: Test: platform separators, root boundaries and case behavior with OS-specific fixtures.
-- [ ] G-024. Implement safe workspace path resolution. Validation: Test: traversal, symlink/junction escape and sibling-prefix paths rejected; permitted internal paths succeed.
+- [~] G-023. Implement platform path comparison and normalization. Validation: Test: platform separators, root boundaries and case behavior with OS-specific fixtures. — Evidence: `docs/evidence/G-023.md` (Windows OS fixture not run)
+- [~] G-024. Implement safe workspace path resolution. Validation: Test: traversal, symlink/junction escape and sibling-prefix paths rejected; permitted internal paths succeed. — Evidence: `docs/evidence/G-024.md` (Windows junction test not run)
 - [ ] G-025. Implement platform process launch with argument arrays. Validation: Test: spaces and shell metacharacters are passed literally to fixture.
 - [ ] G-026. Implement asynchronous process stream capture. Validation: Test: stdout/stderr delivered independently without deadlock under high output.
 - [ ] G-027. Implement process cancellation and cleanup. Validation: Integration: cancellation terminates owned process tree and closes streams on each OS.
