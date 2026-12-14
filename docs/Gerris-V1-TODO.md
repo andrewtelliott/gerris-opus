@@ -54,8 +54,8 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [~] G-027. Implement process cancellation and cleanup. Validation: Integration: cancellation terminates owned process tree and closes streams on each OS. — Evidence: `docs/evidence/G-027.md` (Windows not run)
 - [x] G-028. Implement bounded output buffer. Validation: Test: exceeding byte cap evicts oldest output and returns truncation marker. — Evidence: `docs/evidence/G-028.md`
 - [x] G-029. Implement native library resolution per runtime architecture. Validation: Test: known RID resolves correct binary; missing/incompatible binary yields actionable error. — Evidence: `docs/evidence/G-029.md`
-- [ ] G-030. Implement text buffer using selected efficient library or piece-tree implementation. Validation: Test: insert/delete/replace produce correct output against string reference implementation.
-- [ ] G-031. Implement indexed line lookup. Validation: Test: line starts and offsets match reference after randomized edits including empty lines.
+- [x] G-030. Implement text buffer using selected efficient library or piece-tree implementation. Validation: Test: insert/delete/replace produce correct output against string reference implementation. — Evidence: `docs/evidence/G-030.md`
+- [x] G-031. Implement indexed line lookup. Validation: Test: line starts and offsets match reference after randomized edits including empty lines. — Evidence: `docs/evidence/G-031.md`
 - [ ] G-032. Implement text coordinate conversions for UTF-16, UTF-8 and scalar positions. Validation: Test: round trips with emoji, combining marks and CJK; reject invalid interior positions.
 - [ ] G-033. Implement newline detection and preservation. Validation: Test: LF, CRLF and mixed newline fixtures survive untouched save; inserted newline follows document setting.
 - [ ] G-034. Implement encoding detection and preservation. Validation: Test: UTF-8 BOM/no BOM and UTF-16 fixtures round-trip; invalid input reports failure without overwriting.

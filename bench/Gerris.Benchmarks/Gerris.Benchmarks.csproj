@@ -18,7 +18,7 @@
     <Compile Include="..\Gerris.Bench\Stats.cs" Link="Shared\Stats.cs" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\prototypes\Gerris.Proto.Text\Gerris.Proto.Text.csproj" />
+    <ProjectReference Include="..\..\src\Gerris.Core\Gerris.Core.csproj" />
     <ProjectReference Include="..\Gerris.Fixtures\Gerris.Fixtures.csproj" />
   </ItemGroup>
 </Project>

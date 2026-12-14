@@ -7,7 +7,6 @@
   <Folder Name="/prototypes/">
     <Project Path="prototypes/Gerris.Proto.Desktop/Gerris.Proto.Desktop.csproj" />
     <Project Path="prototypes/Gerris.Proto.Headless/Gerris.Proto.Headless.csproj" />
-    <Project Path="prototypes/Gerris.Proto.Text/Gerris.Proto.Text.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Gerris.Core/Gerris.Core.csproj" />

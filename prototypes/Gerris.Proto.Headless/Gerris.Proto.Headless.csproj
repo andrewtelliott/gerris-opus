@@ -9,6 +9,6 @@
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Gerris.Proto.Text\Gerris.Proto.Text.csproj" />
+    <ProjectReference Include="..\..\src\Gerris.Core\Gerris.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -1,9 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <!-- G-005 feasibility prototype of the headless text storage (no UI dependencies). Promoted to Gerris.Core in G-030. -->
-  <PropertyGroup>
-    <RootNamespace>Gerris.Core.Text</RootNamespace>
-  </PropertyGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="Gerris.Benchmarks" />
-  </ItemGroup>
-</Project>
