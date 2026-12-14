@@ -11,8 +11,13 @@ namespace Gerris.Core.Documents;
 /// </summary>
 public sealed class Document
 {
+    private static long s_nextOrdinal;
+
     private readonly TextBuffer _buffer;
     private readonly Lock _gate = new();
+
+    /// <summary>Global lock-acquisition order for multi-document commits (prevents deadlocks).</summary>
+    private readonly long _ordinal = Interlocked.Increment(ref s_nextOrdinal);
     private readonly List<HistoryEntry> _undo = [];
     private readonly List<HistoryEntry> _redo = [];
     private DocumentVersion _version = DocumentVersion.Initial;
@@ -20,6 +25,7 @@ public sealed class Document
     private long _stateId;
     private long _nextStateId;
     private long _savedStateId;
+    private int _retainedSnapshots;
 
     /// <param name="undoLimitBytes">Cap on retained undo/redo history (UTF-16 bytes of recorded text plus per-edit overhead).</param>
     public Document(TextBuffer buffer, DocumentFormat format, long undoLimitBytes = DefaultUndoLimitBytes)
@@ -125,6 +131,21 @@ public sealed class Document
         }
     }
 
+    /// <summary>Leases the current version for a background consumer; dispose it when done.</summary>
+    public DocumentSnapshot CaptureSnapshot()
+    {
+        lock (_gate)
+        {
+            Interlocked.Increment(ref _retainedSnapshots);
+            return new DocumentSnapshot(this, _version, _buffer.Snapshot, Format);
+        }
+    }
+
+    /// <summary>Snapshot leases not yet released (leak diagnostics).</summary>
+    public int RetainedSnapshots => Volatile.Read(ref _retainedSnapshots);
+
+    internal void ReleaseSnapshot() => Interlocked.Decrement(ref _retainedSnapshots);
+
     /// <summary>Current version and its text, read consistently.</summary>
     public (DocumentVersion Version, TextSnapshot Snapshot) Current
     {
@@ -170,18 +191,73 @@ public sealed class Document
         ArgumentNullException.ThrowIfNull(edits);
         lock (_gate)
         {
-            var wasDirty = _stateId != _savedStateId;
-            var result = Commit(expectedVersion, edits, ChangeReason.Edit, out var inverse);
-            if (result.IsSuccess && result.Value.Edits.Count > 0)
+            return ApplyEditsLocked(expectedVersion, edits);
+        }
+    }
+
+    /// <summary>
+    /// Applies one batch to each of several distinct documents as a unit: every document's lock is taken (in a global
+    /// order), every version and range is checked, and only if all pass is anything applied, one new version (and
+    /// one undo step) per document. Otherwise nothing changes and <paramref name="failedIndex"/> names the batch at fault.
+    /// </summary>
+    internal static OperationResult<IReadOnlyList<DocumentChange>> CommitAll(
+        IReadOnlyList<(Document Document, DocumentVersion Expected, IReadOnlyList<TextEdit> Edits)> batches, out int failedIndex)
+    {
+        failedIndex = -1;
+        var order = Enumerable.Range(0, batches.Count).OrderBy(i => batches[i].Document._ordinal).ToArray();
+        var entered = 0;
+        try
+        {
+            foreach (var index in order)
             {
-                var before = _stateId;
-                _stateId = ++_nextStateId;
-                Record(new HistoryEntry(result.Value.Edits, inverse, before, _stateId));
-                RaiseIfDirtyChanged(wasDirty);
+                batches[index].Document._gate.Enter();
+                entered++;
             }
 
-            return result;
+            for (var i = 0; i < batches.Count; i++)
+            {
+                var error = batches[i].Document.Check(batches[i].Expected, batches[i].Edits, out _);
+                if (error is not null)
+                {
+                    failedIndex = i;
+                    return OperationResult<IReadOnlyList<DocumentChange>>.Failure(error);
+                }
+            }
+
+            var changes = new DocumentChange[batches.Count];
+            for (var i = 0; i < batches.Count; i++)
+            {
+                changes[i] = batches[i].Document.ApplyEditsLocked(batches[i].Expected, batches[i].Edits).Value;
+            }
+
+            return OperationResult.Success<IReadOnlyList<DocumentChange>>(changes);
         }
+        finally
+        {
+            for (var k = entered - 1; k >= 0; k--)
+            {
+                batches[order[k]].Document._gate.Exit();
+            }
+        }
+    }
+
+    /// <summary>Sorts a batch by position (the order <see cref="ValidateSorted"/> and application expect).</summary>
+    internal static List<TextEdit> Sort(IReadOnlyList<TextEdit> edits) =>
+        edits.OrderBy(e => e.Range.Start).ThenBy(e => e.Range.End).ToList();
+
+    private OperationResult<DocumentChange> ApplyEditsLocked(DocumentVersion expectedVersion, IReadOnlyList<TextEdit> edits)
+    {
+        var wasDirty = _stateId != _savedStateId;
+        var result = Commit(expectedVersion, edits, ChangeReason.Edit, out var inverse);
+        if (result.IsSuccess && result.Value.Edits.Count > 0)
+        {
+            var before = _stateId;
+            _stateId = ++_nextStateId;
+            Record(new HistoryEntry(result.Value.Edits, inverse, before, _stateId));
+            RaiseIfDirtyChanged(wasDirty);
+        }
+
+        return result;
     }
 
     /// <summary>Reverts the most recent edit batch as a new version.</summary>
@@ -226,6 +302,34 @@ public sealed class Document
         }
     }
 
+    /// <summary>
+    /// Replaces the whole content with freshly loaded disk content as one new version (<see cref="ChangeReason.Reload"/>).
+    /// History is cleared and the new content becomes the saved state. Refused (<c>invalid_state</c>, reason
+    /// <c>unsaved_changes</c>) while dirty unless <paramref name="discardChanges"/>; the check is atomic with the reload.
+    /// </summary>
+    internal OperationResult<DocumentChange> Reload(string text, DocumentFormat format, bool discardChanges)
+    {
+        lock (_gate)
+        {
+            var wasDirty = _stateId != _savedStateId;
+            if (wasDirty && !discardChanges)
+            {
+                return OperationResult<DocumentChange>.Failure(ErrorCodes.InvalidState, "The document has unsaved changes; reload must discard them explicitly.",
+                    new Dictionary<string, string> { ["reason"] = "unsaved_changes" });
+            }
+
+            var result = Commit(_version, [TextEdit.Replace(0, _buffer.Length, text)], ChangeReason.Reload, out _);
+            _undo.Clear();
+            _redo.Clear();
+            _historyBytes = 0;
+            _stateId = ++_nextStateId;
+            _savedStateId = _stateId;
+            Format = format;
+            RaiseIfDirtyChanged(wasDirty);
+            return result;
+        }
+    }
+
     /// <summary>Inserts the document's configured line terminator (never a hard-coded "\n").</summary>
     public OperationResult<DocumentChange> InsertNewline(int offset)
     {
@@ -236,24 +340,17 @@ public sealed class Document
     }
 
     /// <summary>
-    /// Validates and applies one batch. <paramref name="inverse"/> receives the edits (in new-version coordinates)
-    /// that restore the previous text. Caller holds the lock.
+    /// Validates and applies one batch. For <see cref="ChangeReason.Edit"/>, <paramref name="inverse"/> receives the
+    /// edits (in new-version coordinates) that restore the previous text; other reasons don't record history.
+    /// Caller holds the lock.
     /// </summary>
     private OperationResult<DocumentChange> Commit(DocumentVersion expectedVersion, IReadOnlyList<TextEdit> edits, ChangeReason reason, out IReadOnlyList<TextEdit> inverse)
     {
         inverse = [];
-        if (expectedVersion != _version)
+        var error = Check(expectedVersion, edits, out var sorted);
+        if (error is not null)
         {
-            return OperationResult<DocumentChange>.Failure(ErrorCodes.StaleVersion,
-                $"Edits were made against version {expectedVersion} but the document is at version {_version}.",
-                new Dictionary<string, string> { ["expected"] = expectedVersion.ToString(), ["actual"] = _version.ToString() });
-        }
-
-        var sorted = edits.OrderBy(e => e.Range.Start).ThenBy(e => e.Range.End).ToList();
-        var validation = Validate(sorted, _buffer.Length);
-        if (validation is not null)
-        {
-            return OperationResult<DocumentChange>.Failure(ErrorCodes.InvalidArgument, validation);
+            return OperationResult<DocumentChange>.Failure(error);
         }
 
         if (sorted.Count == 0)
@@ -261,13 +358,18 @@ public sealed class Document
             return OperationResult.Success(new DocumentChange(_version, _version, [], reason));
         }
 
-        var before = _buffer.Snapshot;
-        var restore = new List<TextEdit>(sorted.Count);
-        var delta = 0;
-        foreach (var edit in sorted)
+        if (reason == ChangeReason.Edit)
         {
-            restore.Add(TextEdit.Replace(edit.Range.Start + delta, edit.NewText.Length, before.GetText(edit.Range)));
-            delta += edit.NewText.Length - edit.Range.Length;
+            var before = _buffer.Snapshot;
+            var restore = new List<TextEdit>(sorted.Count);
+            var delta = 0;
+            foreach (var edit in sorted)
+            {
+                restore.Add(TextEdit.Replace(edit.Range.Start + delta, edit.NewText.Length, before.GetText(edit.Range)));
+                delta += edit.NewText.Length - edit.Range.Length;
+            }
+
+            inverse = restore;
         }
 
         for (var i = sorted.Count - 1; i >= 0; i--)
@@ -275,7 +377,6 @@ public sealed class Document
             _buffer.Replace(sorted[i].Range.Start, sorted[i].Range.Length, sorted[i].NewText);
         }
 
-        inverse = restore;
         var oldVersion = _version;
         _version = _version.Next();
         var change = new DocumentChange(oldVersion, _version, sorted, reason);
@@ -283,7 +384,23 @@ public sealed class Document
         return OperationResult.Success(change);
     }
 
-    private static string? Validate(List<TextEdit> sorted, int length)
+    /// <summary>Null when <paramref name="edits"/> can be applied to the current version. Caller holds the lock.</summary>
+    private OperationError? Check(DocumentVersion expectedVersion, IReadOnlyList<TextEdit> edits, out List<TextEdit> sorted)
+    {
+        sorted = Sort(edits);
+        if (expectedVersion != _version)
+        {
+            return new OperationError(ErrorCodes.StaleVersion,
+                $"Edits were made against version {expectedVersion} but the document is at version {_version}.",
+                new Dictionary<string, string> { ["expected"] = expectedVersion.ToString(), ["actual"] = _version.ToString() });
+        }
+
+        var validation = ValidateSorted(sorted, _buffer.Length);
+        return validation is null ? null : new OperationError(ErrorCodes.InvalidArgument, validation);
+    }
+
+    /// <summary>Null when the sorted edits all fit in a text of <paramref name="length"/> and do not overlap.</summary>
+    internal static string? ValidateSorted(List<TextEdit> sorted, int length)
     {
         for (var i = 0; i < sorted.Count; i++)
         {

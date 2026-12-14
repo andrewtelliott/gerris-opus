@@ -7,6 +7,8 @@ public sealed class TextSnapshot
 
     internal TextSnapshot(Node? root) => _root = root;
 
+    internal Node? Root => _root;
+
     public int Length => _root?.Length ?? 0;
 
     /// <summary>LF, CRLF and lone CR each end a line; an empty document has one line.</summary>

@@ -69,10 +69,10 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [~] G-042. Implement atomic file save with conflict detection. Validation: Integration: external modification prevents overwrite; simulated write failure preserves original. — Evidence: `docs/evidence/G-042.md`
 - [x] G-043. Implement save-as with document registry identity update. Validation: Test: successful save changes path and registry; failed save retains original identity. — Evidence: `docs/evidence/G-043.md`
 - [x] G-044. Implement close-document policy for dirty files. Validation: Test: reject/discard/save choices behave predictably; failed save leaves document open. — Evidence: `docs/evidence/G-044.md`
-- [ ] G-045. Implement document reload from disk. Validation: Test: reload clean document updates version; dirty reload requires explicit discard.
-- [ ] G-046. Implement open-document versioned snapshots for background consumers. Validation: Test: later edits do not mutate a captured snapshot; release frees retained references.
-- [ ] G-047. Implement multi-document edit transaction staging and preview. Validation: Test: staged changes invisible before commit; preview matches proposed changes.
-- [ ] G-048. Implement atomic in-memory multi-document commit and rollback. Validation: Test: stale version in one document rejects all edits; rollback discards stage; do not promise atomic disk writes.
+- [x] G-045. Implement document reload from disk. Validation: Test: reload clean document updates version; dirty reload requires explicit discard. — Evidence: `docs/evidence/G-045.md`
+- [x] G-046. Implement open-document versioned snapshots for background consumers. Validation: Test: later edits do not mutate a captured snapshot; release frees retained references. — Evidence: `docs/evidence/G-046.md`
+- [x] G-047. Implement multi-document edit transaction staging and preview. Validation: Test: staged changes invisible before commit; preview matches proposed changes. — Evidence: `docs/evidence/G-047.md`
+- [x] G-048. Implement atomic in-memory multi-document commit and rollback. Validation: Test: stale version in one document rejects all edits; rollback discards stage; do not promise atomic disk writes. — Evidence: `docs/evidence/G-048.md`
 - [ ] G-049. Implement workspace open/close for one root. Validation: Test: second root requires closing first; close releases owned resources.
 - [ ] G-050. Implement lazy directory enumeration. Validation: Test: expanding one directory does not enumerate descendants or load file contents.
 - [ ] G-051. Implement file metadata and paginated listing. Validation: Test: deterministic ordering, continuation and invalid cursor rejection.

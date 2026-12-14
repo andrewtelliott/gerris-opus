@@ -24,6 +24,9 @@ public sealed class TextBuffer
 
     private TextBuffer(Node? root) => _root = root;
 
+    /// <summary>A new buffer starting at <paramref name="snapshot"/>'s text; O(1) because the tree is persistent.</summary>
+    public static TextBuffer Fork(TextSnapshot snapshot) => new(snapshot.Root);
+
     public int Length => _root?.Length ?? 0;
 
     /// <summary>Number of pieces in the current tree (diagnostics and benchmarks).</summary>

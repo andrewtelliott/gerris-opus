@@ -14,7 +14,7 @@ public sealed class OpenDocument(DocumentId id, ResolvedPath location, Document 
 
     public Document Document { get; } = document;
 
-    public LoadMode Mode { get; } = mode;
+    public LoadMode Mode { get; internal set; } = mode;
 
     /// <summary>Disk state when last loaded or saved (conflict detection, G-042).</summary>
     public FileStamp DiskStamp { get; internal set; } = diskStamp;
@@ -218,6 +218,42 @@ public sealed class DocumentRegistry
         _ = reservation.Value;
         _documents.TryRemove(id, out _);
         return OperationResult.Success(open);
+    }
+
+    /// <summary>
+    /// Re-reads the document's file and replaces its content as a new version (never an old version number).
+    /// A dirty document is refused (<c>invalid_state</c>, reason <c>unsaved_changes</c>) unless
+    /// <paramref name="discardChanges"/>. A missing or undecodable file leaves the document untouched.
+    /// </summary>
+    public OperationResult<DocumentChange> Reload(DocumentId id, bool discardChanges = false)
+    {
+        var open = Find(id);
+        if (open is null)
+        {
+            return OperationResult<DocumentChange>.Failure(ErrorCodes.NotFound, $"'{id}' is not open.");
+        }
+
+        var path = open.Location.Absolute.Value;
+        if (!File.Exists(path))
+        {
+            return OperationResult<DocumentChange>.Failure(ErrorCodes.NotFound, $"'{open.Id}' no longer exists on disk.");
+        }
+
+        var loaded = _load(path, _limits);
+        if (!loaded.IsSuccess)
+        {
+            return OperationResult<DocumentChange>.Failure(loaded.Error);
+        }
+
+        var fresh = loaded.Value;
+        var change = open.Document.Reload(fresh.Document.Snapshot.GetText(), fresh.Document.Format, discardChanges);
+        if (change.IsSuccess)
+        {
+            open.DiskStamp = fresh.Stamp;
+            open.Mode = fresh.Mode;
+        }
+
+        return change;
     }
 
     private static OperationResult<Unit> UnsavedChanges(OpenDocument open) =>
