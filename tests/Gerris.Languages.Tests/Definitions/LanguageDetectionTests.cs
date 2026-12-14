@@ -88,6 +88,24 @@ public sealed class LanguageDetectionTests
     }
 
     [TestMethod]
+    public void Detect_AnyPath_AllocatesNothing()
+    {
+        string[] paths = ["src/App/Program.cs", "services/api/Dockerfile", "types/index.d.ts", "archive.tar.gz", "README"];
+        foreach (var path in paths)
+        {
+            BuiltIn.Detect(path);
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        foreach (var path in paths)
+        {
+            BuiltIn.Detect(path);
+        }
+
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [TestMethod]
     public void Detect_RejectedDuplicate_ClaimsNoneOfItsExtensions()
     {
         var registry = LanguageRegistry.Create(
