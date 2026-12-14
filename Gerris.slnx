@@ -27,5 +27,6 @@
     <Project Path="tests/Gerris.Fixtures.Tests/Gerris.Fixtures.Tests.csproj" />
     <Project Path="tests/Gerris.Platform.Tests/Gerris.Platform.Tests.csproj" />
     <Project Path="tests/Gerris.TestKit/Gerris.TestKit.csproj" />
+    <Project Path="tests/Gerris.Tools.Tests/Gerris.Tools.Tests.csproj" />
   </Folder>
 </Solution>
