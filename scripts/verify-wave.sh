@@ -16,7 +16,7 @@ if ! ./scripts/dotnet build Gerris.slnx -c Release -nologo -v quiet >"$tmp/build
   echo "BUILD FAILED"; exit 1
 fi
 
-summarize() { grep -E "^\s*(Passed|Failed|Skipped) [A-Za-z_]|(Passed|Failed)! +- |Total tests|error|No test matches" "$1" | sed -E 's/^\s+//' ; }
+summarize() { grep -E "^\s*(Passed|Failed|Skipped) [A-Za-z_]|(Passed|Failed)! +- |Total tests|error" "$1" | sed -E 's/^\s+//' ; }
 
 ./scripts/dotnet test Gerris.slnx --no-build -c Release >"$tmp/full.log" 2>&1
 full=$?
@@ -50,7 +50,7 @@ for arg in "$@"; do
     echo "$fullsum"
     echo '```'
   } >>"$evidence"
-  printf '%s targeted exit %s: %s\n' "$task" "$targeted" "$(grep -hE 'Total tests:|No test matches' "$tmp/$task.log" | tr -s ' ' | tr '\n' ' ')"
+  printf '%s targeted exit %s: %s\n' "$task" "$targeted" "$(grep -hE 'Total tests:' "$tmp/$task.log" | tr -s ' ' | tr '\n' ' ')"
   [ $targeted -ne 0 ] && grep -E "^\s*Failed [A-Za-z_]" "$tmp/$task.log" | sed 's/^/    /' | head -10
 done
 
