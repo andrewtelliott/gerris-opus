@@ -11,6 +11,20 @@ namespace Gerris.Core.Tests.Workspaces;
 public sealed class DeleteTests
 {
     [TestMethod]
+    public void Delete_DirectoryWithCleanOpenDocument_LaterEditOfThatDocumentIsRefusedNotLost()
+    {
+        using var fixture = Fixture.Create(("dir/a.txt", "a"));
+        var open = fixture.Documents.Open("dir/a.txt").Value;
+
+        Assert.IsTrue(fixture.Operations.Delete("dir", recursive: true).IsSuccess);
+        var late = open.Document.ApplyEdits(open.Document.Version, [TextEdit.Insert(0, "late")]);
+
+        Assert.AreEqual(ErrorCodes.InvalidState, late.Error!.Code);
+        Assert.AreEqual("closed", late.Error.Details!["reason"]);
+        Assert.IsNull(fixture.Documents.Find("dir/a.txt"));
+    }
+
+    [TestMethod]
     public void Delete_FileWithCleanOpenDocument_RemovesFileAndClosesDocument()
     {
         using var fixture = Fixture.Create(("a.txt", "a"));

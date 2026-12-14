@@ -26,15 +26,27 @@ public readonly record struct FileProbe(bool Exists, DateTime BirthUtc, DateTime
 /// Turns raw watcher events into the logical net effect per path. Raw event <em>kinds</em> are not trusted for
 /// creation versus modification (macOS FSEvents reports a new file as changed-then-created and repeats a stale
 /// "created" flag on later writes and renames), so each path is classified when the batch is drained by probing the
-/// file system against the previous drain time (<c>boundary</c>): created = a raw creation was seen and the file was
-/// born after the boundary; changed = it was written after the boundary (or deleted and recreated); deleted = it is
-/// gone. Renames are taken from the raw stream: chains collapse, renamed-then-deleted deletes the original path,
-/// a rename whose result was born in this batch (write-temp-then-rename) is a creation, and a rename also reports
-/// a change when the content was written or an existing file was replaced. An overflow becomes a single rescan.
+/// file system against the previous drain time (<c>boundary</c>, less <see cref="TimestampSlack"/>): created = a raw
+/// creation was seen and the file was born after the cutoff; changed = any other raw creation or write of a path
+/// that still exists (never dropped on timestamp evidence: a missed change leaves a stale buffer, a spurious one
+/// costs a re-read), or deleted and recreated; deleted = it is gone. Renames are taken from the raw stream: chains
+/// collapse, renamed-then-deleted deletes the original path, a rename whose result was born in this batch
+/// (write-temp-then-rename) is a creation, and a rename also reports a change when the content was written after
+/// the cutoff or an existing file was replaced. An overflow becomes a single rescan.
 /// Not thread-safe.
 /// </summary>
 public sealed class FileChangeCoalescer(PathRules rules)
 {
+    /// <summary>
+    /// How far a file timestamp may lag the precise clock that stamps the boundary. File systems take timestamps
+    /// from a coarse clock (Linux: the kernel tick, up to ~10 ms behind; Windows: the ~15.6 ms system tick), so a
+    /// file born or written just after a drain can carry a time slightly before it. 50 ms covers both and stays
+    /// below the watcher's 100 ms quiet period: a quiet-period flush happens at least 100 ms after the file's last
+    /// raw event, so a file reported in one batch is at least 50 ms older than the next cutoff and can never be
+    /// re-reported as created.
+    /// </summary>
+    public static readonly TimeSpan TimestampSlack = TimeSpan.FromMilliseconds(50);
+
     private readonly Dictionary<string, State> _states = new(StringComparer.Ordinal);
     private long _sequence;
     private bool _rescan;
@@ -77,14 +89,16 @@ public sealed class FileChangeCoalescer(PathRules rules)
             return [new FileChange(FileChangeKind.Rescan, WorkspacePath.Root)];
         }
 
+        var cutoff = boundaryUtc - TimestampSlack;
         var result = new List<FileChange>(states.Count);
         foreach (var state in states)
         {
             var now = probe(state.Path);
-            var bornInBatch = now.Exists && state.SawCreated && now.BirthUtc > boundaryUtc;
-            var writtenInBatch = now.Exists && state.SawWrite && now.ModifiedUtc > boundaryUtc;
+            var bornInBatch = now.Exists && state.SawCreated && now.BirthUtc > cutoff;
             if (state.RenamedFrom is { } origin)
             {
+                // macOS repeats stale created/changed flags on a rename, so here a write counts only with timestamp evidence.
+                var writtenInBatch = now.Exists && state.SawWrite && now.ModifiedUtc > cutoff;
                 if (!now.Exists)
                 {
                     result.Add(new FileChange(FileChangeKind.Deleted, origin));
@@ -109,8 +123,8 @@ public sealed class FileChangeCoalescer(PathRules rules)
             {
                 true when state.First == FileChangeKind.Deleted => FileChangeKind.Changed, // deleted and recreated: replaced
                 true when bornInBatch => FileChangeKind.Created,
-                true when writtenInBatch => FileChangeKind.Changed,
-                true => null, // stale or metadata-only event: content unchanged
+                true when state.SawWrite => FileChangeKind.Changed, // whatever its timestamps say (they may lag or be coarse)
+                true => null, // renamed away and back without a write: content unchanged
                 false when state.First == FileChangeKind.Created => null, // appeared and vanished within the batch
                 false => FileChangeKind.Deleted,
             };

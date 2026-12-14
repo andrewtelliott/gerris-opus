@@ -99,6 +99,34 @@ public sealed class CopyTests
 
     [TestMethod]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
+    [DataRow("real.txt", false, DisplayName = "link to a file")]
+    [DataRow("missing.txt", false, DisplayName = "dangling link")]
+    [DataRow("../outside.txt", false, DisplayName = "link to a file outside the workspace")]
+    [DataRow("../outside-dir", true, DisplayName = "link to a directory outside the workspace")]
+    public void Copy_Link_SucceedsAndReturnsTheNewLinkEntryNotItsTarget(string linkTarget, bool directory)
+    {
+        using var fixture = Fixture.Create(("real.txt", "real content"));
+        File.WriteAllText(fixture.Path("../outside.txt"), "outside");
+        Directory.CreateDirectory(fixture.Path("../outside-dir"));
+        if (directory)
+        {
+            Directory.CreateSymbolicLink(fixture.Path("link"), linkTarget);
+        }
+        else
+        {
+            File.CreateSymbolicLink(fixture.Path("link"), linkTarget);
+        }
+
+        var copied = fixture.Operations.Copy("link", "copy");
+
+        Assert.IsTrue(copied.IsSuccess, copied.Error?.ToString());
+        Assert.AreEqual(("copy", true, directory ? FileEntryKind.Directory : FileEntryKind.File, 0L), (copied.Value.Path.Value, copied.Value.IsLink, copied.Value.Kind, copied.Value.Length));
+        Assert.AreEqual(linkTarget, new FileInfo(fixture.Path("copy")).LinkTarget);
+        Assert.AreEqual(linkTarget, new FileInfo(fixture.Path("link")).LinkTarget, "The source link stays.");
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     [UnsupportedOSPlatform("windows")]
     public void Copy_TreeFailingPartWay_LeavesNoPartialDestination()
     {

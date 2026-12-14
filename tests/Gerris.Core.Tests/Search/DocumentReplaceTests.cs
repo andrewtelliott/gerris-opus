@@ -33,6 +33,26 @@ public sealed class DocumentReplaceTests
     }
 
     [TestMethod]
+    [DataRow("aaa", "a", false, "", DisplayName = "literal back-to-back matches")]
+    [DataRow("x\t\t\ty\t\t", @"\t", true, "xy", DisplayName = "regex over runs of tabs")]
+    public void ReplaceAll_EmptyReplacementOverBackToBackMatches_IsOneUndoStep(string text, string pattern, bool isRegex, string expected)
+    {
+        var document = NewDocument(text);
+
+        Assert.IsTrue(DocumentReplace.ReplaceAll(document, new SearchQuery(pattern, MatchCase: true, IsRegex: isRegex), string.Empty).IsSuccess);
+        Assert.AreEqual(expected, document.Snapshot.GetText());
+
+        var undone = document.Undo();
+        Assert.IsTrue(undone.IsSuccess, undone.Error?.ToString());
+        Assert.AreEqual(text, document.Snapshot.GetText(), "One undo restores every deleted match.");
+        Assert.IsFalse(document.IsDirty);
+        Assert.IsFalse(document.CanUndo);
+        Assert.IsTrue(document.Redo().IsSuccess);
+        Assert.AreEqual(expected, document.Snapshot.GetText());
+        Assert.IsTrue(document.IsDirty);
+    }
+
+    [TestMethod]
     public void Apply_PreviewMadeStaleByLaterEdit_IsRejectedAndKeepsTheEdit()
     {
         var document = NewDocument("one two one");

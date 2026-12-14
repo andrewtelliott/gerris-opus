@@ -73,6 +73,47 @@ public sealed class WorkspaceReplaceTests
     }
 
     [TestMethod]
+    public void Commit_EmptyReplacementOverBackToBackMatches_IsUndoableInOneStepPerFile()
+    {
+        using var fixture = Fixture.Create(("a.txt", "x--y--"), ("b.txt", "---"));
+        using var replacement = Stage(fixture, new SearchQuery("-"), string.Empty);
+        Assert.IsTrue(replacement.Commit(WorkspaceSavePolicy.LeaveUnsaved).IsSuccess);
+        var a = fixture.Workspace.Documents.Find("a.txt")!.Document;
+        var b = fixture.Workspace.Documents.Find("b.txt")!.Document;
+        Assert.AreEqual(("xy", string.Empty), (a.Snapshot.GetText(), b.Snapshot.GetText()));
+
+        Assert.IsTrue(a.Undo().IsSuccess);
+        Assert.IsTrue(b.Undo().IsSuccess);
+
+        Assert.AreEqual(("x--y--", "---"), (a.Snapshot.GetText(), b.Snapshot.GetText()));
+        Assert.IsFalse(a.IsDirty || b.IsDirty, "Undone back to the text on disk.");
+    }
+
+    [TestMethod]
+    [DataRow(WorkspaceSavePolicy.LeaveUnsaved)]
+    [DataRow(WorkspaceSavePolicy.SaveChanged)]
+    public void Commit_DocumentClosedAfterStaging_FailsWithInvalidStateAndChangesNothing(WorkspaceSavePolicy policy)
+    {
+        using var fixture = Fixture.Create(("a.txt", "foo a"), ("b.txt", "foo b"));
+        var a = fixture.Workspace.Documents.Open("a.txt").Value;
+        var replacement = Stage(fixture, new SearchQuery("foo"), "bar");
+        var b = fixture.Workspace.Documents.Find("b.txt")!;
+        Assert.IsTrue(fixture.Workspace.Documents.Close(b.Id).IsSuccess, "Another client closes a staged (clean) document.");
+
+        var result = replacement.Commit(policy);
+
+        Assert.AreEqual(ErrorCodes.InvalidState, result.Error!.Code);
+        Assert.AreEqual(("closed", "b.txt"), (result.Error.Details!["reason"], result.Error.Details["document"]));
+        Assert.AreEqual(("foo a", 1L, false), (a.Document.Snapshot.GetText(), a.Document.Version.Value, a.Document.IsDirty));
+        Assert.AreEqual("foo b", b.Document.Snapshot.GetText());
+        Assert.AreEqual(("foo a", "foo b"), (File.ReadAllText(fixture.Path("a.txt")), File.ReadAllText(fixture.Path("b.txt"))));
+
+        replacement.Rollback();
+        Assert.AreSame(a, fixture.Workspace.Documents.Find("a.txt"));
+        Assert.IsNull(fixture.Workspace.Documents.Find("b.txt"));
+    }
+
+    [TestMethod]
     public void Commit_SaveChanged_WritesEveryFile_AndClosesDocumentsOpenedOnlyForTheReplacement()
     {
         using var fixture = Fixture.Create(("a.txt", "foo"), ("b.txt", "foo foo"));

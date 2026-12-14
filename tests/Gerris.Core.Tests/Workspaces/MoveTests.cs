@@ -134,11 +134,43 @@ public sealed class MoveTests
         File.CreateSymbolicLink(fixture.Path("link.txt"), "target.txt");
         var targetDoc = fixture.Documents.Open("target.txt").Value;
 
-        Assert.IsTrue(fixture.Operations.Move("link.txt", "renamed-link.txt").IsSuccess);
+        var moved = fixture.Operations.Move("link.txt", "renamed-link.txt");
 
+        Assert.IsTrue(moved.IsSuccess, moved.Error?.ToString());
+        Assert.AreEqual(("renamed-link.txt", true, FileEntryKind.File, 0L), (moved.Value.Path.Value, moved.Value.IsLink, moved.Value.Kind, moved.Value.Length), "The result describes the link, not its target.");
         Assert.AreEqual("target.txt", new FileInfo(fixture.Path("renamed-link.txt")).LinkTarget);
         Assert.AreEqual("t", File.ReadAllText(fixture.Path("target.txt")));
         Assert.AreEqual("target.txt", targetDoc.Id.Path.Value);
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
+    [DataRow("missing.txt", false, DisplayName = "dangling link")]
+    [DataRow("../outside.txt", false, DisplayName = "link to a file outside the workspace")]
+    [DataRow("../outside-dir", true, DisplayName = "link to a directory outside the workspace")]
+    [DataRow("sub", true, DisplayName = "link to a directory")]
+    public void Move_LinkWhoseTargetCannotBeDescribed_SucceedsAndReturnsTheLinkEntry(string linkTarget, bool directory)
+    {
+        using var fixture = Fixture.Create(("sub/keep.txt", "k"));
+        File.WriteAllText(fixture.Path("../outside.txt"), "outside");
+        Directory.CreateDirectory(fixture.Path("../outside-dir"));
+        if (directory)
+        {
+            Directory.CreateSymbolicLink(fixture.Path("link"), linkTarget);
+        }
+        else
+        {
+            File.CreateSymbolicLink(fixture.Path("link"), linkTarget);
+        }
+
+        // Same directory, so a relative target keeps resolving to the same place after the move.
+        var moved = fixture.Operations.Move("link", "moved");
+
+        Assert.IsTrue(moved.IsSuccess, moved.Error?.ToString());
+        Assert.AreEqual(("moved", true, directory ? FileEntryKind.Directory : FileEntryKind.File, 0L), (moved.Value.Path.Value, moved.Value.IsLink, moved.Value.Kind, moved.Value.Length));
+        Assert.AreEqual(linkTarget, new FileInfo(fixture.Path("moved")).LinkTarget);
+        Assert.IsNull(new FileInfo(fixture.Path("link")).LinkTarget, "The source link is gone.");
+        Assert.AreEqual("outside", File.ReadAllText(fixture.Path("../outside.txt")));
     }
 
     private sealed class Fixture : IDisposable
