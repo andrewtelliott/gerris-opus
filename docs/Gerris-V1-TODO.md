@@ -56,9 +56,9 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-029. Implement native library resolution per runtime architecture. Validation: Test: known RID resolves correct binary; missing/incompatible binary yields actionable error. — Evidence: `docs/evidence/G-029.md`
 - [x] G-030. Implement text buffer using selected efficient library or piece-tree implementation. Validation: Test: insert/delete/replace produce correct output against string reference implementation. — Evidence: `docs/evidence/G-030.md`
 - [x] G-031. Implement indexed line lookup. Validation: Test: line starts and offsets match reference after randomized edits including empty lines. — Evidence: `docs/evidence/G-031.md`
-- [ ] G-032. Implement text coordinate conversions for UTF-16, UTF-8 and scalar positions. Validation: Test: round trips with emoji, combining marks and CJK; reject invalid interior positions.
-- [ ] G-033. Implement newline detection and preservation. Validation: Test: LF, CRLF and mixed newline fixtures survive untouched save; inserted newline follows document setting.
-- [ ] G-034. Implement encoding detection and preservation. Validation: Test: UTF-8 BOM/no BOM and UTF-16 fixtures round-trip; invalid input reports failure without overwriting.
+- [x] G-032. Implement text coordinate conversions for UTF-16, UTF-8 and scalar positions. Validation: Test: round trips with emoji, combining marks and CJK; reject invalid interior positions. — Evidence: `docs/evidence/G-032.md`
+- [x] G-033. Implement newline detection and preservation. Validation: Test: LF, CRLF and mixed newline fixtures survive untouched save; inserted newline follows document setting. — Evidence: `docs/evidence/G-033.md`
+- [x] G-034. Implement encoding detection and preservation. Validation: Test: UTF-8 BOM/no BOM and UTF-16 fixtures round-trip; invalid input reports failure without overwriting. — Evidence: `docs/evidence/G-034.md`
 - [ ] G-035. Implement document loading with large-file guard. Validation: Test: oversized and binary files return explicit safe mode/error; ordinary file loads correctly.
 - [ ] G-036. Implement document registry and reference reuse. Validation: Test: opening same canonical path returns same buffer/version without duplicate load.
 - [ ] G-037. Implement document range reads without full-buffer copying. Validation: Test: boundary reads and empty ranges correct; benchmark allocations proportional to requested slice.
