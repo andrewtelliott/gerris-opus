@@ -273,6 +273,11 @@ public sealed class Document
             var entry = _undo[^1];
             var wasDirty = _stateId != _savedStateId;
             var result = Commit(_version, entry.Inverse, ChangeReason.Undo, out _);
+            if (!result.IsSuccess)
+            {
+                return result; // nothing was applied: history and content identity must keep describing the text
+            }
+
             _undo.RemoveAt(_undo.Count - 1);
             _redo.Add(entry);
             _stateId = entry.BeforeState;
@@ -294,6 +299,11 @@ public sealed class Document
             var entry = _redo[^1];
             var wasDirty = _stateId != _savedStateId;
             var result = Commit(_version, entry.Forward, ChangeReason.Redo, out _);
+            if (!result.IsSuccess)
+            {
+                return result;
+            }
+
             _redo.RemoveAt(_redo.Count - 1);
             _undo.Add(entry);
             _stateId = entry.AfterState;
@@ -363,9 +373,20 @@ public sealed class Document
             var before = _buffer.Snapshot;
             var restore = new List<TextEdit>(sorted.Count);
             var delta = 0;
-            foreach (var edit in sorted)
+            for (var i = 0; i < sorted.Count; i++)
             {
-                restore.Add(TextEdit.Replace(edit.Range.Start + delta, edit.NewText.Length, before.GetText(edit.Range)));
+                var edit = sorted[i];
+                if (i > 0 && edit.NewText.Length == 0 && sorted[i - 1].NewText.Length == 0 && sorted[i - 1].Range.End == edit.Range.Start)
+                {
+                    // Touching deletions collapse to one offset in the new text; their inverses would be two
+                    // insertions at the same position (rejected as ambiguous), so they are restored as one.
+                    restore[^1] = TextEdit.Replace(restore[^1].Range.Start, 0, restore[^1].NewText + before.GetText(edit.Range));
+                }
+                else
+                {
+                    restore.Add(TextEdit.Replace(edit.Range.Start + delta, edit.NewText.Length, before.GetText(edit.Range)));
+                }
+
                 delta += edit.NewText.Length - edit.Range.Length;
             }
 

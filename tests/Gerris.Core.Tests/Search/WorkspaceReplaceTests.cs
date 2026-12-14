@@ -73,6 +73,23 @@ public sealed class WorkspaceReplaceTests
     }
 
     [TestMethod]
+    public void Commit_EmptyReplacementOverBackToBackMatches_IsUndoableInOneStepPerFile()
+    {
+        using var fixture = Fixture.Create(("a.txt", "x--y--"), ("b.txt", "---"));
+        using var replacement = Stage(fixture, new SearchQuery("-"), string.Empty);
+        Assert.IsTrue(replacement.Commit(WorkspaceSavePolicy.LeaveUnsaved).IsSuccess);
+        var a = fixture.Workspace.Documents.Find("a.txt")!.Document;
+        var b = fixture.Workspace.Documents.Find("b.txt")!.Document;
+        Assert.AreEqual(("xy", string.Empty), (a.Snapshot.GetText(), b.Snapshot.GetText()));
+
+        Assert.IsTrue(a.Undo().IsSuccess);
+        Assert.IsTrue(b.Undo().IsSuccess);
+
+        Assert.AreEqual(("x--y--", "---"), (a.Snapshot.GetText(), b.Snapshot.GetText()));
+        Assert.IsFalse(a.IsDirty || b.IsDirty, "Undone back to the text on disk.");
+    }
+
+    [TestMethod]
     public void Commit_SaveChanged_WritesEveryFile_AndClosesDocumentsOpenedOnlyForTheReplacement()
     {
         using var fixture = Fixture.Create(("a.txt", "foo"), ("b.txt", "foo foo"));
