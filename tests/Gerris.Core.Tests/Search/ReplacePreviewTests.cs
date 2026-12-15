@@ -62,6 +62,21 @@ public sealed class ReplacePreviewTests
     }
 
     [TestMethod]
+    public void PreviewReplace_LineBreakPatternAfterLoneCarriageReturns_ReplacesEveryLineFeed()
+    {
+        // Round 1 of the random cross-check above. RegexOptions.NonBacktracking (.NET 10.0.16) lost the line feeds at
+        // 4, 5 and 21: the ones found by a scan that starts on a CR with no LF after it.
+        var snapshot = TextBuffer.FromText("\r  x\n\n\r\n\n abx\n \r\n\r bx\nbax\rxa\rbbx \nx").Snapshot;
+
+        var preview = Preview(snapshot, new SearchQuery(@"\r?\n", MatchCase: true, IsRegex: true), "|");
+        var copy = new Document(TextBuffer.Fork(snapshot), DocumentFormat.Default);
+        Assert.IsTrue(copy.ApplyEdits(copy.Version, preview.ToEdits()).IsSuccess);
+
+        Assert.AreEqual("4+1@1,5+1@2,6+2@3,8+1@4,13+1@5,15+2@6,21+1@8,33+1@11", string.Join(',', preview.Items.Select(i => $"{i.Range.Start}+{i.Range.Length}@{i.Line}")));
+        Assert.AreEqual("\r  x|||| abx| |\r bx|bax\rxa\rbbx |x", copy.Snapshot.GetText());
+    }
+
+    [TestMethod]
     [DataRow("a  \r\nb\t\r\n\r\n c \r\n", "a\r\nb\r\n\r\n c\r\n", DisplayName = "CRLF document")]
     [DataRow("a  \rb\t\r\r c ", "a\rb\r\r c", DisplayName = "lone-CR document")]
     [DataRow("a  \nb\t\r\nc \rd  ", "a\nb\r\nc\rd", DisplayName = "mixed terminators")]
@@ -103,6 +118,15 @@ public sealed class ReplacePreviewTests
         var preview = Preview(TextBuffer.FromText("a😀").Snapshot, new SearchQuery(".", IsRegex: true), "_");
 
         Assert.AreEqual("0+1 a→_; 1+2 😀→_", Describe(preview));
+    }
+
+    [TestMethod]
+    public void PreviewReplace_EmptyMatchBetweenSurrogateHalves_IsNotAnInsertionPoint()
+    {
+        // x* matches the empty string at every UTF-16 offset, including offset 2 between the halves of the emoji.
+        var preview = Preview(TextBuffer.FromText("a😀").Snapshot, new SearchQuery("x*", IsRegex: true), "-");
+
+        Assert.AreEqual("0+0 →-; 1+0 →-; 3+0 →-", Describe(preview));
     }
 
     [TestMethod]

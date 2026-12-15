@@ -52,6 +52,7 @@ public sealed class RegexSearchTests
     [DataRow("a\rb", @"a\rb", "0+3@0", DisplayName = @"\r escape")]
     [DataRow("x;\ny", @"x\W+y", "0+4@0", DisplayName = @"\W may cross a line break")]
     [DataRow("a\nb", "a\nb", "0+3@0", DisplayName = "literal line feed in the pattern")]
+    [DataRow("\r  x\n\n\r\n", @"\r?\n", "4+1@1,5+1@2,6+2@3", DisplayName = "line feeds after a lone CR (lost by RegexOptions.NonBacktracking)")]
     public void FindAll_MultilinePattern_StillMatchesAcrossLines(string text, string pattern, string expected)
     {
         var result = Find(TextBuffer.FromText(text).Snapshot, new SearchQuery(pattern, MatchCase: true, IsRegex: true));
@@ -73,33 +74,21 @@ public sealed class RegexSearchTests
     }
 
     [TestMethod]
-    public void FindAll_CatastrophicPatternOnLinearEngine_CompletesQuickly()
+    [DataRow(@"^(a+)+$", DisplayName = "nested quantifiers")]
+    [DataRow(@"^(a+)+\1$", DisplayName = "nested quantifiers and a backreference")]
+    public void FindAll_CatastrophicBacktrackingPattern_IsBoundedByTimeout(string catastrophic)
     {
-        var text = TextBuffer.FromText(new string('a', 100_000) + "b").Snapshot;
-        var pattern = SearchPattern.Create(new SearchQuery("^(a+)+$", IsRegex: true)).Value;
-        Assert.IsTrue(pattern.IsLinearTime);
+        // Exponential on a near-match: every way of splitting the run of a's is tried before the match fails.
+        var text = TextBuffer.FromText(new string('a', 48) + "!").Snapshot;
+        var pattern = SearchPattern.Create(new SearchQuery(catastrophic, IsRegex: true), regexTimeout: TimeSpan.FromMilliseconds(200)).Value;
 
         var stopwatch = Stopwatch.StartNew();
-        var result = pattern.FindAll(text);
+        var search = pattern.FindAll(text);
+        var preview = pattern.PreviewReplace(text, "x");
 
-        Assert.IsTrue(result.IsSuccess);
-        Assert.IsEmpty(result.Value.Matches);
-        Assert.IsLessThan(TimeSpan.FromSeconds(2), stopwatch.Elapsed, "Exponential backtracking must not happen.");
-    }
-
-    [TestMethod]
-    public void FindAll_PathologicalBacktrackingPattern_IsBoundedByTimeout()
-    {
-        // The backreference forces the backtracking engine; nested quantifiers make it exponential.
-        var text = TextBuffer.FromText(new string('a', 40) + "!").Snapshot;
-        var pattern = SearchPattern.Create(new SearchQuery(@"^(a+)+\1$", IsRegex: true), regexTimeout: TimeSpan.FromMilliseconds(200)).Value;
-        Assert.IsFalse(pattern.IsLinearTime);
-
-        var stopwatch = Stopwatch.StartNew();
-        var result = pattern.FindAll(text);
-
-        Assert.AreEqual(ErrorCodes.Timeout, result.Error!.Code);
-        Assert.IsLessThan(TimeSpan.FromSeconds(3), stopwatch.Elapsed);
+        Assert.AreEqual(ErrorCodes.Timeout, search.Error?.Code);
+        Assert.AreEqual(ErrorCodes.Timeout, preview.Error?.Code);
+        Assert.IsLessThan(TimeSpan.FromSeconds(10), stopwatch.Elapsed, "Each call must give up at its 200 ms match timeout.");
     }
 
     [TestMethod]
