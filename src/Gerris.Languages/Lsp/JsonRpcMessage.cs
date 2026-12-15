@@ -293,7 +293,7 @@ internal abstract class JsonRpcMessage
         // Anything but whitespace after the object is an error in the JSON text.
         reader.Read();
 
-        JsonRpcId? knownId = idState == IdState.Valid ? id : null;
+        JsonRpcId? knownId = idState == IdState.Valid ? id : (JsonRpcId?)null;
         if (hasMethod)
         {
             const JsonRpcDecodeFailureKind kind = JsonRpcDecodeFailureKind.InvalidRequest;
