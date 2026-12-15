@@ -112,10 +112,10 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-085. Implement font size selection. Validation: Test/UI: valid range applied, invalid values rejected and persistence verified.
 - [ ] G-086. Implement light/dark theme and configurable syntax palette. Validation: Test: token categories map to selected colors; theme change does not reparse document.
 - [ ] G-087. Implement command palette and keyboard shortcut mapping. Validation: Test: registered commands searchable; collision reported; platform modifiers mapped correctly.
-- [ ] G-088. Enable library-provided bracket matching. Validation: Test/UI: paired and unmatched brackets render correctly; defer if library lacks feature.
-- [ ] G-089. Enable library-provided folding and indentation guides. Validation: Test/UI: fold/unfold retains text and position; defer unsupported visual features rather than custom-build.
+- [!] G-088. Enable library-provided bracket matching. Validation: Test/UI: paired and unmatched brackets render correctly; defer if library lacks feature. — Evidence: `docs/evidence/G-088.md`
+- [~] G-089. Enable library-provided folding and indentation guides. Validation: Test/UI: fold/unfold retains text and position; defer unsupported visual features rather than custom-build. — Evidence: `docs/evidence/G-089.md`
 - [ ] G-090. Implement document and workspace search UI. Validation: Test: results navigate to exact match; cancel stops pending search; replacement requires preview.
-- [ ] G-091. Implement line number gutter and diagnostic/breakpoint markers using existing control APIs. Validation: UI test: markers follow edits and visible line positions; no per-line UI objects.
+- [~] G-091. Implement line number gutter and diagnostic/breakpoint markers using existing control APIs. Validation: UI test: markers follow edits and visible line positions; no per-line UI objects. — Evidence: `docs/evidence/G-091.md`
 - [ ] G-092. Implement responsive pane visibility and resizing. Validation: UI test: collapse/reopen and resize without creating duplicate editor buffers.
 - [ ] G-093. Implement session state persistence. Validation: Test: restore workspace, tabs, active file and cursor; missing files handled gracefully.
 - [ ] G-094. Implement bounded crash recovery journal for dirty documents. Validation: Integration: simulate interrupted session and recover unsaved text; cap and cleanup verified.
