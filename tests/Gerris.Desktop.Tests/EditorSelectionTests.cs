@@ -210,7 +210,7 @@ public sealed class EditorSelectionTests
             // AvaloniaEdit's box-selection commands and their Alt+Shift+arrow gestures.
             RectangleSelection.BoxSelectDownByLine.Execute(null, area);
             RectangleSelection.BoxSelectRightByCharacter.Execute(null, area);
-            editor.Press(Key.Down, RawInputModifiers.Alt | RawInputModifiers.Shift);
+            editor.Press(Key.Left, RawInputModifiers.Alt | RawInputModifiers.Shift);
             editor.Press(Key.Right, RawInputModifiers.Alt | RawInputModifiers.Shift);
             UiSession.Pump();
 
