@@ -87,6 +87,10 @@ internal sealed class CodeEditor : Decorator
             input.CommandBindings.Remove(binding);
         }
 
+        // Gutter, left to right: markers, AvaloniaEdit's line numbers and separator, AvaloniaEdit's fold margin.
+        area.LeftMargins.Insert(0, Markers);
+        Folding = new EditorFolding(area);
+
         area.TextEntering += OnTextEntering;
         area.Caret.PositionChanged += (_, _) => AdoptViewSelection();
         area.SelectionChanged += (_, _) => AdoptViewSelection();
@@ -96,6 +100,12 @@ internal sealed class CodeEditor : Decorator
 
     /// <summary>The open document's session; null while no document is shown.</summary>
     public EditorSession? Session { get; private set; }
+
+    /// <summary>Breakpoint and diagnostic markers of the shown document.</summary>
+    public MarkerMargin Markers { get; } = new();
+
+    /// <summary>Fold regions of the shown document.</summary>
+    public EditorFolding Folding { get; }
 
     /// <summary>The AvaloniaEdit text area that renders the mirror (focus target; margins and layers attach here).</summary>
     public TextArea TextArea => _editor.TextArea;
