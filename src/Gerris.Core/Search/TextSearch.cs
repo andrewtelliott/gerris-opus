@@ -6,7 +6,13 @@ using Gerris.Core.Text;
 namespace Gerris.Core.Search;
 
 /// <param name="MatchCase">False: case-insensitive (literal: ordinal simple case mapping; regex: invariant culture).</param>
-/// <param name="IsRegex">Treat <paramref name="Pattern"/> as a .NET regular expression (multiline: ^ and $ match at line breaks).</param>
+/// <param name="IsRegex">
+/// Treat <paramref name="Pattern"/> as a .NET regular expression. Line semantics follow VS Code: a pattern whose
+/// source contains a literal line feed or the escapes <c>\n</c>, <c>\r</c> or <c>\W</c> is multiline and is matched
+/// against the whole text (<c>^</c>/<c>$</c> then anchor at LF only, as in .NET). Every other pattern is matched line
+/// by line against each line's content without its terminator, so <c>^</c> and <c>$</c> anchor at CRLF, LF and CR
+/// line boundaries alike and no match (<c>.</c>, <c>\s+</c>, <c>[^x]*</c>) ever contains or crosses a terminator.
+/// </param>
 public sealed record SearchQuery(string Pattern, bool MatchCase = false, bool IsRegex = false);
 
 /// <param name="Range">UTF-16 offsets into the searched snapshot.</param>
@@ -42,13 +48,17 @@ public static class TextSearch
 /// A validated, compiled search query, reusable across documents. Literal search runs over an immutable snapshot
 /// without materializing it: each piece-tree segment is searched in place and a small boundary window catches matches
 /// spanning segments; comparison is ordinal (no Unicode normalization: "é" does not match "e" + U+0301) and patterns
-/// must be well-formed UTF-16, so a match never starts or ends inside a surrogate pair. Regex search prefers the
-/// linear-time <see cref="RegexOptions.NonBacktracking"/> engine; patterns it cannot run (backreferences, lookarounds,
-/// atomic groups) use the backtracking engine bounded by a match timeout. Regex matches are widened to whole
-/// surrogate pairs. Matches are non-overlapping, in document order.
+/// must be well-formed UTF-16, so a match never starts or ends inside a surrogate pair. Regex search uses the
+/// backtracking engine, whose matches are the reference .NET semantics (what <c>Regex.Replace</c> produces); every
+/// match attempt is bounded by a match timeout, so a pattern that backtracks catastrophically fails with
+/// <c>timeout</c> instead of hanging. <see cref="RegexOptions.NonBacktracking"/> must not be used here: on .NET
+/// 10.0.16 it loses matches (docs/evidence/G-061.md, review fix 7). Non-empty regex matches are widened to whole
+/// surrogate pairs and an empty match between the halves of a pair is dropped. Regex patterns run line by line unless
+/// their source is multiline (see <see cref="SearchQuery"/>). Matches are non-overlapping, in document order.
 /// </summary>
 public sealed class SearchPattern
 {
+    /// <summary>Default bound on one regex match attempt: the defence against catastrophic backtracking.</summary>
     public static readonly TimeSpan DefaultRegexTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>Regex search needs contiguous text; beyond this many characters use literal search.</summary>
@@ -56,16 +66,17 @@ public sealed class SearchPattern
 
     private readonly Regex? _regex;
 
+    /// <summary>The regex may match line terminators, so it is run against the whole text instead of line by line.</summary>
+    private readonly bool _multiline;
+
     private SearchPattern(SearchQuery query, Regex? regex)
     {
         Query = query;
         _regex = regex;
+        _multiline = regex is not null && IsMultilineSource(query.Pattern);
     }
 
     public SearchQuery Query { get; }
-
-    /// <summary>True when the regex runs on the linear-time engine (no timeout can be hit).</summary>
-    public bool IsLinearTime => _regex is null || (_regex.Options & RegexOptions.NonBacktracking) != 0;
 
     public static OperationResult<SearchPattern> Create(SearchQuery query, TimeSpan? regexTimeout = null)
     {
@@ -82,17 +93,9 @@ public sealed class SearchPattern
         }
 
         var options = RegexOptions.CultureInvariant | RegexOptions.Multiline | (query.MatchCase ? RegexOptions.None : RegexOptions.IgnoreCase);
-        var timeout = regexTimeout ?? DefaultRegexTimeout;
         try
         {
-            try
-            {
-                return OperationResult.Success(new SearchPattern(query, new Regex(query.Pattern, options | RegexOptions.NonBacktracking, timeout)));
-            }
-            catch (NotSupportedException)
-            {
-                return OperationResult.Success(new SearchPattern(query, new Regex(query.Pattern, options, timeout)));
-            }
+            return OperationResult.Success(new SearchPattern(query, new Regex(query.Pattern, options, regexTimeout ?? DefaultRegexTimeout)));
         }
         catch (ArgumentException exception)
         {
@@ -108,60 +111,35 @@ public sealed class SearchPattern
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(replacement);
-        if (_regex is null)
+        var newTexts = _regex is null ? null : new List<string>();
+        var found = Find(text, maxMatches, replacement, newTexts, cancellationToken);
+        if (!found.IsSuccess)
         {
-            var found = FindAll(text, maxMatches, cancellationToken);
-            return found.IsSuccess
-                ? OperationResult.Success(new ReplacementPreview([.. found.Value.Matches.Select(m => new ReplacementItem(m.Range, m.Line, text.GetText(m.Range), replacement))], found.Value.Truncated))
-                : OperationResult<ReplacementPreview>.Failure(found.Error);
+            return OperationResult<ReplacementPreview>.Failure(found.Error);
         }
 
-        if (maxMatches < 1)
+        var matches = found.Value.Matches;
+        var items = new List<ReplacementItem>(matches.Count);
+        for (var i = 0; i < matches.Count; i++)
         {
-            return OperationResult<ReplacementPreview>.Failure(ErrorCodes.InvalidArgument, "The match limit must be positive.");
+            items.Add(new ReplacementItem(matches[i].Range, matches[i].Line, text.GetText(matches[i].Range), newTexts is null ? replacement : newTexts[i]));
         }
 
-        if (text.Length > MaxRegexTextLength)
-        {
-            return OperationResult<ReplacementPreview>.Failure(ErrorCodes.LimitExceeded,
-                $"Regular expression replace is limited to {MaxRegexTextLength} characters; this document has {text.Length}.");
-        }
-
-        try
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var input = text.GetText();
-            var items = new List<ReplacementItem>();
-            var nextAllowed = 0;
-            for (var match = _regex.Match(input); match.Success; match = match.NextMatch())
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var (start, end) = WidenToSurrogatePairs(input, match.Index, match.Index + match.Length);
-                if (start < nextAllowed && end > start)
-                {
-                    continue;
-                }
-
-                if (items.Count == maxMatches)
-                {
-                    return OperationResult.Success(new ReplacementPreview(items, Truncated: true));
-                }
-
-                items.Add(new ReplacementItem(TextRange.FromStartLength(start, end - start), text.GetLineIndex(start), input[start..end], match.Result(replacement)));
-                nextAllowed = end;
-            }
-
-            return OperationResult.Success(new ReplacementPreview(items, Truncated: false));
-        }
-        catch (Exception exception) when (exception is OperationCanceledException or RegexMatchTimeoutException)
-        {
-            return OperationResult<ReplacementPreview>.Failure(OperationError.FromException(exception));
-        }
+        return OperationResult.Success(new ReplacementPreview(items, found.Value.Truncated));
     }
 
     public OperationResult<SearchResult> FindAll(TextSnapshot text, int maxMatches = TextSearch.DefaultMaxMatches, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
+        return Find(text, maxMatches, null, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// The one search behind <see cref="FindAll"/> and <see cref="PreviewReplace"/>, so both report the same matches.
+    /// For a regex query, <paramref name="newTexts"/> receives the substitution result of each reported match.
+    /// </summary>
+    private OperationResult<SearchResult> Find(TextSnapshot text, int maxMatches, string? replacement, List<string>? newTexts, CancellationToken cancellationToken)
+    {
         if (maxMatches < 1)
         {
             return OperationResult<SearchResult>.Failure(ErrorCodes.InvalidArgument, "The match limit must be positive.");
@@ -169,7 +147,9 @@ public sealed class SearchPattern
 
         try
         {
-            return _regex is null ? FindLiteral(text, maxMatches, cancellationToken) : FindRegex(_regex, text, maxMatches, cancellationToken);
+            return _regex is null
+                ? FindLiteral(text, maxMatches, cancellationToken)
+                : FindRegex(_regex, text, maxMatches, replacement, newTexts, cancellationToken);
         }
         catch (Exception exception) when (exception is OperationCanceledException or RegexMatchTimeoutException)
         {
@@ -177,36 +157,126 @@ public sealed class SearchPattern
         }
     }
 
-    private static OperationResult<SearchResult> FindRegex(Regex regex, TextSnapshot text, int maxMatches, CancellationToken cancellationToken)
+    /// <summary>
+    /// VS Code's rule (<c>isMultilineRegexSource</c>): the source contains a literal line feed, or one of the escapes
+    /// <c>\n</c>, <c>\r</c>, <c>\W</c>. An escaped backslash consumes its partner, so <c>\\n</c> does not count.
+    /// </summary>
+    internal static bool IsMultilineSource(string pattern)
+    {
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            if (pattern[i] == '\n')
+            {
+                return true;
+            }
+
+            if (pattern[i] == '\\' && ++i < pattern.Length && pattern[i] is 'n' or 'r' or 'W')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// End of the regex input slice that starts at <paramref name="start"/>: the whole text for a multiline pattern,
+    /// otherwise the current line's content (CRLF, LF and CR all end a line, as in <see cref="TextSnapshot"/>).
+    /// <paramref name="next"/> is the start of the following slice, or -1 after the last one; a text ending in a
+    /// terminator has a final empty line, which is searched too (<c>^</c> and <c>$</c> match there).
+    /// </summary>
+    private int SegmentEnd(string input, int start, out int next)
+    {
+        var offset = _multiline ? -1 : input.AsSpan(start).IndexOfAny('\r', '\n');
+        if (offset < 0)
+        {
+            next = -1;
+            return input.Length;
+        }
+
+        var end = start + offset;
+        next = end + (input[end] == '\r' && end + 1 < input.Length && input[end + 1] == '\n' ? 2 : 1);
+        return end;
+    }
+
+    /// <summary>
+    /// Runs the regex over each input slice (see <see cref="SegmentEnd"/>), aligns every match to whole characters,
+    /// drops matches overlapping an earlier one and applies the limit. Search enumerates allocation-free value
+    /// matches; a replacement preview needs <see cref="Match"/> objects for its substitutions (both enumerations
+    /// yield the same match sequence).
+    /// </summary>
+    private OperationResult<SearchResult> FindRegex(Regex regex, TextSnapshot text, int maxMatches, string? replacement, List<string>? newTexts, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (text.Length > MaxRegexTextLength)
         {
             return OperationResult<SearchResult>.Failure(ErrorCodes.LimitExceeded,
-                $"Regular expression search is limited to {MaxRegexTextLength} characters; this document has {text.Length}. Use a literal search.");
+                $"Regular expression search and replace are limited to {MaxRegexTextLength} characters; this document has {text.Length}. Use a literal query.");
         }
 
         var input = text.GetText();
         var matches = new List<SearchMatch>();
         var nextAllowed = 0;
-        foreach (var match in regex.EnumerateMatches(input))
+        var line = 0;
+        for (var segmentStart = 0; segmentStart >= 0; line++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (start, end) = WidenToSurrogatePairs(input, match.Index, match.Index + match.Length);
-            if (start < nextAllowed && end > start)
+            var segmentLength = SegmentEnd(input, segmentStart, out var nextSegment) - segmentStart;
+            if (replacement is null || newTexts is null)
             {
-                continue; // widening made it a duplicate of the previous match
+                foreach (var match in regex.EnumerateMatches(input.AsSpan(segmentStart, segmentLength)))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!Offer(segmentStart + match.Index, match.Length, out _))
+                    {
+                        return Truncated(matches);
+                    }
+                }
+            }
+            else
+            {
+                // Match(input, start, length) sees only that slice (anchors and lookarounds included) but reports
+                // indexes in input coordinates, so no per-line string is allocated.
+                for (var match = regex.Match(input, segmentStart, segmentLength); match.Success; match = match.NextMatch())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!Offer(match.Index, match.Length, out var added))
+                    {
+                        return Truncated(matches);
+                    }
+
+                    if (added)
+                    {
+                        newTexts.Add(match.Result(replacement));
+                    }
+                }
             }
 
-            if (Add(text, matches, start, end - start, maxMatches))
-            {
-                return Truncated(matches);
-            }
-
-            nextAllowed = end;
+            segmentStart = nextSegment;
         }
 
         return OperationResult.Success(new SearchResult(matches, Truncated: false));
+
+        // False when the match would exceed the limit; otherwise added tells whether it was kept or dropped.
+        bool Offer(int start, int length, out bool added)
+        {
+            added = false;
+            var end = start + length;
+            if (!TryAlignToCharacters(input, ref start, ref end) || start < nextAllowed)
+            {
+                return true; // not at a character boundary, or inside the previous (widened) match
+            }
+
+            if (matches.Count == maxMatches)
+            {
+                return false;
+            }
+
+            matches.Add(new SearchMatch(TextRange.FromBounds(start, end), _multiline ? text.GetLineIndex(start) : line));
+            nextAllowed = end;
+            added = true;
+            return true;
+        }
     }
 
     private OperationResult<SearchResult> FindLiteral(TextSnapshot text, int maxMatches, CancellationToken cancellationToken)
@@ -294,20 +364,30 @@ public sealed class SearchPattern
         return OperationResult.Success(new SearchResult(matches, Truncated: false));
     }
 
-    /// <summary>A regex match may cut a surrogate pair (".") — widen it to whole pairs so edits keep text well-formed.</summary>
-    private static (int Start, int End) WidenToSurrogatePairs(string input, int start, int end)
+    /// <summary>
+    /// A regex works on UTF-16 code units, so a match may start or end between the halves of a surrogate pair ("." on
+    /// an emoji). A non-empty match is widened to whole pairs so edits keep the text well-formed. An empty match
+    /// between the halves is not at a character boundary (inserting there would split the pair): false.
+    /// </summary>
+    private static bool TryAlignToCharacters(string input, ref int start, ref int end)
     {
-        if (start > 0 && start < input.Length && char.IsLowSurrogate(input[start]) && char.IsHighSurrogate(input[start - 1]))
+        var startsInsidePair = start > 0 && start < input.Length && char.IsLowSurrogate(input[start]) && char.IsHighSurrogate(input[start - 1]);
+        if (start == end)
+        {
+            return !startsInsidePair;
+        }
+
+        if (startsInsidePair)
         {
             start--;
         }
 
-        if (end > 0 && end < input.Length && char.IsHighSurrogate(input[end - 1]) && char.IsLowSurrogate(input[end]))
+        if (end < input.Length && char.IsHighSurrogate(input[end - 1]) && char.IsLowSurrogate(input[end]))
         {
             end++;
         }
 
-        return (start, end);
+        return true;
     }
 
     /// <summary>Adds a match; true when the limit is exceeded (the match is then not added).</summary>

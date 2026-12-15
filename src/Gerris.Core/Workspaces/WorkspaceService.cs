@@ -34,8 +34,18 @@ public sealed class Workspace
 
     public WorkspaceSearch Search { get; }
 
-    /// <summary>External-change reconciliation for open documents; null when the workspace was opened without watching.</summary>
+    /// <summary>
+    /// External-change reconciliation for open documents; null when the workspace was opened without watching or
+    /// watching could not be started (see <see cref="WatchError"/>).
+    /// </summary>
     public ExternalChangeMonitor? ExternalChanges { get; internal set; }
+
+    /// <summary>
+    /// Why the tree is not being watched although watching was requested (e.g. the OS watch limit was reached);
+    /// null otherwise. The workspace is fully usable, but external changes are not noticed: consumers should say so
+    /// and re-list or reload on demand. Saves stay protected by the disk-stamp conflict check.
+    /// </summary>
+    public OperationError? WatchError { get; internal set; }
 
     public bool IsClosed { get; private set; }
 
@@ -108,7 +118,10 @@ public sealed class WorkspaceService(LoadLimits? limits = null)
 
     /// <summary>Opens <paramref name="rootPath"/>; returns the current workspace if it is the same root.</summary>
     /// <param name="exclude">Exclusion patterns (<see cref="IgnoreRules"/>); null means <see cref="IgnoreRules.DefaultPatterns"/>.</param>
-    /// <param name="watch">Watch the tree and reconcile open documents with external changes (owned by the workspace).</param>
+    /// <param name="watch">
+    /// Watch the tree and reconcile open documents with external changes (owned by the workspace). If the OS watcher
+    /// cannot be started, the workspace still opens, unwatched, and reports why in <see cref="Workspace.WatchError"/>.
+    /// </param>
     public OperationResult<Workspace> Open(string rootPath, IReadOnlyList<string>? exclude = null, bool watch = true)
     {
         var root = WorkspaceRoot.Open(rootPath);
@@ -133,9 +146,16 @@ public sealed class WorkspaceService(LoadLimits? limits = null)
             opened = new Workspace(root.Value, limits, IgnoreRules.Create(exclude ?? IgnoreRules.DefaultPatterns, root.Value.Rules));
             if (watch)
             {
-                // Owned newest-first: the monitor is released before the watcher it listens to.
-                var watcher = opened.Own(new WorkspaceWatcher(root.Value));
-                opened.ExternalChanges = opened.Own(new ExternalChangeMonitor(opened.Documents, watcher));
+                try
+                {
+                    // Owned newest-first: the monitor is released before the watcher it listens to.
+                    var watcher = opened.Own(new WorkspaceWatcher(root.Value));
+                    opened.ExternalChanges = opened.Own(new ExternalChangeMonitor(opened.Documents, watcher));
+                }
+                catch (Exception exception) when (exception is IOException or ArgumentException or PlatformNotSupportedException)
+                {
+                    opened.WatchError = OperationError.FromException(exception);
+                }
             }
 
             Current = opened;
