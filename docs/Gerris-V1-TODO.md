@@ -228,8 +228,8 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-201. Implement terminal input and output reading. Validation: Test: input forwarded, output paginated by sequence, truncation explicit.
 - [ ] G-202. Implement terminal interrupt and close. Validation: Integration: interrupt foreground process and close terminal on each OS without killing unrelated processes.
 - [ ] G-203. Implement terminal panel. Validation: UI test: create/select/close session, send input and render output; scrollback remains capped.
-- [ ] G-204. Define execution configuration schema for build/run/test commands. Validation: Test: working directory, argument arrays, environment and command identifiers validate and round-trip.
-- [ ] G-205. Implement solution/project discovery. Validation: Test: nested .sln/.slnx/.csproj and package.json discovered while ignored folders skipped.
+- [x] G-204. Define execution configuration schema for build/run/test commands. Validation: Test: working directory, argument arrays, environment and command identifiers validate and round-trip. — Evidence: `docs/evidence/G-204.md`
+- [x] G-205. Implement solution/project discovery. Validation: Test: nested .sln/.slnx/.csproj and package.json discovered while ignored folders skipped. — Evidence: `docs/evidence/G-205.md`
 - [ ] G-206. Implement startup project selection. Validation: Test: selection persists, deleted project invalidates selection, no solution-wide process launched accidentally.
 - [ ] G-207. Implement launchSettings.json parsing. Validation: Test: project profiles, arguments, environment and application URLs resolved; unsupported profile types explicitly rejected.
 - [ ] G-208. Implement environment and argument merging. Validation: Test: overrides follow documented precedence, secrets redacted in status/logs.
