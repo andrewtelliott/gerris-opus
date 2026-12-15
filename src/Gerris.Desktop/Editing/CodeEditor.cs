@@ -92,10 +92,15 @@ internal sealed class CodeEditor : Decorator
         area.SelectionChanged += (_, _) => AdoptViewSelection();
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         Child = _editor;
+        GoToLinePrompt = new GoToLinePrompt(this);
+        LogicalChildren.Add(GoToLinePrompt);
     }
 
     /// <summary>The open document's session; null while no document is shown.</summary>
     public EditorSession? Session { get; private set; }
+
+    /// <summary>The go-to-line prompt that Ctrl+G opens over the text (Control on every platform; Cmd+G is find-next on macOS).</summary>
+    public GoToLinePrompt GoToLinePrompt { get; }
 
     /// <summary>The AvaloniaEdit text area that renders the mirror (focus target; margins and layers attach here).</summary>
     public TextArea TextArea => _editor.TextArea;
@@ -154,6 +159,12 @@ internal sealed class CodeEditor : Decorator
 
     private bool HandleKey(EditorSession session, KeyEventArgs e, PlatformHotkeyConfiguration keys)
     {
+        if (e.Key == Key.G && e.KeyModifiers == KeyModifiers.Control)
+        {
+            GoToLinePrompt.ShowPrompt();
+            return true;
+        }
+
         if (EditorKeyMap.Matches(keys.Copy, e))
         {
             Complete(session.CopyAsync());
@@ -184,11 +195,16 @@ internal sealed class CodeEditor : Decorator
         {
             session.SelectAll();
         }
+        else if (e.Key == Key.OemQuestion && e.KeyModifiers == keys.CommandModifiers)
+        {
+            // The slash key with the platform's command key (Control, Command on macOS).
+            session.ToggleLineComment();
+        }
         else if (EditorKeyMap.Motion(e, keys, out var extend) is { } motion)
         {
             session.Move(motion, extend, PageLines);
         }
-        else if (!TryEdit(session, e))
+        else if (!TryLineCommand(session, e, keys) && !TryEdit(session, e))
         {
             return false;
         }
@@ -206,7 +222,25 @@ internal sealed class CodeEditor : Decorator
         }
     }
 
-    /// <summary>The editing keys that are not text input. Shift does not change them, except that Shift+Tab is not a tab.</summary>
+    /// <summary>Shift+Alt+Down duplicates the touched lines; Shift+K with the platform's command key (Control, Command on macOS) deletes them.</summary>
+    private static bool TryLineCommand(EditorSession session, KeyEventArgs e, PlatformHotkeyConfiguration keys)
+    {
+        if (e.Key == Key.Down && e.KeyModifiers == (KeyModifiers.Shift | KeyModifiers.Alt))
+        {
+            session.DuplicateLines();
+            return true;
+        }
+
+        if (e.Key == Key.K && e.KeyModifiers == (keys.CommandModifiers | KeyModifiers.Shift))
+        {
+            session.DeleteLines();
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The editing keys that are not text input. Shift does not change them, except that Tab indents and Shift+Tab outdents.</summary>
     private static bool TryEdit(EditorSession session, KeyEventArgs e)
     {
         if (e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift))
@@ -226,7 +260,10 @@ internal sealed class CodeEditor : Decorator
                 session.InsertNewline();
                 return true;
             case Key.Tab when e.KeyModifiers == KeyModifiers.None:
-                session.InsertText("\t");
+                session.Indent();
+                return true;
+            case Key.Tab:
+                session.Outdent();
                 return true;
             default:
                 return false;

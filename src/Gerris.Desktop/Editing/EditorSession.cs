@@ -75,8 +75,27 @@ internal sealed partial class EditorSession : IDisposable
         return Commit(Keystroke.Text, text);
     }
 
-    /// <summary>Replaces the selection with the document's own line terminator (Enter).</summary>
-    public bool InsertNewline() => Commit(Keystroke.Text, Document.Format.NewlineText);
+    /// <summary>
+    /// Replaces the selection with the document's own line terminator and the new line's indentation (Enter, see
+    /// <see cref="AutoIndent"/>), as one undo step.
+    /// </summary>
+    public bool InsertNewline()
+    {
+        for (var attempt = 0; attempt < MaxAttempts; attempt++)
+        {
+            Mirror.Flush();
+            var (edit, caret) = AutoIndent.Newline(Mirror.Snapshot, Selection, Document.Format.NewlineText, Language?.Indentation);
+            var committed = Document.ApplyEdits(Mirror.Version, [edit]);
+            if (committed.IsSuccess)
+            {
+                _own = (committed.Value.NewVersion, caret);
+                Mirror.Flush();
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Removes the selection, or the character in front of the caret. False when there was nothing to remove.</summary>
     public bool Backspace() => Commit(Keystroke.Backspace);

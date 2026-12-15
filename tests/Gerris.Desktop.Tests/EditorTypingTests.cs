@@ -35,7 +35,7 @@ public sealed class EditorTypingTests
             AssertText(editor, "\nb", caret: 1, ++version);
 
             editor.Press(Key.Tab);
-            AssertText(editor, "\n\tb", caret: 2, ++version);
+            AssertText(editor, "\n    b", caret: 5, ++version);
 
             Assert.AreEqual(5, editor.Document.UndoDepth, "five keystrokes, five undo steps in the core history");
             editor.Close();
