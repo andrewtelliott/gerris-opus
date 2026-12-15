@@ -13,6 +13,7 @@ internal sealed class FakePseudoTerminal(int processId = 4242) : IPseudoTerminal
     private readonly List<byte> _input = [];
     private readonly List<TerminalSize> _resizes = [];
     private byte[] _pending = [];
+    private TaskCompletionSource _inputArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _disposed;
 
     public int ProcessId { get; } = processId;
@@ -40,6 +41,27 @@ internal sealed class FakePseudoTerminal(int processId = 4242) : IPseudoTerminal
             {
                 return [.. _resizes];
             }
+        }
+    }
+
+    /// <summary>Waits (bounded) until everything received so far equals <paramref name="expected"/>.</summary>
+    public async Task WaitForInputAsync(string expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (true)
+        {
+            Task arrived;
+            lock (_input)
+            {
+                if (Encoding.UTF8.GetString([.. _input]) == expected)
+                {
+                    return;
+                }
+
+                arrived = _inputArrived.Task;
+            }
+
+            await arrived.WaitAsync(timeout.Token);
         }
     }
 
@@ -81,11 +103,15 @@ internal sealed class FakePseudoTerminal(int processId = 4242) : IPseudoTerminal
             return OperationResult<Unit>.Failure(ErrorCodes.InvalidState, "The fake terminal is gone.");
         }
 
+        TaskCompletionSource arrived;
         lock (_input)
         {
             _input.AddRange(input);
+            arrived = _inputArrived;
+            _inputArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
+        arrived.SetResult();
         return OperationResult.Success();
     }
 

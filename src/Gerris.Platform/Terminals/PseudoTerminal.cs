@@ -37,6 +37,11 @@ public static class PseudoTerminal
             return MacPseudoTerminal.Start(executable, spec, size);
         }
 
+        if (OperatingSystem.IsWindows())
+        {
+            return WindowsPseudoTerminal.Start(executable, spec, size);
+        }
+
         return OperationResult<IPseudoTerminal>.Failure(
             ErrorCodes.Unsupported, "Pseudo-terminals are implemented for macOS and Windows only.");
     }

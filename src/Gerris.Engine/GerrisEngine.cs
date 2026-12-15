@@ -3,6 +3,7 @@ using Gerris.Core.Events;
 using Gerris.Core.Paths;
 using Gerris.Core.Workspaces;
 using Gerris.Languages.Definitions;
+using Gerris.Tools.Terminals;
 
 namespace Gerris.Engine;
 
@@ -38,6 +39,7 @@ public sealed class GerrisEngine : IDisposable
         Events = new EventStream<EngineEvent>(options.EventCapacity, Time);
         Workspaces = new WorkspaceService();
         Languages = LanguageRegistry.Load(LanguageRegistry.BuiltInDirectory);
+        Terminals = new TerminalService(defaultWorkingDirectory: () => Workspaces.Current?.Root.Path.Value);
     }
 
     public EngineOptions Options { get; }
@@ -56,6 +58,9 @@ public sealed class GerrisEngine : IDisposable
     /// <summary>Known languages (definition files shipped in <c>languages/</c>): detection and editing settings for every host.</summary>
     public LanguageRegistry Languages { get; }
 
+    /// <summary>Terminal sessions (no shell runs until one is created); new terminals start in the workspace root.</summary>
+    public TerminalService Terminals { get; }
+
     public static GerrisEngine Create(EngineOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -63,13 +68,15 @@ public sealed class GerrisEngine : IDisposable
     }
 
     /// <summary>
-    /// Shuts the engine down: the open workspace closes, unsaved changes are discarded (hosts prompt before this),
+    /// Shuts the engine down: every terminal session closes (no shell outlives the engine), the open workspace
+    /// closes, unsaved changes are discarded (hosts prompt before this),
     /// and everything the workspace owns (watchers, providers) is released. Safe to call repeatedly.
     /// </summary>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
+            Terminals.Dispose();
             Workspaces.Close(Core.Documents.DirtyClosePolicy.Discard);
         }
     }
@@ -80,6 +87,7 @@ public sealed class GerrisEngine : IDisposable
         Describe(nameof(Events), Events),
         Describe(nameof(Languages), Languages),
         Describe(nameof(PathRules), PathRules),
+        Describe(nameof(Terminals), Terminals),
         Describe(nameof(Time), Time),
         Describe(nameof(Workspaces), Workspaces),
     ];
