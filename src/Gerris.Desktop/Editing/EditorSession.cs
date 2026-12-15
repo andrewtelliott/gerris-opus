@@ -10,7 +10,7 @@ namespace Gerris.Desktop.Editing;
 /// mirrored version and committed to the core with that version; the text reaches the screen only as the replay
 /// of the committed change. UI thread only.
 /// </summary>
-internal sealed class EditorSession : IDisposable
+internal sealed partial class EditorSession : IDisposable
 {
     /// <summary>Retries when another thread commits between reading the mirror and committing (each retry replays that commit first).</summary>
     private const int MaxAttempts = 32;
