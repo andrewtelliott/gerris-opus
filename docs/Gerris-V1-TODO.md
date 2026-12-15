@@ -125,7 +125,7 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [~] G-098. Implement trusted provider executable resolution. Validation: Test: untrusted workspace configuration cannot silently launch executable; explicit trusted configuration works. — Evidence: `docs/evidence/G-098.md`
 - [~] G-099. Implement lazy grammar loading and disposal. Validation: Test: unused grammar not loaded; repeated requests share handle; close releases unused resources. — Evidence: `docs/evidence/G-099.md`
 - [~] G-100. Implement initial Tree-sitter parsing. Validation: Test: fixture produces expected root and child node types; native handle disposed. — Evidence: `docs/evidence/G-100.md`
-- [ ] G-101. Implement incremental Tree-sitter updates. Validation: Test: edit tree and compare result with fresh parse across randomized edits.
+- [~] G-101. Implement incremental Tree-sitter updates. Validation: Test: edit tree and compare result with fresh parse across randomized edits. — Evidence: `docs/evidence/G-101.md`
 - [ ] G-102. Implement syntax parse scheduling and cancellation. Validation: Test: stale parse result cannot replace newer version; UI thread not blocked.
 - [x] G-103. Implement bounded syntax query execution. Validation: Test: known query returns captures, invalid query errors, limit/cancellation enforced. — Evidence: `docs/evidence/G-103.md`
 - [x] G-104. Implement syntax tree/node projection to compact DTOs. Validation: Test: IDs scoped to version, child/parent lookup and range correct; stale ID rejected. — Evidence: `docs/evidence/G-104.md`
@@ -222,10 +222,10 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-195. Implement debugger cleanup and stale reference invalidation. Validation: Test: disconnect and resume invalidate all frame/variable IDs and release owned processes.
 - [x] G-196. Define terminal session contract and bounded scrollback. Validation: Test: append/evict lines and resize metadata; closed session rejects input. — Evidence: `docs/evidence/G-196.md`
 - [x] G-197. Implement macOS PTY adapter. Validation: Integration: interactive shell echoes input, reports terminal size and exits without leaking child process. — Evidence: `docs/evidence/G-197.md`
-- [ ] G-198. Implement Windows ConPTY adapter. Validation: Integration: same interactive shell fixture and resize on Windows; handles released after close.
+- [!] G-198. Implement Windows ConPTY adapter. Validation: Integration: same interactive shell fixture and resize on Windows; handles released after close. — Evidence: `docs/evidence/G-198.md`
 - [ ] G-199. Integrate existing terminal emulator or minimal proven library. Validation: UI integration: ANSI colors, cursor movement, backspace and resize render correctly without custom full emulator.
-- [ ] G-200. Implement terminal session creation, listing and selection. Validation: Test: independent sessions have isolated streams and IDs; no shell launched until requested.
-- [ ] G-201. Implement terminal input and output reading. Validation: Test: input forwarded, output paginated by sequence, truncation explicit.
+- [x] G-200. Implement terminal session creation, listing and selection. Validation: Test: independent sessions have isolated streams and IDs; no shell launched until requested. — Evidence: `docs/evidence/G-200.md`
+- [x] G-201. Implement terminal input and output reading. Validation: Test: input forwarded, output paginated by sequence, truncation explicit. — Evidence: `docs/evidence/G-201.md`
 - [ ] G-202. Implement terminal interrupt and close. Validation: Integration: interrupt foreground process and close terminal on each OS without killing unrelated processes.
 - [ ] G-203. Implement terminal panel. Validation: UI test: create/select/close session, send input and render output; scrollback remains capped.
 - [x] G-204. Define execution configuration schema for build/run/test commands. Validation: Test: working directory, argument arrays, environment and command identifiers validate and round-trip. — Evidence: `docs/evidence/G-204.md`
