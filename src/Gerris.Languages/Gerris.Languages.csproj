@@ -7,6 +7,9 @@
   <ItemGroup>
     <!-- Native assets are filtered to the bundled grammars by the root Directory.Build.targets. -->
     <PackageReference Include="TreeSitter.DotNet" />
+    <!-- TextMate fallback coloring (G-110): interpreter (Oniguruma through Onigwrap) and the bundled grammars. -->
+    <PackageReference Include="TextMateSharp" />
+    <PackageReference Include="TextMateSharp.Grammars" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Gerris.Core\Gerris.Core.csproj" />
