@@ -10,8 +10,9 @@ namespace Gerris.Core.Search;
 /// loops, no escapes); unreadable directories are skipped. Paths are canonical because the walk starts at the
 /// canonical root. An optional cursor (path segments) resumes strictly after that path, pruning earlier subtrees.
 /// </summary>
-internal static class WorkspaceWalker
+public static class WorkspaceWalker
 {
+    /// <summary>Order of sibling names within one directory: case-insensitive ordinal, ties broken ordinally.</summary>
     public static readonly IComparer<string> NameOrder = Comparer<string>.Create((a, b) =>
     {
         var byName = string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
@@ -26,6 +27,13 @@ internal static class WorkspaceWalker
         ReturnSpecialDirectories = false,
     };
 
+    /// <summary>
+    /// Lazily enumerates every non-excluded regular file under <paramref name="root"/> in walk order, as its
+    /// workspace path and absolute path. Nothing is read until enumeration, and only as far as it is consumed.
+    /// </summary>
+    /// <param name="root">Workspace root the walk starts at.</param>
+    /// <param name="exclusions">Rules for skipped files and directories that are never entered.</param>
+    /// <param name="after">Optional cursor (path segments): only paths sorting strictly after it are returned.</param>
     public static IEnumerable<(WorkspacePath Path, string FullPath)> Files(WorkspaceRoot root, IgnoreRules exclusions, IReadOnlyList<string>? after = null) =>
         Walk(root, exclusions, WorkspacePath.Root, root.Path.Value, after, 0);
 
