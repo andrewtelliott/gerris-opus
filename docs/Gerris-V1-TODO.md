@@ -107,7 +107,7 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-080. Implement open/save/save-as and close dialogs. Validation: Test: fake dialog cancel leaves state unchanged; manual native picker smoke.
 - [ ] G-081. Implement quick file picker. Validation: Test: incremental query cancellation and selecting result opens correct document.
 - [ ] G-082. Implement navigation history. Validation: Test: backward/forward restores file and position; new navigation clears forward history.
-- [ ] G-083. Implement settings persistence with defaults and validation. Validation: Test: invalid values rejected, unknown fields tolerated, atomic save survives simulated failure.
+- [x] G-083. Implement settings persistence with defaults and validation. Validation: Test: invalid values rejected, unknown fields tolerated, atomic save survives simulated failure. — Evidence: `docs/evidence/G-083.md`
 - [ ] G-084. Implement font family selection. Validation: UI test: chosen installed font updates editor and persists; missing font falls back.
 - [ ] G-085. Implement font size selection. Validation: Test/UI: valid range applied, invalid values rejected and persistence verified.
 - [ ] G-086. Implement light/dark theme and configurable syntax palette. Validation: Test: token categories map to selected colors; theme change does not reparse document.
