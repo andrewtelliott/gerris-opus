@@ -97,11 +97,11 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [~] G-070. Implement keyboard insert/delete/backspace. Validation: Test: selection replacement, line joins and Unicode boundaries match reference. — Evidence: `docs/evidence/G-070.md`
 - [!] G-071. Implement clipboard cut/copy/paste through platform clipboard. Validation: Test: fake clipboard round trip; manual native clipboard smoke on both OSes. — Evidence: `docs/evidence/G-071.md`
 - [~] G-072. Implement undo/redo keyboard commands. Validation: Test: UI command and core command use same undo history. — Evidence: `docs/evidence/G-072.md`
-- [ ] G-073. Implement indentation and outdent commands. Validation: Test: selected lines, tabs/spaces and empty lines use configured width.
-- [ ] G-074. Implement language-aware newline autoindent. Validation: Test: block and ordinary line cases; unsupported language uses simple whitespace rule.
-- [ ] G-075. Implement line comment toggle. Validation: Test: configured marker applied/removed on selected lines, mixed selection handled.
-- [ ] G-076. Implement duplicate line and delete line commands. Validation: Test: first/last line and newline conventions preserved.
-- [ ] G-077. Implement go-to-line and column. Validation: Test: valid target selected; out-of-range input handled without exception.
+- [x] G-073. Implement indentation and outdent commands. Validation: Test: selected lines, tabs/spaces and empty lines use configured width. — Evidence: `docs/evidence/G-073.md`
+- [x] G-074. Implement language-aware newline autoindent. Validation: Test: block and ordinary line cases; unsupported language uses simple whitespace rule. — Evidence: `docs/evidence/G-074.md`
+- [~] G-075. Implement line comment toggle. Validation: Test: configured marker applied/removed on selected lines, mixed selection handled. — Evidence: `docs/evidence/G-075.md`
+- [~] G-076. Implement duplicate line and delete line commands. Validation: Test: first/last line and newline conventions preserved. — Evidence: `docs/evidence/G-076.md`
+- [~] G-077. Implement go-to-line and column. Validation: Test: valid target selected; out-of-range input handled without exception. — Evidence: `docs/evidence/G-077.md`
 - [ ] G-078. Implement tab management and dirty indicator. Validation: Test: open/reopen selects one tab, dirty state follows shared document, close honors policy.
 - [ ] G-079. Implement explorer tree bound to lazy workspace listing. Validation: UI integration: expand/collapse and file activation; no eager traversal.
 - [ ] G-080. Implement open/save/save-as and close dialogs. Validation: Test: fake dialog cancel leaves state unchanged; manual native picker smoke.
@@ -136,7 +136,7 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-109. Implement embedded coordinate mapping. Validation: Test: host-to-projected range round trip including Unicode and multiline Razor blocks.
 - [~] G-110. Implement fallback syntax coloring for unavailable grammars. Validation: Test: TextMate or plain fallback selected; no crash on missing grammar. — Evidence: `docs/evidence/G-110.md`
 - [x] G-111. Implement language service process lifecycle. Validation: Test: start on demand, share per applicable workspace, stop on idle/close and recover from failure. — Evidence: `docs/evidence/G-111.md`
-- [ ] G-112. Implement JSON-RPC message framing. Validation: Test: fragmented and combined Content-Length messages decode; malformed frames rejected.
+- [x] G-112. Implement JSON-RPC message framing. Validation: Test: fragmented and combined Content-Length messages decode; malformed frames rejected. — Evidence: `docs/evidence/G-112.md`
 - [ ] G-113. Implement JSON-RPC correlation and cancellation. Validation: Test: out-of-order responses match IDs; cancellation and timeout resolve pending requests.
 - [ ] G-114. Implement LSP initialization and capability negotiation. Validation: Test: fake server receives initialize/initialized; unsupported capabilities remain unavailable.
 - [ ] G-115. Implement LSP workspace configuration and root URI. Validation: Test: workspace URI and configuration notifications match fixture.
