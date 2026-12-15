@@ -318,7 +318,7 @@ public sealed class TerminalSession
         lock (_replyGate)
         {
             _replies = _replies.ContinueWith(
-                static (_, state) =>
+                static (previous, state) =>
                 {
                     var (terminal, input) = ((IPseudoTerminal, byte[]))state!;
                     _ = terminal.Write(input);
