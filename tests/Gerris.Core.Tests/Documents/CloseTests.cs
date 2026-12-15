@@ -189,6 +189,33 @@ public sealed class CloseTests
         Assert.AreEqual(0, refusedWhileClean, "A refused close means the edit landed first.");
     }
 
+    [TestMethod]
+    public void Close_Completed_RaisesClosedOnceAfterTheDocumentLeftTheRegistry()
+    {
+        using var workspace = TempWorkspace.Create();
+        workspace.WriteText("proj/a.txt", "base");
+        var registry = Registry(workspace);
+        var open = registry.Open("a.txt").Value;
+        Edit(open.Document, TextEdit.Insert(4, "+edit"));
+        var closed = new List<OpenDocument>();
+        OpenDocument? foundByHandler = open;
+        registry.Closed += document =>
+        {
+            closed.Add(document);
+            foundByHandler = registry.Find("a.txt");
+        };
+
+        Assert.IsFalse(registry.Close(open.Id).IsSuccess);
+        Assert.IsEmpty(closed, "a refused close closes nothing");
+
+        Assert.IsTrue(registry.Close(open.Id, DirtyClosePolicy.Discard).IsSuccess);
+        Assert.AreEqual(ErrorCodes.NotFound, registry.Close(open.Id, DirtyClosePolicy.Discard).Error!.Code);
+
+        Assert.HasCount(1, closed);
+        Assert.AreSame(open, closed[0]);
+        Assert.IsNull(foundByHandler, "the handler runs after the document left the registry and may call back into it");
+    }
+
     private static void Edit(Document document, params TextEdit[] edits) =>
         Assert.IsTrue(document.ApplyEdits(document.Version, edits).IsSuccess);
 

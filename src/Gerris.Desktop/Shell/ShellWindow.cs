@@ -1,8 +1,13 @@
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Gerris.Core.Commands;
+using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Desktop.Editing;
 using Gerris.Engine;
@@ -10,14 +15,32 @@ using Gerris.Engine;
 namespace Gerris.Desktop.Shell;
 
 /// <summary>
-/// The main window: explorer pane on the left, editor area in the centre and a bottom panel under it, all in front
-/// of the one shared <see cref="GerrisEngine"/>. The shell only reflects engine state; it opens no workspace and
-/// starts no provider by itself.
+/// The main window: explorer pane on the left, editor area (tab strip over the one editor) in the centre and a
+/// bottom panel under it, all in front of the one shared <see cref="GerrisEngine"/>. The explorer pane and the
+/// bottom panel can be collapsed, reopened and resized; that only changes the layout around the editor, never the
+/// editor itself. The shell only reflects engine state; it opens no workspace and starts no provider by itself.
 /// </summary>
 internal sealed class ShellWindow : Window
 {
+    public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
+    public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
+
+    /// <summary>The sizes dragging a sash cannot go below.</summary>
+    public const double ExplorerMinWidth = 160;
+    public const double EditorMinWidth = 240;
+    public const double EditorMinHeight = 120;
+    public const double BottomPanelMinHeight = 80;
+
+    private const double SashThickness = 6;
+
     private readonly GerrisEngine _engine;
     private readonly TextBlock _workspaceLabel = new() { Margin = new Thickness(12, 4), TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly ColumnDefinition _explorerColumn = new(260, GridUnitType.Pixel) { MinWidth = ExplorerMinWidth };
+    private readonly RowDefinition _bottomRow = new(200, GridUnitType.Pixel) { MinHeight = BottomPanelMinHeight };
+
+    /// <summary>The sizes the collapsed panes reopen with (what they had when they were collapsed).</summary>
+    private GridLength _explorerWidth;
+    private GridLength _bottomHeight;
 
     public ShellWindow(GerrisEngine engine)
     {
@@ -27,18 +50,47 @@ internal sealed class ShellWindow : Window
         Height = 800;
 
         ExplorerPane = Region("ExplorerPane", "EXPLORER", _workspaceLabel);
-        EditorArea = new Panel { Name = "EditorArea", Children = { Editor } };
+        Tabs = new EditorTabs(engine, Editor);
+        DockPanel.SetDock(Tabs, Dock.Top);
+        EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
         BottomPanel = Region("BottomPanel", "OUTPUT", new Panel());
+
+        // The sashes lie over the edge of the pane they resize, so the regions stay directly adjacent.
+        ExplorerSash = new GridSplitter
+        {
+            Name = "ExplorerSash",
+            Width = SashThickness,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            ResizeDirection = GridResizeDirection.Columns,
+            ResizeBehavior = GridResizeBehavior.CurrentAndNext,
+            Background = Brushes.Transparent,
+        };
+        BottomSash = new GridSplitter
+        {
+            Name = "BottomSash",
+            Height = SashThickness,
+            VerticalAlignment = VerticalAlignment.Top,
+            ResizeDirection = GridResizeDirection.Rows,
+            ResizeBehavior = GridResizeBehavior.PreviousAndCurrent,
+            Background = Brushes.Transparent,
+        };
 
         var layout = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("260,*"),
-            RowDefinitions = new RowDefinitions("*,200"),
+            ColumnDefinitions = { _explorerColumn, new ColumnDefinition(1, GridUnitType.Star) { MinWidth = EditorMinWidth } },
+            RowDefinitions = { new RowDefinition(1, GridUnitType.Star) { MinHeight = EditorMinHeight }, _bottomRow },
         };
         Place(layout, ExplorerPane, column: 0, row: 0, rowSpan: 2);
         Place(layout, EditorArea, column: 1, row: 0);
         Place(layout, BottomPanel, column: 1, row: 1);
+        Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 2);
+        Place(layout, BottomSash, column: 1, row: 1);
         Content = layout;
+
+        // Tunnelled from the window: the shortcuts work wherever the focus is, the editor included.
+        AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
+        RegisterViewCommand(ToggleExplorerCommand, "Toggle Explorer", ToggleExplorer);
+        RegisterViewCommand(ToggleBottomPanelCommand, "Toggle Panel", ToggleBottomPanel);
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
         ShowWorkspace();
@@ -48,16 +100,108 @@ internal sealed class ShellWindow : Window
 
     public Panel EditorArea { get; }
 
+    /// <summary>The tab strip above the editor; documents are opened into the editor through it.</summary>
+    public EditorTabs Tabs { get; }
+
     public CodeEditor Editor { get; } = new();
 
     public Control BottomPanel { get; }
 
+    /// <summary>Dragged (or moved with the arrow keys) to resize the explorer pane.</summary>
+    public GridSplitter ExplorerSash { get; }
+
+    /// <summary>Dragged (or moved with the arrow keys) to resize the bottom panel.</summary>
+    public GridSplitter BottomSash { get; }
+
+    /// <summary>Collapses the explorer pane, or reopens it at the width it had.</summary>
+    public void ToggleExplorer()
+    {
+        var show = !ExplorerPane.IsVisible;
+        if (!show)
+        {
+            _explorerWidth = _explorerColumn.Width;
+        }
+
+        ShowPane(ExplorerPane, ExplorerSash, show);
+        _explorerColumn.MinWidth = show ? ExplorerMinWidth : 0;
+        _explorerColumn.Width = show ? _explorerWidth : new GridLength(0);
+    }
+
+    /// <summary>Collapses the bottom panel, or reopens it at the height it had.</summary>
+    public void ToggleBottomPanel()
+    {
+        var show = !BottomPanel.IsVisible;
+        if (!show)
+        {
+            _bottomHeight = _bottomRow.Height;
+        }
+
+        ShowPane(BottomPanel, BottomSash, show);
+        _bottomRow.MinHeight = show ? BottomPanelMinHeight : 0;
+        _bottomRow.Height = show ? _bottomHeight : new GridLength(0);
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        Tabs.Detach();
         Editor.CloseDocument();
         base.OnClosed(e);
     }
+
+    private void ShowPane(Control pane, GridSplitter sash, bool show)
+    {
+        // A hidden control cannot keep the keyboard: typing continues in the editor.
+        if (!show && (pane.IsKeyboardFocusWithin || sash.IsKeyboardFocusWithin))
+        {
+            Editor.TextArea.Focus();
+        }
+
+        pane.IsVisible = show;
+        sash.IsVisible = show;
+    }
+
+    /// <summary>Ctrl+B and Ctrl+J (Command on macOS) toggle the explorer pane and the bottom panel.</summary>
+    private void OnShortcut(object? sender, KeyEventArgs e)
+    {
+        if (Application.Current?.PlatformSettings is not { } platform || e.KeyModifiers != platform.HotkeyConfiguration.CommandModifiers)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.B:
+                ToggleExplorer();
+                break;
+            case Key.J:
+                ToggleBottomPanel();
+                break;
+            default:
+                return;
+        }
+
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Registers a view command in the engine's one command registry (shortcut mapping and the palette find it
+    /// there). It is UI-only, so MCP never sees it, and it always runs on the UI thread.
+    /// </summary>
+    private void RegisterViewCommand(string id, string title, Action run) =>
+        _engine.Commands.Register(new CommandDescriptor(id, title, "View", UiOnly: true), (_, _, _) =>
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                run();
+            }
+            else
+            {
+                Dispatcher.UIThread.Post(run);
+            }
+
+            return ValueTask.FromResult(OperationResult.Success<JsonElement?>(null));
+        });
 
     /// <summary>Workspaces open and close on any thread (MCP included); the shell re-reads the engine on the UI thread.</summary>
     private void OnWorkspaceChanged(Workspace? workspace)

@@ -66,7 +66,7 @@ public sealed class ShellWindowTests
                 new[] { typeof(WorkspaceWatcher), typeof(ExternalChangeMonitor) },
                 workspace.OwnedResourceTypes.ToList());
             Assert.IsEmpty(workspace.Documents.OpenDocuments);
-            Assert.IsEmpty(engine.Commands.List());
+            Assert.IsTrue(engine.Commands.List().All(command => command.UiOnly), "the shell registers its own view commands only");
             Assert.AreEqual(0, engine.Events.Latest, "nothing was published: no provider started, stopped or failed");
             CollectionAssert.AreEqual(services, engine.DescribeServices().ToList(), "the shell runs on the engine's services and adds none");
             shell.Close();
