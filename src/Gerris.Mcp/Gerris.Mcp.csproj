@@ -3,4 +3,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Gerris.Engine\Gerris.Engine.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Official MCP C# SDK (Apache-2.0); version pinned in Directory.Packages.props (G-011). -->
+    <PackageReference Include="ModelContextProtocol" />
+  </ItemGroup>
 </Project>

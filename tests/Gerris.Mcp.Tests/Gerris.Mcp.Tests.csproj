@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Gerris.Mcp\Gerris.Mcp.csproj" />
+    <ProjectReference Include="..\Gerris.TestKit\Gerris.TestKit.csproj" />
+  </ItemGroup>
+</Project>
