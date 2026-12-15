@@ -127,15 +127,15 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [~] G-100. Implement initial Tree-sitter parsing. Validation: Test: fixture produces expected root and child node types; native handle disposed. — Evidence: `docs/evidence/G-100.md`
 - [ ] G-101. Implement incremental Tree-sitter updates. Validation: Test: edit tree and compare result with fresh parse across randomized edits.
 - [ ] G-102. Implement syntax parse scheduling and cancellation. Validation: Test: stale parse result cannot replace newer version; UI thread not blocked.
-- [ ] G-103. Implement bounded syntax query execution. Validation: Test: known query returns captures, invalid query errors, limit/cancellation enforced.
-- [ ] G-104. Implement syntax tree/node projection to compact DTOs. Validation: Test: IDs scoped to version, child/parent lookup and range correct; stale ID rejected.
+- [x] G-103. Implement bounded syntax query execution. Validation: Test: known query returns captures, invalid query errors, limit/cancellation enforced. — Evidence: `docs/evidence/G-103.md`
+- [x] G-104. Implement syntax tree/node projection to compact DTOs. Validation: Test: IDs scoped to version, child/parent lookup and range correct; stale ID rejected. — Evidence: `docs/evidence/G-104.md`
 - [ ] G-105. Implement syntax error and comment extraction. Validation: Test: malformed code and comment fixture yield expected ranges.
 - [ ] G-106. Implement token highlighting from grammar queries. Validation: Test: keywords, strings and comments map to palette categories and correct spans.
 - [ ] G-107. Implement incremental visible-range highlighting. Validation: Test: edited viewport updates without rebuilding full token list; stale results discarded.
 - [ ] G-108. Implement mixed-language injection ranges. Validation: Test: HTML script/style and Razor embedded spans routed to appropriate grammar without overlap corruption.
 - [ ] G-109. Implement embedded coordinate mapping. Validation: Test: host-to-projected range round trip including Unicode and multiline Razor blocks.
-- [ ] G-110. Implement fallback syntax coloring for unavailable grammars. Validation: Test: TextMate or plain fallback selected; no crash on missing grammar.
-- [ ] G-111. Implement language service process lifecycle. Validation: Test: start on demand, share per applicable workspace, stop on idle/close and recover from failure.
+- [~] G-110. Implement fallback syntax coloring for unavailable grammars. Validation: Test: TextMate or plain fallback selected; no crash on missing grammar. — Evidence: `docs/evidence/G-110.md`
+- [x] G-111. Implement language service process lifecycle. Validation: Test: start on demand, share per applicable workspace, stop on idle/close and recover from failure. — Evidence: `docs/evidence/G-111.md`
 - [ ] G-112. Implement JSON-RPC message framing. Validation: Test: fragmented and combined Content-Length messages decode; malformed frames rejected.
 - [ ] G-113. Implement JSON-RPC correlation and cancellation. Validation: Test: out-of-order responses match IDs; cancellation and timeout resolve pending requests.
 - [ ] G-114. Implement LSP initialization and capability negotiation. Validation: Test: fake server receives initialize/initialized; unsupported capabilities remain unavailable.
@@ -258,10 +258,10 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-231. Implement commit creation. Validation: Integration: message and selected staged changes committed; missing identity and empty commit return actionable error.
 - [ ] G-232. Implement commit and history retrieval. Validation: Integration: commit metadata and paginated history match fixture; invalid revision rejected.
 - [ ] G-233. Implement basic Git panel. Validation: UI test: status/diff/stage/unstage/commit/branch actions invoke shared Git service; no automatic destructive action.
-- [ ] G-234. Define MCP permission scopes and tool metadata. Validation: Test: read/edit/debug/execute/configure scopes independently grant/deny expected tools.
+- [x] G-234. Define MCP permission scopes and tool metadata. Validation: Test: read/edit/debug/execute/configure scopes independently grant/deny expected tools. — Evidence: `docs/evidence/G-234.md`
 - [ ] G-235. Implement MCP request context and workspace binding. Validation: Test: session bound to authorized root; cross-session or stale workspace IDs rejected.
 - [ ] G-236. Implement MCP tool registration through shared command/service methods. Validation: Test: duplicate tool IDs rejected; handlers reuse same service instances as UI.
-- [ ] G-237. Implement standardized MCP error and capability responses. Validation: Test: stale version, unsupported operation, permission denial and provider failure have stable codes.
+- [x] G-237. Implement standardized MCP error and capability responses. Validation: Test: stale version, unsupported operation, permission denial and provider failure have stable codes. — Evidence: `docs/evidence/G-237.md`
 - [ ] G-238. Implement MCP STDIO host. Validation: Integration: official client initializes, lists tools and reads fixture; logs go to stderr only.
 - [ ] G-239. Implement local authenticated Streamable HTTP host. Validation: Integration: valid credential accepted, invalid/missing credential rejected, listener bound to loopback; origin validation tested.
 - [ ] G-240. Implement MCP session lifecycle and credential configuration. Validation: Test: session close cancels owned operations; credentials excluded from logs and stored via appropriate local protection.
