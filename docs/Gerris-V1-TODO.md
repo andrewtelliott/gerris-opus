@@ -93,10 +93,10 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-066. Implement workspace replacement transaction. Validation: Test: conflict in one file rejects staged edits; preview and explicit save policy verified. — Evidence: `docs/evidence/G-066.md`
 - [~] G-067. Implement desktop shell with editor, explorer and bottom panel. Validation: UI integration: launch and verify regions exist; no providers activated in empty workspace. — Evidence: `docs/evidence/G-067.md`
 - [~] G-068. Connect editor control to authoritative document buffer. Validation: Test/UI: UI edit visible to core and core edit visible to UI without feedback loops or full copy per keystroke. — Evidence: `docs/evidence/G-068.md`
-- [ ] G-069. Implement single cursor and selection state. Validation: Test: move and extend selection at valid text boundaries, no multicursor state.
-- [ ] G-070. Implement keyboard insert/delete/backspace. Validation: Test: selection replacement, line joins and Unicode boundaries match reference.
-- [ ] G-071. Implement clipboard cut/copy/paste through platform clipboard. Validation: Test: fake clipboard round trip; manual native clipboard smoke on both OSes.
-- [ ] G-072. Implement undo/redo keyboard commands. Validation: Test: UI command and core command use same undo history.
+- [~] G-069. Implement single cursor and selection state. Validation: Test: move and extend selection at valid text boundaries, no multicursor state. — Evidence: `docs/evidence/G-069.md`
+- [~] G-070. Implement keyboard insert/delete/backspace. Validation: Test: selection replacement, line joins and Unicode boundaries match reference. — Evidence: `docs/evidence/G-070.md`
+- [!] G-071. Implement clipboard cut/copy/paste through platform clipboard. Validation: Test: fake clipboard round trip; manual native clipboard smoke on both OSes. — Evidence: `docs/evidence/G-071.md`
+- [~] G-072. Implement undo/redo keyboard commands. Validation: Test: UI command and core command use same undo history. — Evidence: `docs/evidence/G-072.md`
 - [ ] G-073. Implement indentation and outdent commands. Validation: Test: selected lines, tabs/spaces and empty lines use configured width.
 - [ ] G-074. Implement language-aware newline autoindent. Validation: Test: block and ordinary line cases; unsupported language uses simple whitespace rule.
 - [ ] G-075. Implement line comment toggle. Validation: Test: configured marker applied/removed on selected lines, mixed selection handled.
