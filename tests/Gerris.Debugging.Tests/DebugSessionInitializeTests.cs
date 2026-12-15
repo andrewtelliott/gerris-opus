@@ -36,7 +36,7 @@ public sealed partial class DebugSessionInitializeTests
 
         Assert.AreEqual(1, request.Seq);
         Assert.AreEqual(
-            """{"seq":1,"type":"request","command":"initialize","arguments":{"clientID":"gerris","clientName":"Gerris","adapterID":"fake","locale":"en-US","linesStartAt1":true,"columnsStartAt1":true,"pathFormat":"path"}}""",
+            """{"seq":1,"type":"request","command":"initialize","arguments":{"clientID":"gerris","clientName":"Gerris","adapterID":"fake","locale":"en-US","linesStartAt1":true,"columnsStartAt1":true,"pathFormat":"path","supportsVariableType":true,"supportsVariablePaging":true}}""",
             request.Raw);
         // Contract: only properties the schema defines, with the JSON types it defines, including the required ones.
         var schema = DapSpec.Properties("InitializeRequestArguments");

@@ -35,7 +35,16 @@ public sealed partial class DebugSession
     /// <c>stopped</c> event arrived first.</item>
     /// </list>
     /// An adapter rejecting one source's breakpoints does not stop the start; that source's result carries the
-    /// error. Any other failure, cancellation or <see cref="DebugSessionOptions.StartTimeout"/> ends the session.
+    /// error. Any other failure, cancellation or <see cref="DebugSessionOptions.StartTimeout"/> ends the session:
+    /// it is <see cref="DebugSessionState.Terminated"/>, its connection is closed and every pending request has
+    /// resolved. The adapter rejecting <c>launch</c>/<c>attach</c> fails the start at once with the adapter's
+    /// error, whatever step the sequence is waiting for.
+    /// <para>
+    /// <c>attach</c> sends the configuration's arguments as they are, <see cref="DebugConfiguration.ProcessId"/>
+    /// included (DAP defines no attach arguments of its own). An attach also fails at once
+    /// (<c>provider_failure</c>, details <c>reason=terminated_during_attach</c>) when debugging ends before the
+    /// start has completed, e.g. because the process exited: the adapter may never answer after that.
+    /// </para>
     /// </summary>
     public async Task<OperationResult<DebugSessionStart>> StartAsync(
         IReadOnlyList<SourceBreakpoints>? breakpoints = null,
@@ -77,23 +86,57 @@ public sealed partial class DebugSession
 
     private async Task<OperationResult<DebugSessionStart>> RunStartSequenceAsync(IReadOnlyList<SourceBreakpoints> breakpoints, CancellationToken cancellationToken)
     {
-        var launch = _connection.RequestAsync(Configuration.Command, Configuration.Arguments, Timeout.InfiniteTimeSpan, cancellationToken, OnLaunchResponse);
+        // Completed, with the reason, as soon as the start cannot succeed any more, so that no step keeps waiting
+        // for an adapter that has already given up. The first reason wins.
+        var failure = new TaskCompletionSource<OperationError>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (Configuration.Request != DebugRequestKind.Attach)
+        {
+            return await ConfigureAndStartAsync(breakpoints, failure, cancellationToken).ConfigureAwait(false);
+        }
+
+        // A launched program may run to completion before the adapter answers `launch`, and that start succeeds.
+        // An attach that loses its debuggee before the start has completed (the process exited, the adapter gave
+        // up) has nothing to debug, and the adapter may never answer the requests that are still open.
+        void OnStateChanged(DebugSessionStateChange change)
+        {
+            if (change.Current == DebugSessionState.Terminated)
+            {
+                failure.TrySetResult(_connection.CloseReason ?? TerminatedDuringAttach());
+            }
+        }
+
+        StateChanged += OnStateChanged;
+        try
+        {
+            if (State == DebugSessionState.Terminated)
+            {
+                // Debugging ended between the initialize response and here: nothing is sent.
+                return _connection.CloseReason ?? TerminatedDuringAttach();
+            }
+
+            return await ConfigureAndStartAsync(breakpoints, failure, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            StateChanged -= OnStateChanged;
+        }
+    }
+
+    private async Task<OperationResult<DebugSessionStart>> ConfigureAndStartAsync(
+        IReadOnlyList<SourceBreakpoints> breakpoints,
+        TaskCompletionSource<OperationError> failure,
+        CancellationToken cancellationToken)
+    {
+        var launch = SendLaunchAsync(failure, cancellationToken);
 
         // Wake up on the initialized event, on the end of the connection, or when the caller or the deadline cancels.
         using (cancellationToken.UnsafeRegister(static signal => ((TaskCompletionSource)signal!).TrySetResult(), _configurationSignal))
         {
-            var first = await Task.WhenAny(_configurationSignal.Task, launch).ConfigureAwait(false);
-            if (first == launch)
+            if (await FailedBeforeAsync(_configurationSignal.Task, failure.Task).ConfigureAwait(false) is { } refused)
             {
-                var early = await launch.ConfigureAwait(false);
-                if (!early.IsSuccess)
-                {
-                    // The adapter refused to launch (or the connection ended) before it accepted configuration.
-                    return early.Error;
-                }
+                // The adapter refused to launch or attach (or the connection ended) before it accepted configuration.
+                return refused;
             }
-
-            await _configurationSignal.Task.ConfigureAwait(false);
         }
 
         bool configurable;
@@ -111,7 +154,13 @@ public sealed partial class DebugSession
         var results = new List<SourceBreakpointsResult>(breakpoints.Count);
         foreach (var source in breakpoints)
         {
-            var set = await SetBreakpointsAsync(source, cancellationToken).ConfigureAwait(false);
+            var setting = SetBreakpointsAsync(source, cancellationToken);
+            if (await FailedBeforeAsync(setting, failure.Task).ConfigureAwait(false) is { } failed)
+            {
+                return failed;
+            }
+
+            var set = await setting.ConfigureAwait(false);
             if (set.IsSuccess)
             {
                 results.Add(new SourceBreakpointsResult(source.Source, set.Value, null));
@@ -128,12 +177,18 @@ public sealed partial class DebugSession
 
         if (capabilities.Supports(DapCapability.SupportsFunctionBreakpoints))
         {
-            var functions = await _connection.RequestAsync(
+            var setting = _connection.RequestAsync(
                 "setFunctionBreakpoints",
                 new SetFunctionBreakpointsArguments { Breakpoints = [] },
                 DapJsonContext.Default.SetFunctionBreakpointsArguments,
                 Timeout.InfiniteTimeSpan,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken);
+            if (await FailedBeforeAsync(setting, failure.Task).ConfigureAwait(false) is { } failed)
+            {
+                return failed;
+            }
+
+            var functions = await setting.ConfigureAwait(false);
             if (!functions.IsSuccess)
             {
                 return functions.Error;
@@ -144,12 +199,18 @@ public sealed partial class DebugSession
         if (capabilities.ExceptionBreakpointFilters.Count > 0 || !configurationDone)
         {
             var filters = capabilities.ExceptionBreakpointFilters.Where(f => f.Default == true).Select(f => f.Filter).ToArray();
-            var exceptions = await _connection.RequestAsync(
+            var setting = _connection.RequestAsync(
                 DapCommands.SetExceptionBreakpoints,
                 new SetExceptionBreakpointsArguments { Filters = filters },
                 DapJsonContext.Default.SetExceptionBreakpointsArguments,
                 Timeout.InfiniteTimeSpan,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken);
+            if (await FailedBeforeAsync(setting, failure.Task).ConfigureAwait(false) is { } failed)
+            {
+                return failed;
+            }
+
+            var exceptions = await setting.ConfigureAwait(false);
             if (!exceptions.IsSuccess)
             {
                 return exceptions.Error;
@@ -158,11 +219,22 @@ public sealed partial class DebugSession
 
         if (configurationDone)
         {
-            var done = await _connection.RequestAsync(DapCommands.ConfigurationDone, default(JsonElement), Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            var finishing = _connection.RequestAsync(DapCommands.ConfigurationDone, default(JsonElement), Timeout.InfiniteTimeSpan, cancellationToken);
+            if (await FailedBeforeAsync(finishing, failure.Task).ConfigureAwait(false) is { } failed)
+            {
+                return failed;
+            }
+
+            var done = await finishing.ConfigureAwait(false);
             if (!done.IsSuccess)
             {
                 return done.Error;
             }
+        }
+
+        if (await FailedBeforeAsync(launch, failure.Task).ConfigureAwait(false) is { } unstarted)
+        {
+            return unstarted;
         }
 
         var launched = await launch.ConfigureAwait(false);
@@ -171,7 +243,47 @@ public sealed partial class DebugSession
             return launched.Error;
         }
 
+        // Messages are handled in order: a failure recorded before the adapter's answer is already visible here.
+        if (failure.Task.IsCompleted)
+        {
+            return await failure.Task.ConfigureAwait(false);
+        }
+
         return OperationResult.Success(new DebugSessionStart(Capabilities, results));
+    }
+
+    /// <summary>Sends <c>launch</c>/<c>attach</c>. Its failure, whatever the reason, is the failure of the start.</summary>
+    private async Task<OperationResult<JsonElement>> SendLaunchAsync(TaskCompletionSource<OperationError> failure, CancellationToken cancellationToken)
+    {
+        var response = await _connection.RequestAsync(
+            Configuration.Command, Configuration.Arguments, Timeout.InfiniteTimeSpan, cancellationToken, OnLaunchResponse).ConfigureAwait(false);
+        if (!response.IsSuccess)
+        {
+            failure.TrySetResult(response.Error);
+        }
+
+        return response;
+    }
+
+    /// <summary>Waits for one step of the start; returns the reason when the start failed before the step completed.</summary>
+    private static async Task<OperationError?> FailedBeforeAsync(Task step, Task<OperationError> failure) =>
+        await Task.WhenAny(failure, step).ConfigureAwait(false) == failure ? await failure.ConfigureAwait(false) : null;
+
+    private OperationError TerminatedDuringAttach()
+    {
+        var details = new Dictionary<string, string>
+        {
+            ["reason"] = "terminated_during_attach",
+            ["command"] = DapCommands.Attach,
+        };
+        if (Configuration.ProcessId is not { } processId)
+        {
+            return new OperationError(ErrorCodes.ProviderFailure, "The debug adapter ended debugging before the attach had completed.", details);
+        }
+
+        var id = processId.ToString(CultureInfo.InvariantCulture);
+        details["processId"] = id;
+        return new OperationError(ErrorCodes.ProviderFailure, $"The debug adapter ended debugging before the attach to process {id} had completed.", details);
     }
 
     /// <summary>Runs on the read loop: the session is started before any later message is handled.</summary>

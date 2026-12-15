@@ -47,6 +47,7 @@ public sealed partial class DebugSession : IAsyncDisposable
     private readonly DebugSessionOptions _options;
     private DebugAdapterCapabilities _capabilities = DebugAdapterCapabilities.None;
     private DebugSessionState _state = DebugSessionState.Starting;
+    private long _stopGeneration;
     private OperationError? _initializeError;
     private bool _configurable;
     private bool _initializeSent;
@@ -71,6 +72,25 @@ public sealed partial class DebugSession : IAsyncDisposable
             lock (_gate)
             {
                 return _state;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Identifies one uninterrupted suspension of the debuggee. Incremented, together with <see cref="State"/>,
+    /// every time the session enters <see cref="DebugSessionState.Stopped"/> and every time it leaves it, and
+    /// when a single thread resumes while the session stays stopped for others; a further <c>stopped</c> event
+    /// while stopped does not change it. Frame, scope and variable handles belong to the generation they were
+    /// read in and are stale in every other one (DAP overview, "Lifetime of Objects References": "Once execution
+    /// resumes, object references become invalid and DAP clients must not use them").
+    /// </summary>
+    public long StopGeneration
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _stopGeneration;
             }
         }
     }
@@ -125,6 +145,8 @@ public sealed partial class DebugSession : IAsyncDisposable
             LinesStartAt1 = true,
             ColumnsStartAt1 = true,
             PathFormat = "path",
+            SupportsVariableType = true,
+            SupportsVariablePaging = true,
         };
         var response = await _connection.RequestAsync(
             DapCommands.Initialize, arguments, DapJsonContext.Default.InitializeRequestArguments, _options.RequestTimeout, cancellationToken, OnInitializeResponse).ConfigureAwait(false);
@@ -164,7 +186,7 @@ public sealed partial class DebugSession : IAsyncDisposable
         ArgumentException.ThrowIfNullOrEmpty(command);
         return Reject(command) is { } rejection
             ? Task.FromResult(OperationResult<JsonElement>.Failure(rejection))
-            : _connection.RequestAsync(command, arguments, timeout ?? _options.RequestTimeout, cancellationToken, StateEffect(command));
+            : _connection.RequestAsync(command, arguments, timeout ?? _options.RequestTimeout, cancellationToken, StateEffect(command, arguments));
     }
 
     public ValueTask DisposeAsync() => _connection.DisposeAsync();
@@ -225,7 +247,7 @@ public sealed partial class DebugSession : IAsyncDisposable
     }
 
     /// <summary>What a successful response to <paramref name="command"/> means for the session state.</summary>
-    private Action<OperationResult<JsonElement>>? StateEffect(string command)
+    private Action<OperationResult<JsonElement>>? StateEffect(string command, JsonElement arguments)
     {
         switch (command)
         {
@@ -235,7 +257,7 @@ public sealed partial class DebugSession : IAsyncDisposable
             // "a debug adapter is not expected to send [the continued] event in response to a request that
             // implies that execution continues"; the step requests answer first and report `stopped` afterwards.
             case "continue" or "reverseContinue" or "next" or "stepIn" or "stepOut" or "stepBack":
-                return OnResumeResponse;
+                return ResumeEffect(command, arguments);
 
             default:
                 return null;
@@ -250,17 +272,9 @@ public sealed partial class DebugSession : IAsyncDisposable
         }
     }
 
-    private void OnResumeResponse(OperationResult<JsonElement> response)
-    {
-        if (response.IsSuccess && !LeavesThreadsStopped(response.Value))
-        {
-            Apply(DebugSessionTrigger.Resumed);
-        }
-    }
-
     /// <summary>
     /// <c>allThreadsContinued: false</c> (continue response, continued event): "not all threads were resumed", so
-    /// a suspended thread remains and the session stays stopped.
+    /// only the request's or event's own thread runs again.
     /// </summary>
     private static bool LeavesThreadsStopped(JsonElement body) =>
         body.ValueKind == JsonValueKind.Object
@@ -276,6 +290,7 @@ public sealed partial class DebugSession : IAsyncDisposable
             {
                 var change = new DebugSessionStateChange(_state, next, trigger);
                 _state = next;
+                OnTransition(change);
                 StateChanged?.Invoke(change);
             }
         }
@@ -316,19 +331,27 @@ public sealed partial class DebugSession : IAsyncDisposable
                 break;
 
             case "stopped":
-                Apply(DebugSessionTrigger.Stopped);
+                OnStopped(message.Body);
                 break;
 
             case "continued":
-                if (!LeavesThreadsStopped(message.Body))
-                {
-                    Apply(DebugSessionTrigger.Resumed);
-                }
+                OnResumed(Int32Property(message.Body, "threadId"), LeavesThreadsStopped(message.Body));
+                break;
 
+            case "thread":
+                OnThreadEvent(message.Body);
                 break;
 
             case "terminated":
                 Apply(DebugSessionTrigger.Terminated);
+                break;
+
+            case "breakpoint":
+                OnBreakpointEvent(message.Body);
+                break;
+
+            case "output":
+                OnOutput(message.Body);
                 break;
 
             case "capabilities":

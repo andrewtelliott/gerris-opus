@@ -28,6 +28,12 @@ internal sealed record InitializeRequestArguments
 
     /// <summary><c>path</c> (native format, the default) or <c>uri</c>.</summary>
     public string? PathFormat { get; init; }
+
+    /// <summary>"Client supports the `type` attribute for variables."</summary>
+    public bool? SupportsVariableType { get; init; }
+
+    /// <summary>"Client supports the paging of variables": adapters honor <c>start</c>/<c>count</c> of <c>variables</c> only then.</summary>
+    public bool? SupportsVariablePaging { get; init; }
 }
 
 /// <summary>DAP <c>Source</c>: either <c>path</c> or a positive <c>sourceReference</c> identifies it.</summary>

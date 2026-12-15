@@ -75,6 +75,10 @@ internal sealed class ShellWindow : Window
             Background = Brushes.Transparent,
         };
 
+        // A pointer drag focuses the splitter. Return typing to the editor without disabling keyboard resizing.
+        ExplorerSash.AddHandler(PointerReleasedEvent, OnSashReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+        BottomSash.AddHandler(PointerReleasedEvent, OnSashReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+
         var layout = new Grid
         {
             ColumnDefinitions = { _explorerColumn, new ColumnDefinition(1, GridUnitType.Star) { MinWidth = EditorMinWidth } },
@@ -147,6 +151,14 @@ internal sealed class ShellWindow : Window
         Tabs.Detach();
         Editor.CloseDocument();
         base.OnClosed(e);
+    }
+
+    private void OnSashReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (e.InitialPressMouseButton == MouseButton.Left && sender is GridSplitter { IsKeyboardFocusWithin: true } && Editor.Session is not null)
+        {
+            Editor.TextArea.Focus();
+        }
     }
 
     private void ShowPane(Control pane, GridSplitter sash, bool show)

@@ -1,0 +1,467 @@
+using System.Globalization;
+using Gerris.Core.Results;
+using Gerris.Debugging.Protocol;
+using Gerris.Platform.Processes;
+
+namespace Gerris.Debugging;
+
+/// <summary>
+/// Starts the debug adapter for a configuration: the process boundary of <see cref="DebugSessionManager"/>.
+/// It must give up when <paramref name="cancellationToken"/> is cancelled; an adapter that cannot be started is a
+/// failed result. The manager owns every connection that is returned and disposes it exactly once.
+/// </summary>
+public delegate ValueTask<OperationResult<DebugAdapterConnection>> DebugAdapterStarter(DebugConfiguration configuration, CancellationToken cancellationToken);
+
+/// <summary>
+/// A started debug adapter: the two streams of its DAP connection and how to end it. Disposing ends the adapter
+/// (for a process: its whole process tree); the streams are unusable afterwards.
+/// </summary>
+public sealed class DebugAdapterConnection : IAsyncDisposable
+{
+    private Func<ValueTask>? _release;
+
+    /// <param name="fromAdapter">The adapter's output (its stdout in single-session mode).</param>
+    /// <param name="toAdapter">The adapter's input (its stdin in single-session mode).</param>
+    /// <param name="release">Ends the adapter and frees what the connection holds; runs once, on dispose.</param>
+    public DebugAdapterConnection(Stream fromAdapter, Stream toAdapter, Func<ValueTask>? release = null)
+    {
+        ArgumentNullException.ThrowIfNull(fromAdapter);
+        ArgumentNullException.ThrowIfNull(toAdapter);
+        FromAdapter = fromAdapter;
+        ToAdapter = toAdapter;
+        _release = release;
+    }
+
+    public Stream FromAdapter { get; }
+
+    public Stream ToAdapter { get; }
+
+    /// <summary>
+    /// Starts the adapter as an owned child process that speaks DAP over its stdin and stdout. Its stderr is read
+    /// and discarded, so an adapter that logs there never blocks on a full pipe. Disposing the connection kills
+    /// the process and every descendant it started.
+    /// </summary>
+    public static OperationResult<DebugAdapterConnection> StartProcess(ProcessSpec spec)
+    {
+        var started = ProcessLauncher.Start(spec);
+        if (!started.IsSuccess)
+        {
+            return started.Error;
+        }
+
+        var process = started.Value;
+        var listening = new CancellationTokenSource();
+        var draining = DiscardAsync(process.StandardError.BaseStream, listening.Token);
+        return OperationResult.Success(new DebugAdapterConnection(process.StandardOutput.BaseStream, process.StandardInput.BaseStream, async () =>
+        {
+            await process.TerminateTreeAsync().ConfigureAwait(false);
+
+            // The tree is gone, so stderr is at end-of-file; cancelling covers a process that escaped the tree
+            // and still holds the pipe.
+            await listening.CancelAsync().ConfigureAwait(false);
+            await draining.ConfigureAwait(false);
+            listening.Dispose();
+            process.Dispose();
+        }));
+    }
+
+    public ValueTask DisposeAsync() => Interlocked.Exchange(ref _release, null)?.Invoke() ?? ValueTask.CompletedTask;
+
+    private static async Task DiscardAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await stream.CopyToAsync(Stream.Null, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            // The adapter is gone or this side stopped listening: nothing is left to discard.
+        }
+    }
+}
+
+/// <summary>A debug session owned by a <see cref="DebugSessionManager"/>, under the id that addresses it.</summary>
+/// <param name="Id">Stable for the lifetime of the manager and never reused (<c>debug-1</c>, <c>debug-2</c>, …).</param>
+public sealed record ManagedDebugSession(string Id, DebugSession Session);
+
+/// <summary>
+/// Owns the debug sessions that run side by side (e.g. a backend and a frontend), each with its own adapter,
+/// addressed by a stable id. Thread-safe.
+/// <para>
+/// A session is listed from the moment its adapter is connected (state <c>Starting</c>) until it has ended. It
+/// ends when it is terminated here, when its start fails, when the adapter reports <c>terminated</c> or when the
+/// adapter exits. Ending a session never touches another one: the adapter is asked to <c>disconnect</c> (DAP 1.71
+/// "Debug session end": the request that ends the debug session and shuts the adapter down; a launched debuggee is
+/// terminated, an attached one is left running), waited for at most the disconnect timeout, then the connection is
+/// closed and the adapter released through <see cref="DebugAdapterConnection.DisposeAsync"/>.
+/// </para>
+/// <para>
+/// One session is the <see cref="Active"/> one, the default target of debug commands: the first session started,
+/// until <see cref="Activate"/> selects another; when it ends, the most recently started remaining session.
+/// </para>
+/// </summary>
+public sealed partial class DebugSessionManager : IAsyncDisposable
+{
+    private static readonly TimeSpan DefaultDisconnectTimeout = TimeSpan.FromSeconds(5);
+
+    private readonly object _gate = new();
+    private readonly List<Entry> _entries = [];
+    private readonly DebugAdapterStarter _startAdapter;
+    private readonly DebugSessionOptions _options;
+    private readonly TimeSpan _disconnectTimeout;
+    private Entry? _active;
+    private long _lastId;
+    private bool _disposed;
+
+    /// <param name="startAdapter">Starts the adapter of each session.</param>
+    /// <param name="options">Applied to every session.</param>
+    /// <param name="disconnectTimeout">
+    /// How long an ending session waits for the adapter to answer <c>disconnect</c> before the adapter is released
+    /// regardless (default 5 s).
+    /// </param>
+    public DebugSessionManager(DebugAdapterStarter startAdapter, DebugSessionOptions? options = null, TimeSpan? disconnectTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(startAdapter);
+        _startAdapter = startAdapter;
+        _options = options ?? new DebugSessionOptions();
+        _disconnectTimeout = disconnectTimeout ?? DefaultDisconnectTimeout;
+    }
+
+    /// <summary>
+    /// Raised after the set of sessions or the active session changed, on the thread that caused the change.
+    /// Handlers must not block.
+    /// </summary>
+    public event Action? Changed;
+
+    /// <summary>The session debug commands address by default, or null when there is none.</summary>
+    public ManagedDebugSession? Active
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _active?.Session;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts the adapter for <paramref name="configuration"/> and a debug session on it
+    /// (<see cref="DebugSession.StartAsync"/>). A failed start leaves no session behind and its adapter is released
+    /// before this returns; the error is the adapter starter's or the session's. Terminating the session or
+    /// disposing the manager while it starts fails the start as <c>cancelled</c> (details <c>reason=terminated</c>).
+    /// A disposed manager starts nothing (<c>invalid_state</c>, details <c>reason=disposed</c>).
+    /// </summary>
+    public async Task<OperationResult<ManagedDebugSession>> StartAsync(
+        DebugConfiguration configuration,
+        IReadOnlyList<SourceBreakpoints>? breakpoints = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        Entry entry;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return new OperationError(ErrorCodes.InvalidState, "The debug session manager has been disposed.", new Dictionary<string, string>
+                {
+                    ["reason"] = "disposed",
+                });
+            }
+
+            entry = new Entry(string.Create(CultureInfo.InvariantCulture, $"debug-{++_lastId}"));
+            _entries.Add(entry);
+        }
+
+        var started = false;
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, entry.Cancellation.Token);
+            var result = await ConnectAndStartAsync(entry, configuration, breakpoints, linked.Token).ConfigureAwait(false);
+            if (result.IsSuccess)
+            {
+                started = true;
+                return OperationResult.Success(entry.Session!);
+            }
+
+            return entry.TerminationRequested.Task.IsCompleted ? TerminatedWhileStarting(configuration) : result.Error;
+        }
+        finally
+        {
+            entry.StartCompleted.TrySetResult();
+            if (!started)
+            {
+                await EndAsync(entry, requested: false).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>The sessions in the order they were started, including those still starting.</summary>
+    public IReadOnlyList<ManagedDebugSession> List()
+    {
+        lock (_gate)
+        {
+            var sessions = new List<ManagedDebugSession>(_entries.Count);
+            foreach (var entry in _entries)
+            {
+                if (entry.Session is { } session)
+                {
+                    sessions.Add(session);
+                }
+            }
+
+            return sessions;
+        }
+    }
+
+    /// <summary>The session with this id; <c>not_found</c> (details <c>reason=unknown_session</c>) once it has ended.</summary>
+    public OperationResult<ManagedDebugSession> Get(string sessionId)
+    {
+        ArgumentNullException.ThrowIfNull(sessionId);
+        lock (_gate)
+        {
+            if (Find(sessionId) is { } entry)
+            {
+                return OperationResult.Success(entry.Session!);
+            }
+        }
+
+        return UnknownSession(sessionId);
+    }
+
+    /// <summary>Makes the session the <see cref="Active"/> one.</summary>
+    public OperationResult<Unit> Activate(string sessionId)
+    {
+        ArgumentNullException.ThrowIfNull(sessionId);
+        lock (_gate)
+        {
+            if (Find(sessionId) is not { } entry)
+            {
+                return UnknownSession(sessionId);
+            }
+
+            if (_active == entry)
+            {
+                return OperationResult.Success();
+            }
+
+            _active = entry;
+        }
+
+        Changed?.Invoke();
+        return OperationResult.Success();
+    }
+
+    /// <summary>
+    /// Ends one session and releases its adapter; the other sessions are not touched. Completes once the adapter
+    /// has been released. A session that is still starting fails its start.
+    /// </summary>
+    public async Task<OperationResult<Unit>> TerminateAsync(string sessionId)
+    {
+        ArgumentNullException.ThrowIfNull(sessionId);
+        Task ending;
+        lock (_gate)
+        {
+            if (Find(sessionId) is not { } entry)
+            {
+                return UnknownSession(sessionId);
+            }
+
+            ending = EndAsync(entry, requested: true);
+        }
+
+        await ending.ConfigureAwait(false);
+        return OperationResult.Success();
+    }
+
+    /// <summary>
+    /// Ends every session, concurrently, including those whose adapter is still being started, and refuses new
+    /// ones. Completes once every adapter has been released.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        Task[] ending;
+        lock (_gate)
+        {
+            _disposed = true;
+            ending = new Task[_entries.Count];
+            for (var index = 0; index < ending.Length; index++)
+            {
+                ending[index] = EndAsync(_entries[index], requested: true);
+            }
+        }
+
+        await Task.WhenAll(ending).ConfigureAwait(false);
+    }
+
+    private async Task<OperationResult<DebugSessionStart>> ConnectAndStartAsync(
+        Entry entry,
+        DebugConfiguration configuration,
+        IReadOnlyList<SourceBreakpoints>? breakpoints,
+        CancellationToken cancellationToken)
+    {
+        OperationResult<DebugAdapterConnection> connected;
+        try
+        {
+            connected = await _startAdapter(configuration, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return new OperationError(ErrorCodes.Cancelled, $"Starting the debug adapter for '{configuration.Name}' was cancelled.");
+        }
+
+        if (!connected.IsSuccess)
+        {
+            return connected.Error;
+        }
+
+        DebugSession session;
+        lock (_gate)
+        {
+            entry.Connection = connected.Value;
+            if (entry.Ending is not null)
+            {
+                // Terminated while the adapter was being started; the end releases the adapter that came up late.
+                return TerminatedWhileStarting(configuration);
+            }
+
+            session = new DebugSession(entry.Connection.FromAdapter, entry.Connection.ToAdapter, configuration, _options);
+            entry.Session = new ManagedDebugSession(entry.Id, session);
+            _active ??= entry;
+        }
+
+        // Raised on the session's read loop with its lock held, so the end runs elsewhere (EndAsync).
+        session.StateChanged += change =>
+        {
+            if (change.Current == DebugSessionState.Terminated)
+            {
+                _ = EndAsync(entry, requested: false);
+            }
+        };
+        Changed?.Invoke();
+        return await session.StartAsync(breakpoints, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Ends the entry once; every caller gets the same task.</summary>
+    private Task EndAsync(Entry entry, bool requested)
+    {
+        lock (_gate)
+        {
+            if (requested)
+            {
+                entry.TerminationRequested.TrySetResult();
+            }
+
+            return entry.Ending ??= Task.Run(() => RunEndAsync(entry));
+        }
+    }
+
+    private async Task RunEndAsync(Entry entry)
+    {
+        // A session that ended by itself lets its start report first (a launched program may run to completion
+        // before the adapter answers launch); one that is being terminated does not wait for that.
+        await Task.WhenAny(entry.StartCompleted.Task, entry.TerminationRequested.Task).ConfigureAwait(false);
+        var session = entry.Session?.Session;
+        try
+        {
+            if (session is not null)
+            {
+                // Best effort: the answer does not matter, and an adapter that is gone or was never initialized
+                // is not contacted at all.
+                await session.RequestAsync(DapCommands.Disconnect, timeout: _disconnectTimeout).ConfigureAwait(false);
+            }
+
+            await entry.Cancellation.CancelAsync().ConfigureAwait(false);
+            await entry.StartCompleted.Task.ConfigureAwait(false);
+            if (session is not null)
+            {
+                await session.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (entry.Connection is { } connection)
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            entry.Cancellation.Dispose();
+            lock (_gate)
+            {
+                _entries.Remove(entry);
+                if (_active == entry)
+                {
+                    _active = NewestLive();
+                }
+            }
+
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>The listed session with this id. Call with the lock held.</summary>
+    private Entry? Find(string sessionId)
+    {
+        foreach (var entry in _entries)
+        {
+            if (entry.Session is not null && entry.Id == sessionId)
+            {
+                return entry;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The most recently started session that is not ending. Call with the lock held.</summary>
+    private Entry? NewestLive()
+    {
+        for (var index = _entries.Count - 1; index >= 0; index--)
+        {
+            if (_entries[index] is { Session: not null, Ending: null } entry)
+            {
+                return entry;
+            }
+        }
+
+        return null;
+    }
+
+    private static OperationError TerminatedWhileStarting(DebugConfiguration configuration) =>
+        new(ErrorCodes.Cancelled, $"Debug session '{configuration.Name}' was terminated while it was starting.", new Dictionary<string, string>
+        {
+            ["reason"] = "terminated",
+        });
+
+    private static OperationError UnknownSession(string sessionId) =>
+        new(ErrorCodes.NotFound, $"There is no debug session '{sessionId}'.", new Dictionary<string, string>
+        {
+            ["reason"] = "unknown_session",
+            ["sessionId"] = sessionId,
+        });
+
+    /// <summary>
+    /// One started adapter and its session. <see cref="Session"/>, <see cref="Connection"/> and
+    /// <see cref="Ending"/> are written with the manager's lock held.
+    /// </summary>
+    private sealed class Entry(string id)
+    {
+        public string Id { get; } = id;
+
+        /// <summary>Cancels a start that is still in flight when the entry ends.</summary>
+        public CancellationTokenSource Cancellation { get; } = new();
+
+        /// <summary>Completed when <see cref="StartAsync"/> has finished starting, successfully or not.</summary>
+        public TaskCompletionSource StartCompleted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Completed when the end was asked for (terminate, dispose) rather than the session's own.</summary>
+        public TaskCompletionSource TerminationRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public DebugAdapterConnection? Connection { get; set; }
+
+        /// <summary>Null until the adapter is connected; the entry is listed from then on.</summary>
+        public ManagedDebugSession? Session { get; set; }
+
+        public Task? Ending { get; set; }
+    }
+}

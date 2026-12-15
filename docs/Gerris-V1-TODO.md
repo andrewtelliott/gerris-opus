@@ -102,7 +102,7 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [~] G-075. Implement line comment toggle. Validation: Test: configured marker applied/removed on selected lines, mixed selection handled. — Evidence: `docs/evidence/G-075.md`
 - [~] G-076. Implement duplicate line and delete line commands. Validation: Test: first/last line and newline conventions preserved. — Evidence: `docs/evidence/G-076.md`
 - [~] G-077. Implement go-to-line and column. Validation: Test: valid target selected; out-of-range input handled without exception. — Evidence: `docs/evidence/G-077.md`
-- [ ] G-078. Implement tab management and dirty indicator. Validation: Test: open/reopen selects one tab, dirty state follows shared document, close honors policy.
+- [~] G-078. Implement tab management and dirty indicator. Validation: Test: open/reopen selects one tab, dirty state follows shared document, close honors policy. — Evidence: `docs/evidence/G-078.md`
 - [ ] G-079. Implement explorer tree bound to lazy workspace listing. Validation: UI integration: expand/collapse and file activation; no eager traversal.
 - [ ] G-080. Implement open/save/save-as and close dialogs. Validation: Test: fake dialog cancel leaves state unchanged; manual native picker smoke.
 - [ ] G-081. Implement quick file picker. Validation: Test: incremental query cancellation and selecting result opens correct document.
@@ -116,9 +116,9 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [~] G-089. Enable library-provided folding and indentation guides. Validation: Test/UI: fold/unfold retains text and position; defer unsupported visual features rather than custom-build. — Evidence: `docs/evidence/G-089.md`
 - [ ] G-090. Implement document and workspace search UI. Validation: Test: results navigate to exact match; cancel stops pending search; replacement requires preview.
 - [~] G-091. Implement line number gutter and diagnostic/breakpoint markers using existing control APIs. Validation: UI test: markers follow edits and visible line positions; no per-line UI objects. — Evidence: `docs/evidence/G-091.md`
-- [ ] G-092. Implement responsive pane visibility and resizing. Validation: UI test: collapse/reopen and resize without creating duplicate editor buffers.
+- [~] G-092. Implement responsive pane visibility and resizing. Validation: UI test: collapse/reopen and resize without creating duplicate editor buffers. — Evidence: `docs/evidence/G-092.md`
 - [ ] G-093. Implement session state persistence. Validation: Test: restore workspace, tabs, active file and cursor; missing files handled gracefully.
-- [ ] G-094. Implement bounded crash recovery journal for dirty documents. Validation: Integration: simulate interrupted session and recover unsaved text; cap and cleanup verified.
+- [~] G-094. Implement bounded crash recovery journal for dirty documents. Validation: Integration: simulate interrupted session and recover unsaved text; cap and cleanup verified. — Evidence: `docs/evidence/G-094.md`
 - [x] G-095. Define language configuration schema with file extensions, grammar, queries, LSP and DAP commands. Validation: Test: valid config round-trips; invalid or duplicate definitions rejected with diagnostics. — Evidence: `docs/evidence/G-095.md`
 - [x] G-096. Implement language registry and file detection. Validation: Test: extension and explicit filename matching; unknown files fall back to plain text. — Evidence: `docs/evidence/G-096.md`
 - [x] G-097. Implement language-specific indentation/comment settings. Validation: Test: Python and C# settings differ and editor uses registered definition. — Evidence: `docs/evidence/G-097.md`
@@ -187,26 +187,26 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-160. Implement DAP initialize and capability negotiation. Validation: Test: fake adapter reports supportsSetVariable and other flags; unsupported operations return structured errors. — Evidence: `docs/evidence/G-160.md`
 - [x] G-161. Implement debugger session state machine. Validation: Test: legal transitions from starting to running/stopped/terminated; illegal operations rejected. — Evidence: `docs/evidence/G-161.md`
 - [x] G-162. Implement launch and configurationDone sequence. Validation: Test: fake adapter verifies initialize, launch, breakpoint setup and configurationDone ordering without deadlock. — Evidence: `docs/evidence/G-162.md`
-- [ ] G-163. Implement attach-to-process debugging. Validation: Test: attach request carries selected process ID and capabilities; failed attach leaves no active session.
+- [x] G-163. Implement attach-to-process debugging. Validation: Test: attach request carries selected process ID and capabilities; failed attach leaves no active session. — Evidence: `docs/evidence/G-163.md`
 - [ ] G-164. Implement stop and restart debugging. Validation: Test: disconnect/terminate obey ownership; restart restores configuration and breakpoints.
-- [ ] G-165. Implement source breakpoint store. Validation: Test: add/remove/enable/disable breakpoints keyed by canonical path and line; no duplicates.
-- [ ] G-166. Synchronize source breakpoints with DAP. Validation: Test: complete file breakpoint set sent on updates; verified and unverified adapter results retained.
-- [ ] G-167. Implement conditional breakpoints. Validation: Test: condition forwarded when supported; unsupported condition fails without silently removing it.
-- [ ] G-168. Implement exception breakpoint configuration. Validation: Test: adapter filters advertised and selected filters sent correctly.
-- [ ] G-169. Implement thread listing and selection. Validation: Test: thread events update list; terminated thread removed; session-scoped IDs preserved.
-- [ ] G-170. Implement pause and continue. Validation: Test: fake adapter observes correct thread and updates state from events.
-- [ ] G-171. Implement step into, over and out. Validation: Test: each maps to correct DAP request; rejected while running unless supported.
-- [ ] G-172. Implement stopped event waiting. Validation: Test: sequence cursor avoids lost events; timeout/cancel and disconnect return predictably.
-- [ ] G-173. Implement paged stack trace retrieval. Validation: Test: frame paging preserves order, source location and thread identity.
-- [ ] G-174. Implement scope retrieval for stack frames. Validation: Test: locals/globals and expensive scope flags preserved; stale frame rejected.
-- [ ] G-175. Implement paginated variable retrieval. Validation: Test: named/indexed children, references and paging mapped; stale stop-generation reference rejected.
-- [ ] G-176. Implement variable editing via DAP setVariable. Validation: Test: fake adapter receives parent reference/name/value and refreshed value returned; unsupported adapter rejected.
-- [ ] G-177. Implement expression evaluation with execution permission. Validation: Test: context and frame forwarded; read-only permission cannot evaluate arbitrary expressions.
-- [ ] G-178. Implement setExpression when supported. Validation: Test: expression/value passed and affected variable cache invalidated; unsupported capability reported.
-- [ ] G-179. Implement watch expressions. Validation: Test: add/remove and refresh on stop; evaluation failure isolated per watch.
-- [ ] G-180. Implement debugger output collection. Validation: Test: stdout/stderr/console categories retained in bounded ordered buffer.
-- [ ] G-181. Implement debug session manager for simultaneous frontend/backend sessions. Validation: Test: two fake adapters run independently; terminating one does not stop the other.
-- [ ] G-182. Implement compound debug launch configuration. Validation: Test: start configured sessions in order; partial failure rolls back owned sessions and processes.
+- [x] G-165. Implement source breakpoint store. Validation: Test: add/remove/enable/disable breakpoints keyed by canonical path and line; no duplicates. — Evidence: `docs/evidence/G-165.md`
+- [x] G-166. Synchronize source breakpoints with DAP. Validation: Test: complete file breakpoint set sent on updates; verified and unverified adapter results retained. — Evidence: `docs/evidence/G-166.md`
+- [x] G-167. Implement conditional breakpoints. Validation: Test: condition forwarded when supported; unsupported condition fails without silently removing it. — Evidence: `docs/evidence/G-167.md`
+- [x] G-168. Implement exception breakpoint configuration. Validation: Test: adapter filters advertised and selected filters sent correctly. — Evidence: `docs/evidence/G-168.md`
+- [x] G-169. Implement thread listing and selection. Validation: Test: thread events update list; terminated thread removed; session-scoped IDs preserved. — Evidence: `docs/evidence/G-169.md`
+- [x] G-170. Implement pause and continue. Validation: Test: fake adapter observes correct thread and updates state from events. — Evidence: `docs/evidence/G-170.md`
+- [x] G-171. Implement step into, over and out. Validation: Test: each maps to correct DAP request; rejected while running unless supported. — Evidence: `docs/evidence/G-171.md`
+- [x] G-172. Implement stopped event waiting. Validation: Test: sequence cursor avoids lost events; timeout/cancel and disconnect return predictably. — Evidence: `docs/evidence/G-172.md`
+- [x] G-173. Implement paged stack trace retrieval. Validation: Test: frame paging preserves order, source location and thread identity. — Evidence: `docs/evidence/G-173.md`
+- [x] G-174. Implement scope retrieval for stack frames. Validation: Test: locals/globals and expensive scope flags preserved; stale frame rejected. — Evidence: `docs/evidence/G-174.md`
+- [x] G-175. Implement paginated variable retrieval. Validation: Test: named/indexed children, references and paging mapped; stale stop-generation reference rejected. — Evidence: `docs/evidence/G-175.md`
+- [x] G-176. Implement variable editing via DAP setVariable. Validation: Test: fake adapter receives parent reference/name/value and refreshed value returned; unsupported adapter rejected. — Evidence: `docs/evidence/G-176.md`
+- [x] G-177. Implement expression evaluation with execution permission. Validation: Test: context and frame forwarded; read-only permission cannot evaluate arbitrary expressions. — Evidence: `docs/evidence/G-177.md`
+- [x] G-178. Implement setExpression when supported. Validation: Test: expression/value passed and affected variable cache invalidated; unsupported capability reported. — Evidence: `docs/evidence/G-178.md`
+- [x] G-179. Implement watch expressions. Validation: Test: add/remove and refresh on stop; evaluation failure isolated per watch. — Evidence: `docs/evidence/G-179.md`
+- [x] G-180. Implement debugger output collection. Validation: Test: stdout/stderr/console categories retained in bounded ordered buffer. — Evidence: `docs/evidence/G-180.md`
+- [x] G-181. Implement debug session manager for simultaneous frontend/backend sessions. Validation: Test: two fake adapters run independently; terminating one does not stop the other. — Evidence: `docs/evidence/G-181.md`
+- [~] G-182. Implement compound debug launch configuration. Validation: Test: start configured sessions in order; partial failure rolls back owned sessions and processes. — Evidence: `docs/evidence/G-182.md`
 - [ ] G-183. Implement breakpoint gutter interaction. Validation: UI test: toggling gutter updates same breakpoint store used by MCP; verified state reflected.
 - [ ] G-184. Implement debug toolbar. Validation: UI test: running/stopped state enables only valid actions; button invokes same command as MCP.
 - [ ] G-185. Implement call stack and thread panels. Validation: UI test: select frame changes source navigation and variable scope; no stale frame remains after continue.

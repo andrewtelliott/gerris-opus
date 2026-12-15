@@ -11,10 +11,21 @@ namespace Gerris.Debugging;
 /// <see cref="Arguments"/> holds every other property verbatim and becomes the arguments of the DAP
 /// <c>launch</c>/<c>attach</c> request (DAP 1.71 leaves those arguments to each adapter, apart from <c>noDebug</c>
 /// and the client-owned <c>__restart</c>).
+/// <para>
+/// Attaching to a selected local process uses the attach argument <see cref="ProcessIdArgument"/>: validated as a
+/// positive integer here, then sent like every other argument.
+/// </para>
 /// </summary>
 public sealed class DebugConfiguration : IEquatable<DebugConfiguration>
 {
     private static readonly JsonDocumentOptions StrictDocument = new() { AllowDuplicateProperties = false };
+
+    /// <summary>
+    /// The attach argument that names the operating-system process to attach to. DAP 1.71 does not define it
+    /// (<c>AttachRequest</c>: "Since attaching is debugger/runtime specific, the arguments for this request are not
+    /// part of this specification"); <c>processId</c> is the name Gerris configurations use for it.
+    /// </summary>
+    public const string ProcessIdArgument = "processId";
 
     private DebugConfiguration(string name, string type, DebugRequestKind request, JsonElement arguments)
     {
@@ -40,6 +51,55 @@ public sealed class DebugConfiguration : IEquatable<DebugConfiguration>
     /// <summary>DAP <c>LaunchRequestArguments.noDebug</c>: launch without enabling debugging.</summary>
     public bool NoDebug =>
         Request == DebugRequestKind.Launch && Arguments.TryGetProperty("noDebug", out var value) && value.ValueKind == JsonValueKind.True;
+
+    /// <summary>The local process an attach configuration selects (<c>processId</c>), or null when it selects none.</summary>
+    public int? ProcessId =>
+        Request == DebugRequestKind.Attach && Arguments.TryGetProperty(ProcessIdArgument, out var value) ? value.GetInt32() : null;
+
+    /// <summary>
+    /// The attach configuration for one selected local process: <c>processId</c>, then
+    /// <paramref name="arguments"/> (a JSON object of adapter-specific arguments, or <c>default</c> for none)
+    /// verbatim and in order. Validated exactly like a parsed configuration.
+    /// </summary>
+    public static OperationResult<DebugConfiguration> AttachToProcess(
+        string name,
+        string type,
+        int processId,
+        DebugAdapterCatalog catalog,
+        JsonElement arguments = default)
+    {
+        if (arguments.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Object))
+        {
+            return Invalid("not_object", "arguments", $"The attach arguments must be a JSON object, not {arguments.ValueKind}.");
+        }
+
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, DapJson.WriterOptions))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", name);
+            writer.WriteString("type", type);
+            writer.WriteString("request", "attach");
+            writer.WriteNumber(ProcessIdArgument, processId);
+            if (arguments.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var property in arguments.EnumerateObject())
+                {
+                    if (property.Name is "name" or "type" or "request" or ProcessIdArgument)
+                    {
+                        return Invalid("reserved_field", property.Name, $"'{property.Name}' is set by the attach itself and cannot be passed as an adapter argument.");
+                    }
+
+                    property.WriteTo(writer);
+                }
+            }
+
+            writer.WriteEndObject();
+        }
+
+        var reader = new Utf8JsonReader(buffer.WrittenSpan);
+        return Parse(JsonElement.ParseValue(ref reader), catalog);
+    }
 
     public static OperationResult<DebugConfiguration> Parse(string json, DebugAdapterCatalog catalog)
     {
@@ -113,6 +173,12 @@ public sealed class DebugConfiguration : IEquatable<DebugConfiguration>
             && noDebug.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
         {
             return Invalid("invalid_field", "noDebug", $"'noDebug' must be a boolean, not {noDebug.ValueKind}.");
+        }
+
+        if (request == DebugRequestKind.Attach && element.TryGetProperty(ProcessIdArgument, out var processId)
+            && !(processId.ValueKind == JsonValueKind.Number && processId.TryGetInt32(out var id) && id > 0))
+        {
+            return Invalid("invalid_field", ProcessIdArgument, $"'{ProcessIdArgument}' must be a positive integer: the id of the process to attach to.");
         }
 
         foreach (var argument in declared)
