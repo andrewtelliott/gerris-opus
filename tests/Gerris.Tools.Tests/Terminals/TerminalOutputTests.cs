@@ -172,7 +172,7 @@ public sealed class TerminalOutputTests
         using var temp = TempWorkspace.Create();
         using var service = new TerminalService(limits: new TerminalLimits(ScrollbackLines: 20), defaultWorkingDirectory: () => temp.Root);
         var session = service.Create(TerminalServiceTests.HermeticShell(temp)).Value;
-        await TerminalWait.UntilAsync(session, () => TerminalServiceTests.ScreenText(session).Contains(TerminalServiceTests.Prompt, StringComparison.Ordinal));
+        await TerminalWait.UntilAsync(session, () => TerminalServiceTests.ScreenText(session).Contains(TerminalServiceTests.ScreenPrompt, StringComparison.Ordinal));
 
         var written = session.Write("i=1; while [ $i -le 60 ]; do echo row-$i-end; i=$((i+1)); done; echo finished-$((6*7))\n");
         var collected = new List<TerminalLine>();

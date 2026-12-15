@@ -191,8 +191,8 @@ public sealed class TerminalServiceTests
         var first = service.Create(HermeticShell(temp)).Value;
         var second = service.Create(HermeticShell(temp)).Value;
 
-        await TerminalWait.UntilAsync(first, () => ScreenText(first).Contains(Prompt, StringComparison.Ordinal));
-        await TerminalWait.UntilAsync(second, () => ScreenText(second).Contains(Prompt, StringComparison.Ordinal));
+        await TerminalWait.UntilAsync(first, () => ScreenText(first).Contains(ScreenPrompt, StringComparison.Ordinal));
+        await TerminalWait.UntilAsync(second, () => ScreenText(second).Contains(ScreenPrompt, StringComparison.Ordinal));
         first.Write("WHO=first; echo \"I am $WHO in $(basename \"$(pwd -P)\") on $TERM\"\n");
         second.Write("echo \"I am ${WHO:-second} pid $$\"\n");
         var directory = Path.GetFileName(temp.Root);
@@ -216,6 +216,9 @@ public sealed class TerminalServiceTests
     }
 
     internal const string Prompt = "gerris-term$ ";
+
+    /// <summary>The prompt as it appears on screen: <c>Screen.Lines()</c> trims trailing blanks, so the space in <see cref="Prompt"/> never shows.</summary>
+    internal const string ScreenPrompt = "gerris-term$";
 
     private static string DefaultShellName => Path.GetFileNameWithoutExtension(PseudoTerminal.DefaultShell().Executable);
 
