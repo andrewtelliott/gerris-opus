@@ -18,6 +18,11 @@ public sealed class OpenDocument(DocumentId id, ResolvedPath location, Document 
 
     /// <summary>Disk state when last loaded or saved (conflict detection, G-042).</summary>
     public FileStamp DiskStamp { get; internal set; } = diskStamp;
+
+    private int _closeAnnounced;
+
+    /// <summary>True for exactly one caller: two closes racing on this document can both succeed, but only one announces it.</summary>
+    internal bool ClaimCloseAnnouncement() => Interlocked.Exchange(ref _closeAnnounced, 1) == 0;
 }
 
 /// <summary>What closing a document with unsaved changes should do.</summary>
@@ -51,6 +56,12 @@ public sealed class DocumentRegistry
     }
 
     public WorkspaceRoot Root { get; }
+
+    /// <summary>
+    /// Raised once for each document that was closed (by any client, a workspace close included), after it left the
+    /// registry, on the closing thread. The registry holds no lock here: handlers may call back into it.
+    /// </summary>
+    public event Action<OpenDocument>? Closed;
 
     public IReadOnlyList<OpenDocument> OpenDocuments =>
         [.. _documents.Values.Where(l => l.IsValueCreated && l.Value.IsSuccess && !l.Value.Value.Document.IsClosed).Select(l => l.Value.Value).OrderBy(d => d.Id.Path)];
@@ -139,6 +150,11 @@ public sealed class DocumentRegistry
         if (_documents.TryGetValue(open.Id, out var entry) && entry.IsValueCreated && entry.Value.IsSuccess && ReferenceEquals(entry.Value.Value, open))
         {
             _documents.TryRemove(new KeyValuePair<DocumentId, Lazy<OperationResult<OpenDocument>>>(open.Id, entry));
+        }
+
+        if (open.ClaimCloseAnnouncement())
+        {
+            Closed?.Invoke(open);
         }
 
         return OperationResult.Success(Unit.Value);
