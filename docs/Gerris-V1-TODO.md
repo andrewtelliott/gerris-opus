@@ -248,8 +248,8 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-221. Implement test status, output and cancellation. Validation: Test: operation transitions and cancellation preserve partial results; outputs bounded.
 - [ ] G-222. Implement debug-test launch integration. Validation: Integration: start selected .NET test under debugger and hit breakpoint in test body; verify adapter-specific attach lifecycle.
 - [ ] G-223. Implement basic test results panel without graphical test explorer. Validation: UI test: display status, failed test and source navigation; invoke shared run command.
-- [ ] G-224. Implement Git repository detection and CLI availability. Validation: Test: temporary repo detected, non-repo and missing Git return explicit status.
-- [ ] G-225. Implement Git status parser. Validation: Integration: staged, unstaged, untracked and renamed files reported correctly using porcelain output.
+- [x] G-224. Implement Git repository detection and CLI availability. Validation: Test: temporary repo detected, non-repo and missing Git return explicit status. — Evidence: `docs/evidence/G-224.md`
+- [x] G-225. Implement Git status parser. Validation: Integration: staged, unstaged, untracked and renamed files reported correctly using porcelain output. — Evidence: `docs/evidence/G-225.md`
 - [ ] G-226. Implement Git diff retrieval. Validation: Integration: staged/unstaged and commit diffs return correct patch with output cap.
 - [ ] G-227. Implement changed-file and per-file diff queries. Validation: Integration: repo fixture changes multiple files; filters and paths preserve spaces and Unicode.
 - [ ] G-228. Implement branch listing and current branch lookup. Validation: Integration: normal and detached HEAD reported correctly.
