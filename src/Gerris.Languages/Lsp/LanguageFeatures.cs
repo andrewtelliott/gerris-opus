@@ -38,6 +38,29 @@ public sealed record CompletionEntry(string Label, string? Detail, string Insert
 /// <summary>The result of applying a completion: the caret and the snippet placeholders in the new text.</summary>
 public sealed record AppliedCompletion(long Version, int CaretOffset, IReadOnlyList<TextRange> Placeholders);
 
+/// <summary>The location requests a caller can make at a caret: definition, declaration, implementation, type definition and references.</summary>
+public enum NavigationKind
+{
+    Definition,
+    Declaration,
+    Implementation,
+    TypeDefinition,
+    References,
+}
+
+/// <summary>A zero-based line and a character in the server's position encoding (UTF-16 unless the server negotiated another).</summary>
+public readonly record struct SourcePosition(int Line, int Character);
+
+/// <summary>
+/// A location a server reported. <see cref="Path"/> is the path relative to the workspace root when the target is a file
+/// inside it; <see cref="Uri"/> always carries the server's URI. <see cref="IsExternal"/> is true when the target is outside
+/// the workspace (a non-file URI or a file elsewhere): it is reported, never opened.
+/// </summary>
+public sealed record NavigationLocation(string Uri, string? Path, bool IsExternal, SourcePosition Start, SourcePosition End);
+
+/// <summary>The locations of one request, at the document's <see cref="Version"/>. <see cref="DroppedItems"/> counts entries the server sent that could not be read.</summary>
+public sealed record NavigationList(long Version, IReadOnlyList<NavigationLocation> Locations, int DroppedItems);
+
 /// <summary>
 /// A completion list for the document version it was parsed for. <see cref="Entries"/>[i] is the item that
 /// <see cref="LanguageFeatures.ApplyCompletion"/> applies for index i. It applies only while the document is still at
@@ -124,6 +147,64 @@ public static class LanguageFeatures
 
         var hover = await HoverFeature.RequestAsync(client.Value!, document, path, offset, cancellationToken).ConfigureAwait(false);
         return hover.IsSuccess ? OperationResult<HoverInfo?>.Success(HoverOf(document.Version.Value, hover.Value!)) : hover.Error!;
+    }
+
+    /// <summary>
+    /// Requests the locations of <paramref name="kind"/> at <paramref name="offset"/> from a running session, at the document's
+    /// current version. <paramref name="root"/> decides which targets are inside the workspace. An unsupported request fails
+    /// with the provider's error, so a caller can tell "no result" from "server does not do this".
+    /// </summary>
+    public static async Task<OperationResult<NavigationList>> LocateAsync(LanguageServerSession session, Document document, AbsolutePath path, int offset, NavigationKind kind, WorkspaceRoot root, bool includeDeclaration = false, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(root);
+        var client = await session.ReadyAsync(document, path, cancellationToken).ConfigureAwait(false);
+        if (!client.IsSuccess)
+        {
+            return client.Error!;
+        }
+
+        var locations = await LocationFeature.RequestAsync(client.Value!, document, path, offset, ToLocationKind(kind), root, includeDeclaration, cancellationToken).ConfigureAwait(false);
+        if (!locations.IsSuccess)
+        {
+            return locations.Error!;
+        }
+
+        var items = new List<NavigationLocation>(locations.Value!.Items.Count);
+        foreach (var item in locations.Value.Items)
+        {
+            items.Add(NavigationOf(item, root));
+        }
+
+        return OperationResult<NavigationList>.Success(new NavigationList(document.Version.Value, items, locations.Value.DroppedItems));
+    }
+
+    private static LocationKind ToLocationKind(NavigationKind kind) => kind switch
+    {
+        NavigationKind.Definition => LocationKind.Definition,
+        NavigationKind.Declaration => LocationKind.Declaration,
+        NavigationKind.Implementation => LocationKind.Implementation,
+        NavigationKind.TypeDefinition => LocationKind.TypeDefinition,
+        _ => LocationKind.References,
+    };
+
+    private static NavigationLocation NavigationOf(FeatureLocation item, WorkspaceRoot root)
+    {
+        var location = item.Location;
+        var range = location.Range;
+        string? relative = null;
+        if (!item.IsExternal && location.Target.FilePath is { } file && file.TryGetRelativeTo(root.Path, root.Rules, out var inside))
+        {
+            relative = inside.Value;
+        }
+
+        return new NavigationLocation(
+            location.Target.Uri.ToString(),
+            relative,
+            item.IsExternal,
+            new SourcePosition(range.Start.Line, range.Start.Character),
+            new SourcePosition(range.End.Line, range.End.Character));
     }
 
     /// <summary>Requests signature help from a running session at the document's current version.</summary>

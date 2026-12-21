@@ -1213,7 +1213,7 @@
     {
       "name": "find_declaration",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-259",
       "description": "Locate the declaration of the symbol at a position.",
       "scopes": [
@@ -1222,12 +1222,74 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "droppedItems",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "find_definition",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-259",
       "description": "Locate the definition of the symbol at a position.",
       "scopes": [
@@ -1236,7 +1298,69 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "droppedItems",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "find_files",
@@ -1306,7 +1430,7 @@
     {
       "name": "find_implementation",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-259",
       "description": "Locate implementations of the symbol at a position.",
       "scopes": [
@@ -1315,12 +1439,74 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "droppedItems",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "find_references",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-259",
       "description": "Locate references to the symbol at a position, paged.",
       "scopes": [
@@ -1329,7 +1515,73 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          },
+          "includeDeclaration": {
+            "type": "boolean",
+            "description": "Whether the declaration is among the references. Defaults to true."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "droppedItems",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_active_services",
@@ -2022,7 +2274,7 @@
     {
       "name": "get_completions",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-258",
       "description": "Request completions at a position from the language server.",
       "scopes": [
@@ -2031,7 +2283,74 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "isIncomplete",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "replaceStart",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_current_branch",
@@ -2910,7 +3229,7 @@
     {
       "name": "get_hover_information",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-258",
       "description": "Request hover information at a position from the language server.",
       "scopes": [
@@ -2919,7 +3238,69 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page of hover text."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "isMarkdown",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "text",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_language_configuration",
@@ -3467,7 +3848,7 @@
     {
       "name": "get_signature_help",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-258",
       "description": "Request signature help at a position from the language server.",
       "scopes": [
@@ -3476,7 +3857,60 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "label",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "activeParameter",
+            "type": "object",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_stack_frame",
@@ -4065,7 +4499,7 @@
     {
       "name": "get_type_definition",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-259",
       "description": "Locate the type definition of the symbol at a position.",
       "scopes": [
@@ -4074,7 +4508,69 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "droppedItems",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_unsaved_changes",
