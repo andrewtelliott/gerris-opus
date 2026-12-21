@@ -289,6 +289,24 @@ public sealed class McpSyntaxToolsTests
     }
 
     [TestMethod]
+    public async Task GetSyntaxTree_FileWithoutGrammar_ReturnsUnsupported()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("notes.txt", "plain text");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        engine.Workspaces.Open(temp.Root, watch: false);
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Programmer));
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var result = await client.CallToolAsync("get_syntax_tree", Args(workspaceId, "notes.txt"), cancellationToken: cts.Token);
+
+        Assert.IsTrue(result.IsError);
+        Assert.AreEqual(ErrorCodes.Unsupported, McpTestHost.CodeOf(result));
+    }
+
+    [TestMethod]
     public async Task GetSyntaxTokens_WholeDocument_ReturnsTokensInsideTheText()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));

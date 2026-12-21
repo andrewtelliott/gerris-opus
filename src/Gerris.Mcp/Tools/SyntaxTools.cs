@@ -40,26 +40,20 @@ internal static class SyntaxTools
         """;
 
     private const string TreeSchema =
-        """
-        {"type":"object","properties":{
-          """ + DocumentProperties + """,
+        "{\"type\":\"object\",\"properties\":{" + DocumentProperties + "," + """
           "offset":{"type":"integer","minimum":0,"description":"Index of the first child of the root to return. Default 0."},
           "limit":{"type":"integer","minimum":1,"maximum":100,"description":"Children of the root to return. Default 50."}
         },"required":["workspaceId","path"],"additionalProperties":false}
         """;
 
     private const string NodeSchema =
-        """
-        {"type":"object","properties":{
-          """ + DocumentProperties + """,
+        "{\"type\":\"object\",\"properties\":{" + DocumentProperties + "," + """
           "nodeId":{"type":"string","description":"Node id from a syntax tool of the same document version."}
         },"required":["workspaceId","path","nodeId"],"additionalProperties":false}
         """;
 
     private const string ChildNodesSchema =
-        """
-        {"type":"object","properties":{
-          """ + DocumentProperties + """,
+        "{\"type\":\"object\",\"properties\":{" + DocumentProperties + "," + """
           "nodeId":{"type":"string","description":"Node id from a syntax tool of the same document version."},
           "offset":{"type":"integer","minimum":0,"description":"Index of the first child to return. Default 0."},
           "limit":{"type":"integer","minimum":1,"maximum":100,"description":"Children to return. Default 50."}
@@ -67,18 +61,14 @@ internal static class SyntaxTools
         """;
 
     private const string EnclosingSchema =
-        """
-        {"type":"object","properties":{
-          """ + DocumentProperties + """,
+        "{\"type\":\"object\",\"properties\":{" + DocumentProperties + "," + """
           "offset":{"type":"integer","minimum":0,"description":"UTF-16 offset of the position or range start."},
           "length":{"type":"integer","minimum":0,"description":"Length of the range in UTF-16 code units. Default 0 (a caret)."}
         },"required":["workspaceId","path","offset"],"additionalProperties":false}
         """;
 
     private const string QuerySchema =
-        """
-        {"type":"object","properties":{
-          """ + DocumentProperties + """,
+        "{\"type\":\"object\",\"properties\":{" + DocumentProperties + "," + """
           "query":{"type":"string","maxLength":4096,"description":"Tree-sitter query text for the document's grammar."},
           "matchLimit":{"type":"integer","minimum":1,"maximum":1024,"description":"Matches kept in progress at once. Default 256."},
           "maxCaptures":{"type":"integer","minimum":1,"maximum":1000,"description":"Captures to return before truncation. Default 1000."},
@@ -87,17 +77,13 @@ internal static class SyntaxTools
         """;
 
     private const string ListSchema =
-        """
-        {"type":"object","properties":{
-          """ + DocumentProperties + """,
+        "{\"type\":\"object\",\"properties\":{" + DocumentProperties + "," + """
           "cursor":{"type":"string","description":"nextCursor of the previous page."}
         },"required":["workspaceId","path"],"additionalProperties":false}
         """;
 
     private const string TokensSchema =
-        """
-        {"type":"object","properties":{
-          """ + DocumentProperties + """,
+        "{\"type\":\"object\",\"properties\":{" + DocumentProperties + "," + """
           "start":{"type":"integer","minimum":0,"description":"UTF-16 offset of the range. Give start and length together, or neither for the whole document."},
           "length":{"type":"integer","minimum":0,"description":"Length of the range in UTF-16 code units."},
           "cursor":{"type":"string","description":"nextCursor of the previous page."}
