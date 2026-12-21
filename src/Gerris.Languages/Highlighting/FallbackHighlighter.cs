@@ -143,10 +143,15 @@ public sealed class FallbackHighlighter(GrammarStore grammars)
     /// <param name="line">The line's text without its line break.</param>
     /// <param name="state">The state returned for the previous line; one made by another grammar is ignored.</param>
     /// <param name="spans">Receives the spans; not cleared.</param>
-    public FallbackLineState? TokenizeLine(HighlightSelection selection, ReadOnlyMemory<char> line, FallbackLineState? state, List<HighlightSpan> spans)
+    /// <param name="complete">
+    /// False when the line ran out of its time limit (a slow or descheduled thread): it adds no spans and returns null,
+    /// which is not the start of a document. Store nothing from it and do not tokenize the next line from it.
+    /// </param>
+    public FallbackLineState? TokenizeLine(HighlightSelection selection, ReadOnlyMemory<char> line, FallbackLineState? state, List<HighlightSpan> spans, out bool complete)
     {
         ArgumentNullException.ThrowIfNull(selection);
         ArgumentNullException.ThrowIfNull(spans);
+        complete = true;
         if (selection.TextMate is not { } grammar || line.Length > MaxLineLength)
         {
             return state;
@@ -172,13 +177,14 @@ public sealed class FallbackHighlighter(GrammarStore grammars)
             return state;
         }
 
-        AppendSpans(result.Tokens, line.Length, spans);
         if (result is TextMateSharp.Internal.Grammars.TokenizeLineResult { StoppedEarly: true })
         {
-            // Out of time mid-line: keep what was colored, but the half-way state must not leak into the next line.
-            return state;
+            // Out of time mid-line: a half-colored line and a half-way state would both be wrong for every caller.
+            complete = false;
+            return null;
         }
 
+        AppendSpans(result.Tokens, line.Length, spans);
         return previous is not null && ReferenceEquals(previous.Stack, result.RuleStack)
             ? previous
             : new FallbackLineState(grammar, result.RuleStack);
