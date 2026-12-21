@@ -153,7 +153,7 @@ internal static class DebugInspectTools
             : McpResults.Failure(page.Error);
     }
 
-    private static DebugSessionItem Describe(ManagedDebugSession session, string? activeId)
+    internal static DebugSessionItem Describe(ManagedDebugSession session, string? activeId)
     {
         var configuration = session.Session.Configuration;
         return new DebugSessionItem(
