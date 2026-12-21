@@ -56,13 +56,22 @@ public static class GitBranches
     /// Lists the local and remote-tracking branches. Symbolic refs such as <c>origin/HEAD</c> are not branches and are
     /// skipped. A branch on an unborn HEAD has no ref yet, so it is not listed; <see cref="CurrentAsync"/> reports it.
     /// </summary>
-    public static async Task<OperationResult<IReadOnlyList<GitBranch>>> ListAsync(GitCli git, string workingDirectory, CancellationToken cancellationToken = default)
+    public static Task<OperationResult<IReadOnlyList<GitBranch>>> ListAsync(GitCli git, string workingDirectory, CancellationToken cancellationToken = default) =>
+        ListAsync(git, workingDirectory, GitCli.DefaultMaxOutputChars, cancellationToken);
+
+    /// <summary>
+    /// <see cref="ListAsync(GitCli, string, CancellationToken)"/> with output capped at <paramref name="maxOutputChars"/>
+    /// (tests use a small cap). Output beyond the cap would end mid-record, so it fails with
+    /// <see cref="ErrorCodes.LimitExceeded"/> instead of returning a short list.
+    /// </summary>
+    internal static async Task<OperationResult<IReadOnlyList<GitBranch>>> ListAsync(GitCli git, string workingDirectory, int maxOutputChars, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(git);
         var run = await git.RunAsync(
             ["for-each-ref", ListFormat, LocalPrefix.TrimEnd('/'), RemotePrefix.TrimEnd('/')],
             workingDirectory,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+            maxOutputChars,
+            cancellationToken).ConfigureAwait(false);
         if (!run.IsSuccess)
         {
             return OperationResult<IReadOnlyList<GitBranch>>.Failure(run.Error);
@@ -71,6 +80,14 @@ public static class GitBranches
         if (run.Value.ExitCode != 0)
         {
             return OperationResult<IReadOnlyList<GitBranch>>.Failure(run.Value.ToError());
+        }
+
+        if (run.Value.OutputTruncated)
+        {
+            return OperationResult<IReadOnlyList<GitBranch>>.Failure(
+                ErrorCodes.LimitExceeded,
+                $"The branch list is longer than {maxOutputChars} characters.",
+                new Dictionary<string, string> { ["limit"] = maxOutputChars.ToString(CultureInfo.InvariantCulture) });
         }
 
         var branches = new List<GitBranch>();
@@ -146,13 +163,13 @@ public static class GitBranches
             return OperationResult<Unit>.Failure(valid.Error);
         }
 
-        var existing = await ListAsync(git, workingDirectory, cancellationToken).ConfigureAwait(false);
-        if (!existing.IsSuccess)
+        var exists = await LocalExistsAsync(git, workingDirectory, name, cancellationToken).ConfigureAwait(false);
+        if (!exists.IsSuccess)
         {
-            return OperationResult<Unit>.Failure(existing.Error);
+            return OperationResult<Unit>.Failure(exists.Error);
         }
 
-        if (existing.Value.Any(branch => !branch.IsRemote && branch.Name == name))
+        if (exists.Value)
         {
             return OperationResult<Unit>.Failure(
                 ErrorCodes.AlreadyExists,
@@ -184,13 +201,13 @@ public static class GitBranches
             return OperationResult<Unit>.Failure(valid.Error);
         }
 
-        var existing = await ListAsync(git, workingDirectory, cancellationToken).ConfigureAwait(false);
-        if (!existing.IsSuccess)
+        var exists = await LocalExistsAsync(git, workingDirectory, name, cancellationToken).ConfigureAwait(false);
+        if (!exists.IsSuccess)
         {
-            return OperationResult<Unit>.Failure(existing.Error);
+            return OperationResult<Unit>.Failure(exists.Error);
         }
 
-        if (!existing.Value.Any(branch => !branch.IsRemote && branch.Name == name))
+        if (!exists.Value)
         {
             return OperationResult<Unit>.Failure(
                 ErrorCodes.NotFound,
@@ -198,7 +215,7 @@ public static class GitBranches
                 new Dictionary<string, string> { ["reason"] = GitBranchReasons.Missing, ["branch"] = name });
         }
 
-        // --no-guess: never create a tracking branch from a remote-tracking name, even if the local list raced.
+        // --no-guess: never create a tracking branch from a remote-tracking name, even if the existence check raced.
         var switched = await git.RunAsync(["switch", "--no-guess", name], workingDirectory, cancellationToken: cancellationToken).ConfigureAwait(false);
         if (!switched.IsSuccess)
         {
@@ -236,6 +253,23 @@ public static class GitBranches
         return checkedName.Value.ExitCode == 0 && checkedName.Value.StandardOutput.Trim() == name
             ? OperationResult.Success()
             : InvalidName(name);
+    }
+
+    // show-ref --verify exits 0 when the local branch exists and 1 when it does not; both are answers, not failures.
+    private static async Task<OperationResult<bool>> LocalExistsAsync(GitCli git, string workingDirectory, string name, CancellationToken cancellationToken)
+    {
+        var shown = await git.RunAsync(["show-ref", "--verify", "--quiet", LocalPrefix + name], workingDirectory, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (!shown.IsSuccess)
+        {
+            return OperationResult<bool>.Failure(shown.Error);
+        }
+
+        return shown.Value.ExitCode switch
+        {
+            0 => OperationResult.Success(true),
+            1 => OperationResult.Success(false),
+            _ => OperationResult<bool>.Failure(shown.Value.ToError()),
+        };
     }
 
     private static OperationResult<Unit> InvalidName(string name) =>

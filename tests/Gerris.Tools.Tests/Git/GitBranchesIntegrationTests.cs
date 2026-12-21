@@ -308,6 +308,27 @@ public sealed class GitBranchesIntegrationTests
         Assert.AreEqual(before, await StateAsync(workspace.Root));
     }
 
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task List_OutputBeyondCap_FailsWithLimitExceededInsteadOfShortList()
+    {
+        using var workspace = TempWorkspace.Create();
+        await GitAsync(workspace.Root, "init", "-q", "-b", "main");
+        workspace.WriteText("a.txt", "a\n");
+        await GitAsync(workspace.Root, "add", "-A");
+        await GitAsync(workspace.Root, "commit", "-q", "-m", "init");
+        for (var i = 0; i < 20; i++)
+        {
+            await GitAsync(workspace.Root, "branch", $"topic-{i:D2}");
+        }
+
+        var listed = await GitBranches.ListAsync(Git, workspace.Root, 200, CancellationToken.None);
+
+        Assert.IsFalse(listed.IsSuccess, listed.ToString());
+        Assert.AreEqual(ErrorCodes.LimitExceeded, listed.Error?.Code);
+        Assert.AreEqual("200", listed.Error?.Details?["limit"]);
+    }
+
     private static T Success<T>(OperationResult<T> result)
     {
         Assert.IsTrue(result.IsSuccess, result.ToString());
