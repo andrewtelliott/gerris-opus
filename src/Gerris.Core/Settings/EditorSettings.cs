@@ -34,6 +34,8 @@ public sealed record EditorSettings
     public const double MinFontSize = 6;
     public const double MaxFontSize = 72;
     public const double DefaultFontSize = 13;
+    public const int DefaultLanguageServerIdleTimeoutMinutes = 10;
+    public const int MaxLanguageServerIdleTimeoutMinutes = 1440;
     public const int MaxFontFamilyLength = 200;
 
     internal const string FontFamilyRule = "must be a non-empty font name of at most 200 characters without control characters";
@@ -41,6 +43,7 @@ public sealed record EditorSettings
     internal const string ColorRule = "must map a highlight category name to a color written as #RRGGBB";
     internal const string SyntaxColorsRule = "must be an object mapping highlight category names to #RRGGBB colors";
     internal const string ReservedExtraRule = "is a built-in setting and cannot be stored as an extra field";
+    internal const string IdleTimeoutRule = "must be a whole number of minutes from 0 (never shut down) to 1440";
 
     internal static readonly string FontSizeRule =
         string.Create(CultureInfo.InvariantCulture, $"must be a number from {MinFontSize} to {MaxFontSize}");
@@ -64,6 +67,12 @@ public sealed record EditorSettings
     public ThemePreference Theme { get; init; } = ThemePreference.System;
 
     /// <summary>
+    /// Minutes a language server may sit idle (no requests, no unsaved edits) before it is shut down; 0 means never.
+    /// Its open documents stay open; the next request restarts the server and sends their current text.
+    /// </summary>
+    public int LanguageServerIdleTimeoutMinutes { get; init; } = DefaultLanguageServerIdleTimeoutMinutes;
+
+    /// <summary>
     /// Syntax palette overrides: highlight category name (looked up ignoring case) to <c>#RRGGBB</c>. Names are not
     /// checked against the category list here; a consumer ignores names it does not know.
     /// </summary>
@@ -77,6 +86,8 @@ public sealed record EditorSettings
     public ImmutableSortedDictionary<string, JsonElement> Extra { get; init; } = NoExtra;
 
     public static bool IsValidFontSize(double size) => size is >= MinFontSize and <= MaxFontSize;
+
+    public static bool IsValidIdleTimeoutMinutes(int minutes) => minutes is >= 0 and <= MaxLanguageServerIdleTimeoutMinutes;
 
     public static bool IsValidFontFamily([NotNullWhen(true)] string? family)
     {
@@ -134,6 +145,11 @@ public sealed record EditorSettings
             problems.Add(new SettingsDiagnostic(EditorSettingsJson.ThemeName, ThemeRule));
         }
 
+        if (!IsValidIdleTimeoutMinutes(LanguageServerIdleTimeoutMinutes))
+        {
+            problems.Add(new SettingsDiagnostic($"{EditorSettingsJson.LanguageServerName}.{EditorSettingsJson.IdleTimeoutName}", IdleTimeoutRule));
+        }
+
         foreach (var (category, color) in SyntaxColors)
         {
             if (string.IsNullOrWhiteSpace(category) || !IsValidColor(color))
@@ -158,10 +174,11 @@ public sealed record EditorSettings
         && FontFamily == other.FontFamily
         && FontSize.Equals(other.FontSize)
         && Theme == other.Theme
+        && LanguageServerIdleTimeoutMinutes == other.LanguageServerIdleTimeoutMinutes
         && SameEntries(SyntaxColors, other.SyntaxColors, static (left, right) => left == right)
         && SameEntries(Extra, other.Extra, JsonElement.DeepEquals);
 
-    public override int GetHashCode() => HashCode.Combine(FontFamily, FontSize, Theme, SyntaxColors.Count, Extra.Count);
+    public override int GetHashCode() => HashCode.Combine(FontFamily, FontSize, Theme, LanguageServerIdleTimeoutMinutes, SyntaxColors.Count, Extra.Count);
 
     private static bool SameEntries<T>(ImmutableSortedDictionary<string, T> left, ImmutableSortedDictionary<string, T> right, Func<T, T, bool> same)
     {
@@ -192,6 +209,8 @@ internal static class EditorSettingsJson
     public const string FontSizeName = "fontSize";
     public const string ThemeName = "theme";
     public const string SyntaxColorsName = "syntaxColors";
+    public const string LanguageServerName = "languageServer";
+    public const string IdleTimeoutName = "idleTimeoutMinutes";
 
     // Hand-edited files may carry comments and trailing commas; comments are not written back.
     private static readonly JsonDocumentOptions ReadOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
@@ -199,7 +218,7 @@ internal static class EditorSettingsJson
     // The relaxed encoder keeps non-ASCII font names readable; the output is a local file, never HTML.
     private static readonly JsonWriterOptions WriteOptions = new() { Indented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    public static bool IsBuiltIn(string name) => name is FontFamilyName or FontSizeName or ThemeName or SyntaxColorsName;
+    public static bool IsBuiltIn(string name) => name is FontFamilyName or FontSizeName or ThemeName or SyntaxColorsName or LanguageServerName;
 
     /// <summary>
     /// Reads file content. Never throws for bad content: an unusable file yields defaults and a file-level
@@ -265,6 +284,9 @@ internal static class EditorSettingsJson
                 ThemePreference.Dark => "dark",
                 _ => "system",
             });
+            writer.WriteStartObject(LanguageServerName);
+            writer.WriteNumber(IdleTimeoutName, settings.LanguageServerIdleTimeoutMinutes);
+            writer.WriteEndObject();
             if (!settings.SyntaxColors.IsEmpty)
             {
                 writer.WriteStartObject(SyntaxColorsName);
@@ -294,6 +316,7 @@ internal static class EditorSettingsJson
         string? fontFamily = null;
         var fontSize = EditorSettings.DefaultFontSize;
         var theme = ThemePreference.System;
+        var idleTimeoutMinutes = EditorSettings.DefaultLanguageServerIdleTimeoutMinutes;
         var colors = EditorSettings.Default.SyntaxColors.ToBuilder();
         var extra = EditorSettings.Default.Extra.ToBuilder();
         foreach (var property in root.EnumerateObject())
@@ -315,6 +338,9 @@ internal static class EditorSettingsJson
                     theme = (value.ValueKind == JsonValueKind.String && ParseTheme(value.GetString()) is { } parsed)
                         ? parsed
                         : Rejected(ThemeName, EditorSettings.ThemeRule, ThemePreference.System);
+                    break;
+                case LanguageServerName:
+                    idleTimeoutMinutes = ReadIdleTimeoutMinutes(value, diagnostics);
                     break;
                 case SyntaxColorsName:
                     colors.Clear();
@@ -348,6 +374,7 @@ internal static class EditorSettingsJson
             FontFamily = fontFamily,
             FontSize = fontSize,
             Theme = theme,
+            LanguageServerIdleTimeoutMinutes = idleTimeoutMinutes,
             SyntaxColors = colors.ToImmutable(),
             Extra = extra.ToImmutable(),
         };
@@ -357,6 +384,29 @@ internal static class EditorSettingsJson
             diagnostics.Add(new SettingsDiagnostic(field, rule));
             return fallback;
         }
+    }
+
+    // The section is an object; a missing or invalid idleTimeoutMinutes costs only that value.
+    private static int ReadIdleTimeoutMinutes(JsonElement section, List<SettingsDiagnostic> diagnostics)
+    {
+        if (section.ValueKind != JsonValueKind.Object)
+        {
+            diagnostics.Add(new SettingsDiagnostic(LanguageServerName, $"must be an object containing {IdleTimeoutName}"));
+            return EditorSettings.DefaultLanguageServerIdleTimeoutMinutes;
+        }
+
+        if (!section.TryGetProperty(IdleTimeoutName, out var value))
+        {
+            return EditorSettings.DefaultLanguageServerIdleTimeoutMinutes;
+        }
+
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var minutes) && EditorSettings.IsValidIdleTimeoutMinutes(minutes))
+        {
+            return minutes;
+        }
+
+        diagnostics.Add(new SettingsDiagnostic($"{LanguageServerName}.{IdleTimeoutName}", EditorSettings.IdleTimeoutRule));
+        return EditorSettings.DefaultLanguageServerIdleTimeoutMinutes;
     }
 
     private static ThemePreference? ParseTheme(string? text) => text?.ToLowerInvariant() switch

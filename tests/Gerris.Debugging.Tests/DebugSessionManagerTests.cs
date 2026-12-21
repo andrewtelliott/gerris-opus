@@ -457,6 +457,50 @@ public sealed class DebugSessionManagerTests
     }
 
     [TestMethod]
+    public async Task TerminateAllAsync_SessionStillStartingAndOneLive_EndsBothAndReleasesBothAdapters()
+    {
+        await using var host = new FakeAdapterHost();
+        var live = host.Add("Live");
+        var mute = host.Add("Mute");
+        var manager = host.Manager;
+        var running = await manager.StartSessionAsync(live, "Live");
+        // The adapter gets the initialize request and never answers it: the session is still starting.
+        var starting = manager.StartAsync(Config("Mute"));
+        await mute.ReceiveAsync("initialize");
+
+        var terminating = manager.TerminateAllAsync();
+        await live.AnswerDisconnectAsync();
+        await terminating.WaitAsync(Patience);
+        var started = await starting.WaitAsync(Patience);
+
+        Assert.IsEmpty(manager.List());
+        Assert.AreEqual(DebugSessionState.Terminated, running.Session.State);
+        Assert.AreEqual(ErrorCodes.Cancelled, started.Error!.Code);
+        Assert.AreEqual("terminated", started.Error.Details!["reason"]);
+        CollectionAssert.AreEquivalent(new[] { "Live", "Mute" }, host.Released);
+    }
+
+    [TestMethod]
+    public async Task Events_SessionStartsAndEnds_PublishesRunningThenTerminatedWithSessionId()
+    {
+        await using var host = new FakeAdapterHost();
+        var live = host.Add("Live");
+        var manager = host.Manager;
+        var running = await manager.StartSessionAsync(live, "Live");
+        var ending = manager.TerminateAsync(running.Id);
+        await live.AnswerDisconnectAsync();
+        await ending.WaitAsync(Patience);
+
+        var page = manager.Events.Read(0, 10);
+
+        CollectionAssert.AreEqual(
+            new[] { (running.Id, DebugSessionState.Running), (running.Id, DebugSessionState.Terminated) },
+            page.Events.Select(e => (e.Payload.SessionId, e.Payload.State)).ToArray());
+        Assert.AreEqual(page.Events[1].Sequence, page.NextCursor);
+        Assert.IsEmpty(manager.Events.Read(page.NextCursor, 10).Events);
+    }
+
+    [TestMethod]
     [TestCategory("Integration")]
     public async Task StartProcess_RealProcess_ConnectsItsStdioDiscardsStderrAndDisposeEndsIt()
     {

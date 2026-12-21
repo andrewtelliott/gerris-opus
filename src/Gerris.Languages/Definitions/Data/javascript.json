@@ -1,5 +1,6 @@
 {
   "id": "javascript",
+  "languageServer": { "command": "typescript-language-server", "args": ["--stdio"] },
   "name": "JavaScript",
   "extensions": [".js", ".mjs", ".cjs"],
   "grammar": "javascript",

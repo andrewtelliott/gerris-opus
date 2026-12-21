@@ -20,7 +20,7 @@ namespace Gerris.Mcp.Tests;
 [TestClass]
 public sealed class McpToolManifestTests
 {
-    private const string UpdateVariable = "GERRIS_UPDATE_MCP_MANIFEST";
+    internal const string UpdateVariable = "GERRIS_UPDATE_MCP_MANIFEST";
 
     private static readonly McpScopes[] ScopeFlags = [McpScopes.Read, McpScopes.Edit, McpScopes.Debug, McpScopes.Execute, McpScopes.Configure];
     private static readonly McpToolHints[] HintFlags = [McpToolHints.ReadOnly, McpToolHints.Destructive, McpToolHints.Idempotent, McpToolHints.OpenWorld];
@@ -59,7 +59,7 @@ public sealed class McpToolManifestTests
     }
 
     /// <summary>Builds the manifest text: catalog order by name, LF line endings, one trailing newline.</summary>
-    private static string Generate()
+    internal static string Generate()
     {
         using var temp = TempWorkspace.Create();
         using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));

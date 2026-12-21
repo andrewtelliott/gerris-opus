@@ -1,3 +1,5 @@
+using Gerris.Core.Results;
+
 namespace Gerris.Core.Paths;
 
 /// <summary>
@@ -24,6 +26,19 @@ public readonly record struct WorkspacePath : IComparable<WorkspacePath>
     public string Name => Value[(Value.LastIndexOf('/') + 1)..];
 
     public WorkspacePath Parent => IsRoot ? this : new(Value[..Math.Max(Value.LastIndexOf('/'), 0)]);
+
+    /// <summary>
+    /// Refusal for writing this path through Gerris when it is, or lies inside, a `.git` directory. Compared ignoring
+    /// case and the trailing dots and spaces Windows drops. Null when the path is not repository metadata.
+    /// </summary>
+    public OperationError? GitMetadataProblem() =>
+        Segments.Any(IsGitMetadataName)
+            ? new OperationError(ErrorCodes.PermissionDenied, $"'{Value}' is inside .git; Gerris does not write repository metadata.")
+            : null;
+
+    /// <summary>True for a name that Windows or Linux resolve to `.git`: any letter case, trailing dots and spaces ignored.</summary>
+    public static bool IsGitMetadataName(string name) =>
+        string.Equals(name.TrimEnd('.', ' '), ".git", StringComparison.OrdinalIgnoreCase);
 
     public IReadOnlyList<string> Segments => IsRoot ? [] : Value.Split('/');
 
