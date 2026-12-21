@@ -1,0 +1,6 @@
+{
+  "id": "sql",
+  "name": "SQL",
+  "extensions": [".sql"],
+  "comments": { "line": "--", "block": { "start": "/*", "end": "*/" } }
+}

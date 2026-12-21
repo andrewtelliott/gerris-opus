@@ -1,6 +1,6 @@
 {
   "id": "xml",
   "name": "XML",
-  "extensions": [".xml", ".xsd", ".xsl", ".xslt"],
+  "extensions": [".xml", ".xsd"],
   "comments": { "block": { "start": "<!--", "end": "-->" } }
 }

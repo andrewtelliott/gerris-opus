@@ -11,8 +11,10 @@ using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Desktop.Commands;
+using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Terminals;
+using Gerris.Desktop.Session;
 using Gerris.Engine;
 
 namespace Gerris.Desktop.Shell;
@@ -21,13 +23,17 @@ namespace Gerris.Desktop.Shell;
 /// The main window: explorer pane on the left, editor area (tab strip over the one editor) in the centre and a
 /// bottom panel under it, all in front of the one shared <see cref="GerrisEngine"/>. The explorer pane and the
 /// bottom panel can be collapsed, reopened and resized; that only changes the layout around the editor, never the
-/// editor itself. The shell only reflects engine state; it opens no workspace and starts no provider by itself.
+/// editor itself. The shell only reflects engine state; it starts no provider and opens no workspace except the one
+/// its attached session (<see cref="AttachSession"/>) restores.
 /// </summary>
 internal sealed class ShellWindow : Window
 {
     public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
     public const string CommandPaletteCommand = "gerris.view.command-palette";
+    public const string OpenFileCommand = "gerris.file.open";
+    public const string SaveFileCommand = "gerris.file.save";
+    public const string SaveFileAsCommand = "gerris.file.save-as";
 
     /// <summary>The sizes dragging a sash cannot go below.</summary>
     public const double ExplorerMinWidth = 160;
@@ -46,8 +52,13 @@ internal sealed class ShellWindow : Window
     /// <summary>The sizes the collapsed panes reopen with (what they had when they were collapsed).</summary>
     private GridLength _explorerWidth;
     private GridLength _bottomHeight;
+    private SessionStore? _session;
+    private bool _closeConfirmed;
+    private bool _resolvingClose;
+    private SessionState? _closingState;
 
-    public ShellWindow(GerrisEngine engine)
+    /// <summary>The dialogs are the platform's unless given (tests give fakes).</summary>
+    public ShellWindow(GerrisEngine engine, IShellDialogs? dialogs = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
         _engine = engine;
@@ -62,6 +73,8 @@ internal sealed class ShellWindow : Window
 
         ExplorerPane = Region("ExplorerPane", "EXPLORER", _workspaceLabel);
         Tabs = new EditorTabs(engine, Editor);
+        Files = new FileCommands(engine, Tabs, Editor, dialogs ?? new WindowShellDialogs(this));
+        Tabs.ConfirmClose = Files.ConfirmCloseAsync;
         DockPanel.SetDock(Tabs, Dock.Top);
         EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
         var bottom = new BottomTabs { Name = "BottomPanel" };
@@ -112,6 +125,9 @@ internal sealed class ShellWindow : Window
         RegisterViewCommand(ToggleExplorerCommand, "Toggle Explorer", ToggleExplorer);
         RegisterViewCommand(ToggleBottomPanelCommand, "Toggle Panel", ToggleBottomPanel);
         RegisterViewCommand(CommandPaletteCommand, "Show Command Palette", Palette.Toggle);
+        RegisterFileCommand(OpenFileCommand, "Open File...", Files.OpenAsync);
+        RegisterFileCommand(SaveFileCommand, "Save File", Files.SaveAsync);
+        RegisterFileCommand(SaveFileAsCommand, "Save File As...", Files.SaveAsAsync);
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
         ShowWorkspace();
@@ -123,6 +139,9 @@ internal sealed class ShellWindow : Window
 
     /// <summary>The tab strip above the editor; documents are opened into the editor through it.</summary>
     public EditorTabs Tabs { get; }
+
+    /// <summary>Open, save, save-as and the close flows over <see cref="Tabs"/>.</summary>
+    internal FileCommands Files { get; }
 
     public CodeEditor Editor { get; } = new();
 
@@ -165,8 +184,62 @@ internal sealed class ShellWindow : Window
         _bottomRow.Height = show ? _bottomHeight : new GridLength(0);
     }
 
+    /// <summary>
+    /// Restores the saved session (if the file has one) and keeps the window's state in it from now on: it is written
+    /// when the window closes.
+    /// </summary>
+    public void AttachSession(SessionStore store)
+    {
+        _session = store;
+        ShellSession.Restore(_engine, Tabs, Editor, store.Load());
+    }
+
+    /// <summary>
+    /// Closing with unsaved tabs first resolves them one by one (save, discard or cancel); a cancel keeps the window
+    /// open. The window closes once nothing is left unsaved.
+    /// </summary>
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_closeConfirmed || !Files.HasUnsaved)
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        if (!_resolvingClose)
+        {
+            // Captured before anything is saved or closed: the prompts close the tabs they resolve, and the session
+            // must still record the tabs the user had open.
+            _closingState = ShellSession.Capture(_engine, Tabs, Editor);
+            _ = ResolveThenCloseAsync();
+        }
+    }
+
+    private async Task ResolveThenCloseAsync()
+    {
+        _resolvingClose = true;
+        try
+        {
+            if (!await Files.ResolveUnsavedAsync())
+            {
+                return;
+            }
+        }
+        finally
+        {
+            _resolvingClose = false;
+        }
+
+        // Posted, not called: closing from inside the window's own Closing handler would re-enter it.
+        _closeConfirmed = true;
+        Dispatcher.UIThread.Post(() => Close());
+    }
+
     protected override void OnClosed(EventArgs e)
     {
+        // The window is already closing, so a failed session write cannot be asked about; the previous file stays.
+        _session?.Save(_closingState ?? ShellSession.Capture(_engine, Tabs, Editor));
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
         Tabs.Detach();
         Editor.CloseDocument();
@@ -235,6 +308,17 @@ internal sealed class ShellWindow : Window
             }
 
             return ValueTask.FromResult(OperationResult.Success<JsonElement?>(null));
+        });
+
+    /// <summary>
+    /// Registers a file command in the engine's registry. It is UI-only (it opens dialogs) and runs on the UI thread,
+    /// where the palette and the shortcuts invoke it.
+    /// </summary>
+    private void RegisterFileCommand(string id, string title, Func<Task> run) =>
+        _engine.Commands.Register(new CommandDescriptor(id, title, "File", UiOnly: true), async (_, _, _) =>
+        {
+            await run();
+            return OperationResult.Success<JsonElement?>(null);
         });
 
     /// <summary>Workspaces open and close on any thread (MCP included); the shell re-reads the engine on the UI thread.</summary>

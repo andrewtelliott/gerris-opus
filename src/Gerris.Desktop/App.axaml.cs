@@ -5,6 +5,8 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Gerris.Core.Settings;
 using Gerris.Desktop.Appearance;
+using Gerris.Desktop.Dialogs;
+using Gerris.Desktop.Session;
 using Gerris.Desktop.Shell;
 using Gerris.Engine;
 
@@ -24,6 +26,7 @@ public sealed partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var shell = CreateMainWindow();
+            shell.AttachSession(new SessionStore(Path.Combine(UserData.Folder, "session.json")));
             var appearance = LoadAppearance();
             Appearance = appearance;
             appearance.Attach(shell.Editor);
@@ -35,13 +38,13 @@ public sealed partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    internal ShellWindow CreateMainWindow() => new(Engine);
+    /// <summary>The window of the running app; <paramref name="dialogs"/> null means the real platform dialogs.</summary>
+    internal ShellWindow CreateMainWindow(IShellDialogs? dialogs = null) => new(Engine, dialogs);
 
-    /// <summary>Settings are per user, in <c>~/.gerris/settings.json</c>; a missing or invalid file leaves the defaults.</summary>
+    /// <summary>Settings are per user, in <c>settings.json</c> under <see cref="UserData.Folder"/>; a missing or invalid file leaves the defaults.</summary>
     private static EditorAppearanceController LoadAppearance()
     {
-        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gerris", "settings.json");
-        var store = new SettingsStore(path);
+        var store = new SettingsStore(Path.Combine(UserData.Folder, "settings.json"));
         return new EditorAppearanceController(store, store.Load(), SystemIsDark, () => FontManager.Current.SystemFonts.Select(font => font.Name));
     }
 

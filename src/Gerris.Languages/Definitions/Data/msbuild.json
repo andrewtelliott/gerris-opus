@@ -1,0 +1,6 @@
+{
+  "id": "msbuild",
+  "name": "MSBuild",
+  "extensions": [".csproj", ".fsproj", ".vbproj", ".props", ".targets"],
+  "comments": { "block": { "start": "<!--", "end": "-->" } }
+}
