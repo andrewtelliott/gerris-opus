@@ -22,6 +22,7 @@ using Gerris.Core.Text;
 //   verify                              randomized differential check of the piece tree against a string reference
 //   memory <piecetree|avaloniaedit|mirror> <file>   steady memory after loading a file
 //   viewport <bytes>                    headless Skia render timings of AvaloniaEdit's TextEditor
+//   workspace <dir>                     one-pass engine scale probe on a real tree (G-306/G-308)
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 switch (args.FirstOrDefault())
 {
@@ -35,8 +36,10 @@ switch (args.FirstOrDefault())
         return MemoryProbe.Run(args[1], args[2]);
     case "viewport" when args.Length == 2:
         return ViewportProbe.Run(int.Parse(args[1], CultureInfo.InvariantCulture));
+    case "workspace" when args.Length == 2:
+        return WorkspaceScaleProbe.Run(args[1]);
     default:
-        Console.Error.WriteLine("usage: Gerris.Benchmarks bdn|verify|memory <kind> <file>|viewport <bytes>");
+        Console.Error.WriteLine("usage: Gerris.Benchmarks bdn|verify|memory <kind> <file>|viewport <bytes>|workspace <dir>");
         return 2;
 }
 
