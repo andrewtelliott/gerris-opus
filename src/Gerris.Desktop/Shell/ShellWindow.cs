@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -9,7 +10,14 @@ using Avalonia.Threading;
 using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
+using Gerris.Desktop.Commands;
+using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
+using Gerris.Desktop.Explorer;
+using Gerris.Desktop.Navigation;
+using Gerris.Desktop.Search;
+using Gerris.Desktop.Session;
+using Gerris.Desktop.Terminals;
 using Gerris.Engine;
 
 namespace Gerris.Desktop.Shell;
@@ -18,12 +26,22 @@ namespace Gerris.Desktop.Shell;
 /// The main window: explorer pane on the left, editor area (tab strip over the one editor) in the centre and a
 /// bottom panel under it, all in front of the one shared <see cref="GerrisEngine"/>. The explorer pane and the
 /// bottom panel can be collapsed, reopened and resized; that only changes the layout around the editor, never the
-/// editor itself. The shell only reflects engine state; it opens no workspace and starts no provider by itself.
+/// editor itself. The shell only reflects engine state; it starts no provider and opens no workspace except the one
+/// its attached session (<see cref="AttachSession"/>) restores.
 /// </summary>
 internal sealed class ShellWindow : Window
 {
+    private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
     public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
+    public const string FindInFilesCommand = "gerris.view.find-in-files";
+    public const string NavigateBackCommand = "gerris.view.navigate-back";
+    public const string NavigateForwardCommand = "gerris.view.navigate-forward";
+    public const string CommandPaletteCommand = "gerris.view.command-palette";
+    public const string QuickOpenCommand = "gerris.file.quick-open";
+    public const string OpenFileCommand = "gerris.file.open";
+    public const string SaveFileCommand = "gerris.file.save";
+    public const string SaveFileAsCommand = "gerris.file.save-as";
 
     /// <summary>The sizes dragging a sash cannot go below.</summary>
     public const double ExplorerMinWidth = 160;
@@ -34,6 +52,7 @@ internal sealed class ShellWindow : Window
     private const double SashThickness = 6;
 
     private readonly GerrisEngine _engine;
+    private readonly ShortcutMap _shortcuts;
     private readonly TextBlock _workspaceLabel = new() { Margin = new Thickness(12, 4), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ColumnDefinition _explorerColumn = new(260, GridUnitType.Pixel) { MinWidth = ExplorerMinWidth };
     private readonly RowDefinition _bottomRow = new(200, GridUnitType.Pixel) { MinHeight = BottomPanelMinHeight };
@@ -41,19 +60,40 @@ internal sealed class ShellWindow : Window
     /// <summary>The sizes the collapsed panes reopen with (what they had when they were collapsed).</summary>
     private GridLength _explorerWidth;
     private GridLength _bottomHeight;
+    private SessionStore? _session;
+    private bool _closeConfirmed;
+    private bool _resolvingClose;
+    private SessionState? _closingState;
 
-    public ShellWindow(GerrisEngine engine)
+    /// <summary>The dialogs are the platform's unless given (tests give fakes).</summary>
+    public ShellWindow(GerrisEngine engine, IShellDialogs? dialogs = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
         _engine = engine;
+        _shortcuts = ShortcutMap.Defaults(Application.Current!.PlatformSettings!.HotkeyConfiguration.CommandModifiers);
+        foreach (var conflict in _shortcuts.Conflicts)
+        {
+            Trace.TraceWarning(conflict);
+        }
+
         Width = 1200;
         Height = 800;
 
-        ExplorerPane = Region("ExplorerPane", "EXPLORER", _workspaceLabel);
         Tabs = new EditorTabs(engine, Editor);
+        Navigation = new NavigationController(engine, Tabs, Editor);
+        QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
+        Files = new FileCommands(engine, Tabs, Editor, dialogs ?? new WindowShellDialogs(this));
+        Tabs.ConfirmClose = Files.ConfirmCloseAsync;
+        Explorer = new ExplorerTree(engine, Tabs, Editor);
+        ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel));
         DockPanel.SetDock(Tabs, Dock.Top);
         EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
-        BottomPanel = Region("BottomPanel", "OUTPUT", new Panel());
+        var bottom = new BottomTabs { Name = "BottomPanel" };
+        Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
+        bottom.AddTab("search", "SEARCH", Search);
+        // Added last, so TERMINAL is the selected tab at start. Its shell is started only by its own New Terminal.
+        bottom.AddTab("terminal", "TERMINAL", new TerminalPanel(engine.Terminals, new PlatformTextClipboard(this)));
+        BottomPanel = bottom;
 
         // The sashes lie over the edge of the pane they resize, so the regions stay directly adjacent.
         ExplorerSash = new GridSplitter
@@ -89,12 +129,24 @@ internal sealed class ShellWindow : Window
         Place(layout, BottomPanel, column: 1, row: 1);
         Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 2);
         Place(layout, BottomSash, column: 1, row: 1);
+        layout.Children.Add(QuickOpen);
         Content = layout;
+
+        Palette = new CommandPalette(engine, _shortcuts, Editor);
+        LogicalChildren.Add(Palette);
 
         // Tunnelled from the window: the shortcuts work wherever the focus is, the editor included.
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
-        RegisterViewCommand(ToggleExplorerCommand, "Toggle Explorer", ToggleExplorer);
-        RegisterViewCommand(ToggleBottomPanelCommand, "Toggle Panel", ToggleBottomPanel);
+        RegisterUiCommand(ToggleExplorerCommand, "Toggle Explorer", "View", () => Succeed(ToggleExplorer));
+        RegisterUiCommand(ToggleBottomPanelCommand, "Toggle Panel", "View", () => Succeed(ToggleBottomPanel));
+        RegisterUiCommand(FindInFilesCommand, "Find in Files", "View", () => Succeed(ShowFindInFiles));
+        RegisterUiCommand(NavigateBackCommand, "Navigate Back", "View", () => AsUnit(Navigation.Back()));
+        RegisterUiCommand(NavigateForwardCommand, "Navigate Forward", "View", () => AsUnit(Navigation.Forward()));
+        RegisterUiCommand(CommandPaletteCommand, "Show Command Palette", "View", () => Succeed(Palette.Toggle));
+        RegisterUiCommand(QuickOpenCommand, "Quick Open", "File", () => Succeed(QuickOpen.ShowPicker));
+        RegisterFileCommand(OpenFileCommand, "Open File...", Files.OpenAsync);
+        RegisterFileCommand(SaveFileCommand, "Save File", Files.SaveAsync);
+        RegisterFileCommand(SaveFileAsCommand, "Save File As...", Files.SaveAsAsync);
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
         ShowWorkspace();
@@ -107,15 +159,33 @@ internal sealed class ShellWindow : Window
     /// <summary>The tab strip above the editor; documents are opened into the editor through it.</summary>
     public EditorTabs Tabs { get; }
 
+    /// <summary>Records and restores the caret positions the back and forward commands move between.</summary>
+    public NavigationController Navigation { get; }
+
+    /// <summary>The quick file picker (Command+P).</summary>
+    public QuickOpenPopup QuickOpen { get; }
+
+    /// <summary>Open, save, save-as and the close flows over <see cref="Tabs"/>.</summary>
+    internal FileCommands Files { get; }
+
+    /// <summary>Gets the explorer tree of the open workspace.</summary>
+    public ExplorerTree Explorer { get; }
+
     public CodeEditor Editor { get; } = new();
 
-    public Control BottomPanel { get; }
+    public BottomTabs BottomPanel { get; }
+
+    /// <summary>The search tool in the bottom panel's SEARCH tab.</summary>
+    internal SearchPanel Search { get; }
 
     /// <summary>Dragged (or moved with the arrow keys) to resize the explorer pane.</summary>
     public GridSplitter ExplorerSash { get; }
 
     /// <summary>Dragged (or moved with the arrow keys) to resize the bottom panel.</summary>
     public GridSplitter BottomSash { get; }
+
+    /// <summary>The command palette, opened by Command+Shift+P (Control+Shift+P elsewhere).</summary>
+    public CommandPalette Palette { get; }
 
     /// <summary>Collapses the explorer pane, or reopens it at the width it had.</summary>
     public void ToggleExplorer()
@@ -129,6 +199,18 @@ internal sealed class ShellWindow : Window
         ShowPane(ExplorerPane, ExplorerSash, show);
         _explorerColumn.MinWidth = show ? ExplorerMinWidth : 0;
         _explorerColumn.Width = show ? _explorerWidth : new GridLength(0);
+    }
+
+    /// <summary>Shows the bottom panel with its SEARCH tab selected and focuses the query (Command+Shift+F).</summary>
+    private void ShowFindInFiles()
+    {
+        if (!BottomPanel.IsVisible)
+        {
+            ToggleBottomPanel();
+        }
+
+        BottomPanel.AddTab("search", "SEARCH", Search);
+        Search.FocusQuery();
     }
 
     /// <summary>Collapses the bottom panel, or reopens it at the height it had.</summary>
@@ -145,9 +227,64 @@ internal sealed class ShellWindow : Window
         _bottomRow.Height = show ? _bottomHeight : new GridLength(0);
     }
 
+    /// <summary>
+    /// Restores the saved session (if the file has one) and keeps the window's state in it from now on: it is written
+    /// when the window closes.
+    /// </summary>
+    public void AttachSession(SessionStore store)
+    {
+        _session = store;
+        ShellSession.Restore(_engine, Tabs, Editor, store.Load());
+    }
+
+    /// <summary>
+    /// Closing with unsaved tabs first resolves them one by one (save, discard or cancel); a cancel keeps the window
+    /// open. The window closes once nothing is left unsaved.
+    /// </summary>
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_closeConfirmed || !Files.HasUnsaved)
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        if (!_resolvingClose)
+        {
+            // Captured before anything is saved or closed: the prompts close the tabs they resolve, and the session
+            // must still record the tabs the user had open.
+            _closingState = ShellSession.Capture(_engine, Tabs, Editor);
+            _ = ResolveThenCloseAsync();
+        }
+    }
+
+    private async Task ResolveThenCloseAsync()
+    {
+        _resolvingClose = true;
+        try
+        {
+            if (!await Files.ResolveUnsavedAsync())
+            {
+                return;
+            }
+        }
+        finally
+        {
+            _resolvingClose = false;
+        }
+
+        // Posted, not called: closing from inside the window's own Closing handler would re-enter it.
+        _closeConfirmed = true;
+        _dispatcher.Post(() => Close());
+    }
+
     protected override void OnClosed(EventArgs e)
     {
+        // The window is already closing, so a failed session write cannot be asked about; the previous file stays.
+        _session?.Save(_closingState ?? ShellSession.Capture(_engine, Tabs, Editor));
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        Explorer.Detach();
         Tabs.Detach();
         Editor.CloseDocument();
         base.OnClosed(e);
@@ -173,58 +310,75 @@ internal sealed class ShellWindow : Window
         sash.IsVisible = show;
     }
 
-    /// <summary>Ctrl+B and Ctrl+J (Command on macOS) toggle the explorer pane and the bottom panel.</summary>
+    /// <summary>Runs the command bound to the gesture (see <see cref="ShortcutMap"/>); unbound keys go on to the editor.</summary>
     private void OnShortcut(object? sender, KeyEventArgs e)
     {
-        if (Application.Current?.PlatformSettings is not { } platform || e.KeyModifiers != platform.HotkeyConfiguration.CommandModifiers)
+        if (_shortcuts.CommandFor(e.Key, e.KeyModifiers) is not { } commandId)
         {
             return;
         }
 
-        switch (e.Key)
-        {
-            case Key.B:
-                ToggleExplorer();
-                break;
-            case Key.J:
-                ToggleBottomPanel();
-                break;
-            default:
-                return;
-        }
-
         e.Handled = true;
+        RunShortcut(commandId);
+    }
+
+    /// <summary>
+    /// Runs a shortcut's command. View commands run synchronously on the UI thread, so the layout has changed when the
+    /// key event returns. A failed command opens the palette with its error.
+    /// </summary>
+    private async void RunShortcut(string commandId)
+    {
+        var result = await _engine.Commands.InvokeAsync(commandId, null, CommandContext.Desktop, CancellationToken.None);
+        if (!result.IsSuccess)
+        {
+            Palette.ShowFailure(result.Error!);
+        }
     }
 
     /// <summary>
     /// Registers a view command in the engine's one command registry (shortcut mapping and the palette find it
     /// there). It is UI-only, so MCP never sees it, and it always runs on the UI thread.
     /// </summary>
-    private void RegisterViewCommand(string id, string title, Action run) =>
-        _engine.Commands.Register(new CommandDescriptor(id, title, "View", UiOnly: true), (_, _, _) =>
+    private void RegisterUiCommand(string id, string title, string category, Func<OperationResult<Unit>> run) =>
+        _engine.Commands.Register(new CommandDescriptor(id, title, category, UiOnly: true), async (_, _, _) =>
         {
-            if (Dispatcher.UIThread.CheckAccess())
-            {
-                run();
-            }
-            else
-            {
-                Dispatcher.UIThread.Post(run);
-            }
+            // The result goes back to whoever invoked the command, failures included.
+            var result = _dispatcher.CheckAccess() ? run() : await _dispatcher.InvokeAsync(run);
+            return result.IsSuccess
+                ? OperationResult.Success<JsonElement?>(null)
+                : OperationResult<JsonElement?>.Failure(result.Error);
+        });
 
-            return ValueTask.FromResult(OperationResult.Success<JsonElement?>(null));
+    private static OperationResult<Unit> Succeed(Action run)
+    {
+        run();
+        return OperationResult.Success();
+    }
+
+    private static OperationResult<Unit> AsUnit<T>(OperationResult<T> result) =>
+        result.IsSuccess ? OperationResult.Success() : OperationResult<Unit>.Failure(result.Error);
+
+    /// <summary>
+    /// Registers a file command in the engine's registry. It is UI-only (it opens dialogs) and runs on the UI thread,
+    /// where the palette and the shortcuts invoke it.
+    /// </summary>
+    private void RegisterFileCommand(string id, string title, Func<Task> run) =>
+        _engine.Commands.Register(new CommandDescriptor(id, title, "File", UiOnly: true), async (_, _, _) =>
+        {
+            await run();
+            return OperationResult.Success<JsonElement?>(null);
         });
 
     /// <summary>Workspaces open and close on any thread (MCP included); the shell re-reads the engine on the UI thread.</summary>
     private void OnWorkspaceChanged(Workspace? workspace)
     {
-        if (Dispatcher.UIThread.CheckAccess())
+        if (_dispatcher.CheckAccess())
         {
             ShowWorkspace();
         }
         else
         {
-            Dispatcher.UIThread.Post(ShowWorkspace);
+            _dispatcher.Post(ShowWorkspace);
         }
     }
 
@@ -237,11 +391,21 @@ internal sealed class ShellWindow : Window
         ToolTip.SetTip(_workspaceLabel, root);
     }
 
+    /// <summary>The explorer's body: the tree fills it and the workspace name sits last, under the header.</summary>
+    private static Grid ExplorerBody(Control tree, Control label)
+    {
+        var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        grid.Children.Add(tree);
+        grid.Children.Add(label);
+        Grid.SetRow(tree, 0);
+        Grid.SetRow(label, 1);
+        return grid;
+    }
+
     private static DockPanel Region(string name, string title, Control body)
     {
         var header = new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(12, 8, 12, 4) };
         DockPanel.SetDock(header, Dock.Top);
-        body.VerticalAlignment = VerticalAlignment.Top;
         return new DockPanel { Name = name, Children = { header, body } };
     }
 

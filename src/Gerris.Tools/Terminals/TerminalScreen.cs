@@ -42,7 +42,9 @@ public readonly record struct TerminalCell(string Text, int Width, TerminalColor
 
 /// <summary>
 /// An immutable copy of the terminal grid: <c>Size.Rows</c> rows of <c>Size.Columns</c> cells, row-major. Row 0 is
-/// the top of the screen, or <see cref="ScrollOffset"/> rows into the history above it.
+/// the top of the screen, or <see cref="ScrollOffset"/> rows into the history above it. <see cref="ScrolledRows"/>
+/// counts every row that has left the top of the screen since the screen was created; unlike <see cref="HistoryRows"/>
+/// it keeps growing once the history is full.
 /// </summary>
 public sealed record TerminalScreenSnapshot(
     TerminalSize Size,
@@ -52,7 +54,8 @@ public sealed record TerminalScreenSnapshot(
     bool CursorVisible,
     int HistoryRows,
     int ScrollOffset,
-    long Version)
+    long Version,
+    long ScrolledRows)
 {
     public TerminalCell this[int row, int column] => Cells.Span[(row * Size.Columns) + column];
 
@@ -116,6 +119,30 @@ public sealed class TerminalScreen
         }
     }
 
+    /// <summary>Whether the hosted program asked for application cursor keys (DECCKM): arrow keys then send SS3 sequences.</summary>
+    public bool ApplicationCursorKeys
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _emulator.ApplicationCursorKeys;
+            }
+        }
+    }
+
+    /// <summary>Whether the hosted program asked for bracketed paste (DECSET 2004): pasted text is then wrapped in its markers.</summary>
+    public bool BracketedPasteMode
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _emulator.BracketedPasteMode;
+            }
+        }
+    }
+
     /// <summary>
     /// Receives what the emulator answers to queries in the output (cursor position, device attributes); the
     /// owner forwards it to the program as input. Called while output is being interpreted: must not block.
@@ -154,6 +181,7 @@ public sealed class TerminalScreen
             var buffer = _emulator.Buffer;
             var size = new TerminalSize(_emulator.Cols, _emulator.Rows);
             var history = buffer.YBase;
+            var scrolledRows = history + buffer.TrimmedLines;
             var offset = Math.Clamp(scrollOffset, 0, history);
             var cells = new TerminalCell[size.Rows * size.Columns];
             for (var row = 0; row < size.Rows; row++)
@@ -166,7 +194,7 @@ public sealed class TerminalScreen
             }
 
             return new TerminalScreenSnapshot(
-                size, cells, buffer.X, buffer.Y + offset, _emulator.CursorVisible && buffer.Y + offset < size.Rows, history, offset, _version);
+                size, cells, buffer.X, buffer.Y + offset, _emulator.CursorVisible && buffer.Y + offset < size.Rows, history, offset, _version, scrolledRows);
         }
     }
 

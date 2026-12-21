@@ -19,4 +19,10 @@
     <!-- Built-in language definitions are data: copied to languages/ next to every host and test output. -->
     <Content Include="Definitions\Data\*.json" Link="languages\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Tree-sitter highlight queries (G-106), one per grammar, looked up by grammar id. -->
+    <EmbeddedResource Include="Highlighting\Queries\*.scm" LogicalName="Gerris.Languages.Highlighting.Queries.%(Filename).scm" />
+    <!-- Gerris-owned TextMate grammars (TOML, Visual Studio solution), read by GerrisTextMateGrammars. -->
+    <EmbeddedResource Include="Highlighting\Grammars\*.tmLanguage.json" LogicalName="Gerris.Languages.Grammars.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

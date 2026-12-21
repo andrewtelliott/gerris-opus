@@ -8,9 +8,12 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
+using Gerris.Core.Settings;
+using Gerris.Desktop.Appearance;
 using Document = Gerris.Core.Documents.Document;
 
 namespace Gerris.Desktop.Editing;
@@ -55,11 +58,13 @@ internal sealed class CodeEditor : Decorator
         };
     });
 
+    private static readonly LineSpans NoSpans = static _ => [];
+
     private readonly TextEditor _editor = new()
     {
         ShowLineNumbers = true,
-        FontFamily = new FontFamily("Menlo, Cascadia Mono, Consolas, monospace"),
-        FontSize = 13,
+        FontFamily = new FontFamily(EditorAppearance.BuiltInFontFamily),
+        FontSize = EditorSettings.DefaultFontSize,
     };
 
     private readonly ITextClipboard _clipboard;
@@ -90,6 +95,9 @@ internal sealed class CodeEditor : Decorator
         // Gutter, left to right: markers, AvaloniaEdit's line numbers and separator, AvaloniaEdit's fold margin.
         area.LeftMargins.Insert(0, Markers);
         Folding = new EditorFolding(area);
+        Colorizer = new SyntaxColorizer(SyntaxPalette.Create(isDark: false), NoSpans);
+        area.TextView.LineTransformers.Add(Colorizer);
+        _editor.TextChanged += (_, _) => Colorizer.Invalidate();
 
         area.TextEntering += OnTextEntering;
         area.Caret.PositionChanged += (_, _) => AdoptViewSelection();
@@ -112,6 +120,9 @@ internal sealed class CodeEditor : Decorator
     /// <summary>Fold regions of the shown document.</summary>
     public EditorFolding Folding { get; }
 
+    /// <summary>Paints the highlight spans of the shown document; its span source is set by the highlighting.</summary>
+    internal SyntaxColorizer Colorizer { get; }
+
     /// <summary>The AvaloniaEdit text area that renders the mirror (focus target; margins and layers attach here).</summary>
     public TextArea TextArea => _editor.TextArea;
 
@@ -123,6 +134,17 @@ internal sealed class CodeEditor : Decorator
         Session.SelectionChanged += ShowSelection;
         _editor.Document = Session.Mirror.Text;
         ShowSelection();
+    }
+
+    /// <summary>Shows the font, size, colors and palette of <paramref name="appearance"/>. The text is not reparsed.</summary>
+    public void Apply(EditorAppearance appearance)
+    {
+        _editor.FontFamily = new FontFamily(appearance.FontFamily);
+        _editor.FontSize = appearance.FontSize;
+        _editor.Background = new ImmutableSolidColorBrush(appearance.Background);
+        _editor.Foreground = appearance.Foreground;
+        Colorizer.SetPalette(appearance.Palette);
+        TextArea.TextView.Redraw();
     }
 
     public void CloseDocument()
