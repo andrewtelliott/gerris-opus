@@ -11,6 +11,7 @@ using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Desktop.Commands;
+using Gerris.Desktop.Debugging;
 using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Explorer;
@@ -91,6 +92,7 @@ internal sealed class ShellWindow : Window
         var bottom = new BottomTabs { Name = "BottomPanel" };
         Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
         bottom.AddTab("search", "SEARCH", Search);
+        bottom.AddTab("debug", "DEBUG", new DebugPanel(engine, Tabs, Editor));
         // Added last, so TERMINAL is the selected tab at start. Its shell is started only by its own New Terminal.
         bottom.AddTab("terminal", "TERMINAL", new TerminalPanel(engine.Terminals, new PlatformTextClipboard(this)));
         BottomPanel = bottom;
