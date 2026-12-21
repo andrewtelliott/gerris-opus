@@ -40,9 +40,10 @@ internal static class LspMode
 
             var result = method switch
             {
-                "initialize" => """{"capabilities":{"textDocumentSync":1,"completionProvider":{},"hoverProvider":true}}""",
+                "initialize" => """{"capabilities":{"textDocumentSync":1,"completionProvider":{},"hoverProvider":true,"signatureHelpProvider":{}}}""",
                 "textDocument/completion" => $"{{\"isIncomplete\":false,\"items\":[{{\"label\":\"{encodedLabel}\"}}]}}",
                 "textDocument/hover" => $"{{\"contents\":{{\"kind\":\"plaintext\",\"value\":{JsonSerializer.Serialize(text)}}}}}",
+                "textDocument/signatureHelp" => $"{{\"signatures\":[{{\"label\":{JsonSerializer.Serialize(text)}}}],\"activeSignature\":0}}",
                 _ => "null",
             };
             WriteFrame(output, $"{{\"jsonrpc\":\"2.0\",\"id\":{id.GetRawText()},\"result\":{result}}}");
