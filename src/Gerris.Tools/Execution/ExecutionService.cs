@@ -41,6 +41,13 @@ public sealed class ExecutionService : IDisposable
     private int _lastId;
     private bool _disposed;
 
+    /// <summary>
+    /// Raised once for every operation that starts, after <see cref="Find"/> can return it and outside the service lock.
+    /// Subscribers that need the operations already running call <see cref="List"/> after subscribing; an operation may
+    /// then appear in both, so match by <see cref="ExecutionOperation.Id"/>. A throwing subscriber does not fail the start.
+    /// </summary>
+    public event Action<ExecutionOperation>? Started;
+
     /// <param name="root">The open workspace; commands run in directories resolved through it.</param>
     /// <param name="isTrusted">The host's execution trust decision, evaluated on every start.</param>
     /// <param name="dotnetExecutable">The program used for <see cref="DependencyAction.DotnetClean"/> and <see cref="DependencyAction.DotnetRestore"/>.</param>
@@ -194,8 +201,30 @@ public sealed class ExecutionService : IDisposable
             _operations.Add(operation);
         }
 
+        RaiseStarted(operation);
         _ = RunAsync(operation, spec);
         return OperationResult.Success(operation);
+    }
+
+    private void RaiseStarted(ExecutionOperation operation)
+    {
+        var handlers = Started;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        foreach (var handler in handlers.GetInvocationList().Cast<Action<ExecutionOperation>>())
+        {
+            try
+            {
+                handler(operation);
+            }
+            catch (Exception)
+            {
+                // A subscriber's failure is its own; the operation has started and must not be reported as failed.
+            }
+        }
     }
 
     /// <summary>Runs one operation to its final state. Never throws: every outcome, including a fault, becomes the operation's state.</summary>

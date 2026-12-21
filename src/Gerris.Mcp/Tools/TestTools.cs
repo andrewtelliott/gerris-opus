@@ -186,7 +186,7 @@ internal static class TestTools
 
         var match = ResolveTest(listed.Value, name);
         return match.IsSuccess
-            ? StartTestRun(session, service.Value, profile.Value, match.Value.Name, match.Value.FullyQualified, args.NoBuild ?? false)
+            ? StartTestRun(session, profile.Value, match.Value.Name, match.Value.FullyQualified, args.NoBuild ?? false)
             : McpResults.Failure(match.Error);
     }
 
@@ -275,40 +275,34 @@ internal static class TestTools
 
     private static CallToolResult StartRun(McpSession session, Workspace workspace, string profileId, string? filter, bool noBuild)
     {
-        var profile = SelectProfile(workspace, profileId);
-        if (!profile.IsSuccess)
-        {
-            return McpResults.Failure(profile.Error);
-        }
-
-        var service = ExecutionOf(session);
-        if (!service.IsSuccess)
-        {
-            return McpResults.Failure(service.Error);
-        }
-
-        return StartTestRun(session, service.Value, profile.Value, filter, fullyQualified: false, noBuild);
+        var runs = TestRunsOf(session);
+        return runs.IsSuccess
+            ? Register(session, runs.Value.Start(workspace.Root, workspace.Exclusions, profileId, filter, fullyQualified: false, noBuild))
+            : McpResults.Failure(runs.Error);
     }
 
-    /// <summary>Starts a run in a fresh results directory, which the run owns until it leaves the session (<see cref="OwnedTestRun"/>).</summary>
-    private static CallToolResult StartTestRun(McpSession session, ExecutionService service, TestRunnerProfile profile, string? filter, bool fullyQualified, bool noBuild)
+    /// <summary>Starts a run of the selected profile through the engine's test runs; the session owns it under the returned id.</summary>
+    private static CallToolResult StartTestRun(McpSession session, TestRunnerProfile profile, string? filter, bool fullyQualified, bool noBuild)
     {
-        // A fresh directory per run keeps each TRX separate; the run is read back from it when it ends.
-        var resultsDirectory = Path.Combine(Path.GetTempPath(), "gerris-tests", Path.GetRandomFileName());
-        Directory.CreateDirectory(resultsDirectory);
-        var run = TestRunner.StartRun(service, profile, resultsDirectory, filter, noBuild, fullyQualified);
-        if (!run.IsSuccess)
+        var runs = TestRunsOf(session);
+        return runs.IsSuccess
+            ? Register(session, runs.Value.Start(profile, filter, fullyQualified, noBuild))
+            : McpResults.Failure(runs.Error);
+    }
+
+    /// <summary>Gives a started run its id in the session; a run the session cannot hold is released rather than left behind.</summary>
+    private static CallToolResult Register(McpSession session, OperationResult<TestRunHandle> started)
+    {
+        if (!started.IsSuccess)
         {
-            Directory.Delete(resultsDirectory, recursive: true);
-            return McpResults.Failure(run.Error);
+            return McpResults.Failure(started.Error);
         }
 
-        var owned = new OwnedTestRun(run.Value, service, resultsDirectory);
-        var id = session.TestRuns.Add(session, owned);
+        var id = session.TestRuns.Add(session, started.Value);
         if (!id.IsSuccess)
         {
             // The run has no id to read or cancel by, so it is stopped and its directory released instead of left behind.
-            owned.Release();
+            started.Value.Release();
             return McpResults.Failure(id.Error);
         }
 
@@ -333,6 +327,11 @@ internal static class TestTools
         session.Engine.Execution is { } service
             ? OperationResult<ExecutionService>.Success(service)
             : OperationResult<ExecutionService>.Failure(ErrorCodes.InvalidState, "Execution is not available for the open workspace.");
+
+    private static OperationResult<TestRunService> TestRunsOf(McpSession session) =>
+        session.Engine.TestRuns is { } runs
+            ? OperationResult<TestRunService>.Success(runs)
+            : OperationResult<TestRunService>.Failure(ErrorCodes.InvalidState, "Test runs are not available for the open workspace.");
 
     private static TestConfiguration ToConfiguration(TestRunnerProfile profile) =>
         new(profile.Id, profile.Runner.ToString().ToLowerInvariant(), profile.Manifest, profile.WorkingDirectory);
@@ -443,49 +442,6 @@ internal sealed record TestSelection(string Name, bool FullyQualified);
 
 /// <summary>Result of <c>get_test_status</c>: a run read at one point; <c>partial</c> is true while its results are console lines.</summary>
 internal sealed record TestRunState(string Status, int Passed, int Failed, int Skipped, bool Partial, string? Error);
-
-/// <summary>
-/// A started test run and the temporary directory its TRX is written to. The session's registry releases it when the run
-/// leaves the registry or the session ends.
-/// </summary>
-internal sealed class OwnedTestRun(TestRun run, ExecutionService service, string resultsDirectory)
-{
-    /// <summary>The run itself.</summary>
-    public TestRun Run { get; } = run;
-
-    /// <summary>The directory holding this run's TRX; removed by <see cref="Release"/>.</summary>
-    public string ResultsDirectory { get; } = resultsDirectory;
-
-    /// <summary>
-    /// Stops the run if it is still going, then removes its results directory once the runner has exited (at once when it
-    /// already has).
-    /// </summary>
-    public void Release()
-    {
-        if (!Run.IsFinished)
-        {
-            _ = service.Stop(Run.Execution.Id);
-        }
-
-        var completion = Run.Execution.Completion;
-        if (completion.IsCompleted)
-        {
-            Delete();
-        }
-        else
-        {
-            _ = completion.ContinueWith(_ => Delete(), TaskScheduler.Default);
-        }
-    }
-
-    private void Delete()
-    {
-        if (Directory.Exists(ResultsDirectory))
-        {
-            Directory.Delete(ResultsDirectory, recursive: true);
-        }
-    }
-}
 
 /// <summary>The source-generated JSON contract for the test tools (NativeAOT-safe), same options as the other groups.</summary>
 [JsonSourceGenerationOptions(

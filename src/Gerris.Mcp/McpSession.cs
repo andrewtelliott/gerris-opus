@@ -73,7 +73,7 @@ public sealed class McpSession : IDisposable
     }
 
     /// <summary>Test runs this session started, by session-owned id (G-272). Runs of other sessions are not observable here; a run's results directory is released when it leaves this registry or the session ends.</summary>
-    internal McpOwnedRuns<OwnedTestRun> TestRuns { get; } = new(run => run.Run.IsFinished, run => run.Release());
+    internal McpOwnedRuns<TestRunHandle> TestRuns { get; } = new(run => run.Run.IsFinished, run => run.Release());
 
     /// <summary>Test listings this session discovered (G-272), by session-owned id: <c>discover_tests</c> pages them without discovering again.</summary>
     internal McpOwnedRuns<IReadOnlyList<string>> Discoveries { get; } = new(_ => true);
