@@ -1,0 +1,6 @@
+{
+  "id": "sass",
+  "name": "Sass",
+  "extensions": [".sass"],
+  "comments": { "line": "//" }
+}

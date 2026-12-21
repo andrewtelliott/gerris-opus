@@ -1,0 +1,7 @@
+{
+  "id": "makefile",
+  "name": "Makefile",
+  "extensions": [".mk"],
+  "fileNames": ["Makefile", "GNUmakefile"],
+  "comments": { "line": "#" }
+}
