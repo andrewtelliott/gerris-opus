@@ -229,13 +229,14 @@ public sealed class EngineCompositionTests
     public void DebugConfigurations_InvalidEntry_DiagnosticAndValidEntryKept()
     {
         using var temp = TempWorkspace.Create();
-        temp.WriteText("proj/.gerris/debug.json", "{\"configurations\":[{\"name\":\"run\",\"type\":\"fake\",\"request\":\"launch\"},{\"name\":\"bad\",\"type\":\"unknown\",\"request\":\"launch\"}]}");
+        temp.WriteText("proj/.gerris/debug.json", "{\"configurations\":[{\"name\":\"run\",\"type\":\"fake\",\"request\":\"launch\"},{\"name\":\"bad\",\"type\":\"fake\",\"request\":\"explode\"},{\"name\":\"elsewhere\",\"type\":\"unregistered\",\"request\":\"launch\"}]}");
         using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DebugAdapters: Adapters("unused")));
         engine.Workspaces.Open(temp.PathOf("proj"));
 
         var result = engine.DebugConfigurations.Current;
 
-        Assert.AreEqual("run", result.Entries.Single().Name);
+        // An entry whose adapter is not registered stays listed; starting it reports the missing adapter.
+        CollectionAssert.AreEqual(new[] { "run", "elsewhere" }, result.Entries.Select(entry => entry.Name).ToArray());
         Assert.AreEqual("$.configurations[1]", result.Diagnostics.Single().Path);
     }
 
