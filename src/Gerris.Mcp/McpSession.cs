@@ -5,6 +5,7 @@ using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Engine;
 using Gerris.Tools.Execution;
+using Gerris.Tools.Testing;
 
 namespace Gerris.Mcp;
 
@@ -71,6 +72,12 @@ public sealed class McpSession : IDisposable
         _authorizedKey = engine.PathRules.Key(root.Value.Path);
     }
 
+    /// <summary>Test runs this session started, by session-owned id (G-272). Runs of other sessions are not observable here; a run's results directory is released when it leaves this registry or the session ends.</summary>
+    internal McpOwnedRuns<OwnedTestRun> TestRuns { get; } = new(run => run.Run.IsFinished, run => run.Release());
+
+    /// <summary>Test listings this session discovered (G-272), by session-owned id: <c>discover_tests</c> pages them without discovering again.</summary>
+    internal McpOwnedRuns<IReadOnlyList<string>> Discoveries { get; } = new(_ => true);
+
     /// <summary>The profile this session was opened with.</summary>
     public McpProfile Profile { get; }
 
@@ -101,7 +108,10 @@ public sealed class McpSession : IDisposable
         Dispose();
     }
 
-    /// <summary>Rolls back and releases every transaction the session still holds, and stops every run it still has going.</summary>
+    /// <summary>
+    /// Rolls back and releases every transaction the session still holds, stops every build or program it still has
+    /// going, and stops its test runs and removes their results directories.
+    /// </summary>
     public void Dispose()
     {
         _transactions.Dispose();
@@ -109,6 +119,8 @@ public sealed class McpSession : IDisposable
         {
             run.Stop();
         }
+
+        TestRuns.ReleaseOwnedBy(this);
     }
 
     /// <summary>Describes the current workspace and issues (or reissues) its id to this session.</summary>
