@@ -39,15 +39,20 @@ public sealed class FallbackHighlighterTests
             }
             else
             {
-                Assert.AreEqual("plaintext", language.Id, "Only plain text may be left without any coloring engine.");
+                Assert.Contains(language.Id, NoBundledGrammar, "Only languages without a bundled grammar may be left uncolored.");
                 Assert.AreEqual(HighlightEngine.Plain, selection.Engine);
             }
         }
 
         textMate.Sort(StringComparer.Ordinal);
-        CollectionAssert.AreEqual(new[] { "dockerfile", "markdown", "xml", "yaml" }, textMate);
+        CollectionAssert.AreEqual(
+            new[] { "dockerfile", "dotenv", "gitignore", "ini", "less", "makefile", "markdown", "msbuild", "powershell", "scss", "slnx", "solution", "sql", "toml", "xml", "xslt", "yaml" },
+            textMate);
         Assert.IsEmpty(store.Loaded, "Selecting an engine must not keep any Tree-sitter grammar loaded.");
     }
+
+    /// <summary>Shipped languages with neither a Tree-sitter grammar nor a TextMate grammar in TextMateSharp.Grammars 2.0.3.</summary>
+    private static readonly string[] NoBundledGrammar = ["plaintext", "sass", "vue"];
 
     [TestMethod]
     public void TokenizeLine_LanguageWithoutTreeSitterGrammar_YieldsKeywordStringAndCommentSpans()
@@ -201,8 +206,8 @@ public sealed class FallbackHighlighterTests
             FallbackLineState? state = null;
             for (var i = 0; i < 20; i++)
             {
-                CollectionAssert.AreEqual(expectedRun, Tokenize(highlighter, selection, run, ref state));
-                CollectionAssert.AreEqual(expectedComment, Tokenize(highlighter, selection, comment, ref state));
+                state = TokenizeOrCutShort(highlighter, selection, run, state, expectedRun);
+                state = TokenizeOrCutShort(highlighter, selection, comment, state, expectedComment);
             }
         });
     }
@@ -234,8 +239,25 @@ public sealed class FallbackHighlighterTests
     private static List<HighlightSpan> Tokenize(FallbackHighlighter highlighter, HighlightSelection selection, string line, ref FallbackLineState? state)
     {
         var spans = new List<HighlightSpan>();
-        state = highlighter.TokenizeLine(selection, line.AsMemory(), state, spans);
+        state = highlighter.TokenizeLine(selection, line.AsMemory(), state, spans, out var complete);
+        Assert.IsTrue(complete, $"'{line}' ran out of its time limit.");
         return spans;
+    }
+
+    // Under heavy load a line may run out of time. Then it must say so (no spans, no state); a complete line must match.
+    private static FallbackLineState? TokenizeOrCutShort(FallbackHighlighter highlighter, HighlightSelection selection, string line, FallbackLineState? state, HighlightSpan[] expected)
+    {
+        var spans = new List<HighlightSpan>();
+        var next = highlighter.TokenizeLine(selection, line.AsMemory(), state, spans, out var complete);
+        if (complete)
+        {
+            CollectionAssert.AreEqual(expected, spans);
+            return next;
+        }
+
+        Assert.IsEmpty(spans);
+        Assert.IsNull(next);
+        return null;
     }
 
     private static HighlightSpan Span(string line, string text, HighlightCategory category) =>

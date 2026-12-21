@@ -14,14 +14,16 @@ public static class DapCommands
     public const string Attach = "attach";
     public const string ConfigurationDone = "configurationDone";
     public const string Disconnect = "disconnect";
+    public const string Terminate = "terminate";
+    public const string Restart = "restart";
     public const string SetExceptionBreakpoints = "setExceptionBreakpoints";
 
     private static readonly FrozenDictionary<string, string> RequiredCapabilities = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["cancel"] = DapCapability.SupportsCancelRequest,
         [ConfigurationDone] = DapCapability.SupportsConfigurationDoneRequest,
-        ["restart"] = DapCapability.SupportsRestartRequest,
-        ["terminate"] = DapCapability.SupportsTerminateRequest,
+        [Restart] = DapCapability.SupportsRestartRequest,
+        [Terminate] = DapCapability.SupportsTerminateRequest,
         ["breakpointLocations"] = DapCapability.SupportsBreakpointLocationsRequest,
         ["setFunctionBreakpoints"] = DapCapability.SupportsFunctionBreakpoints,
         ["dataBreakpointInfo"] = DapCapability.SupportsDataBreakpoints,

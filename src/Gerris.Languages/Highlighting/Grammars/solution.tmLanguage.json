@@ -1,0 +1,42 @@
+{
+  "name": "Visual Studio Solution",
+  "scopeName": "source.sln",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#guid" },
+    { "include": "#header" },
+    { "include": "#statement" },
+    { "include": "#assignment" }
+  ],
+  "repository": {
+    "comment": {
+      "match": "#.*$",
+      "name": "comment.line.number-sign.sln"
+    },
+    "string": {
+      "begin": "\"",
+      "end": "\"|$",
+      "name": "string.quoted.double.sln",
+      "patterns": [{ "include": "#guid" }]
+    },
+    "guid": {
+      "match": "\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}",
+      "name": "constant.other.guid.sln"
+    },
+    "header": {
+      "match": "^Microsoft Visual Studio Solution File.*$",
+      "name": "keyword.other.header.sln"
+    },
+    "statement": {
+      "match": "^\\s*(Project|EndProject|Global|EndGlobal|GlobalSection|EndGlobalSection|ProjectSection|EndProjectSection|VisualStudioVersion|MinimumVisualStudioVersion|preSolution|postSolution)\\b",
+      "captures": {
+        "1": { "name": "keyword.control.sln" }
+      }
+    },
+    "assignment": {
+      "match": "=",
+      "name": "keyword.operator.assignment.sln"
+    }
+  }
+}

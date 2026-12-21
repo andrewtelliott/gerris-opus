@@ -1,0 +1,6 @@
+{
+  "id": "slnx",
+  "name": "Visual Studio Solution (XML)",
+  "extensions": [".slnx"],
+  "comments": { "block": { "start": "<!--", "end": "-->" } }
+}
