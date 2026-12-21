@@ -256,7 +256,7 @@ public sealed class EditorViewFeaturesTests
             markers.Replace(MarkerKind.Breakpoint, [6]);
             Assert.AreEqual(3, VisualLineCount(view));
 
-            editor.Editor.Open(new CoreDocument(TextBuffer.FromText(Other), new DocumentFormat(TextEncodingKind.Utf8, NewlineKind.Lf)));
+            editor.Editor.Open(new CoreDocument(TextBuffer.FromText(Other), new DocumentFormat(TextEncodingKind.Utf8, NewlineKind.Lf)), LoadMode.Normal);
 
             Assert.IsFalse(folding.Sections.Any(), "the first document's regions do not carry over");
             AssertLines(markers, MarkerKind.Breakpoint);

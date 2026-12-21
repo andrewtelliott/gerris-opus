@@ -44,7 +44,6 @@ internal sealed class EditorTab
         CloseButton = new Button
         {
             Content = "×",
-            Focusable = false,
             Padding = new Thickness(5, 0),
             Margin = new Thickness(4, 0, 0, 0),
             MinWidth = 0,
@@ -54,6 +53,7 @@ internal sealed class EditorTab
             VerticalAlignment = VerticalAlignment.Center,
         };
         ToolTip.SetTip(CloseButton, "Close");
+        Avalonia.Automation.AutomationProperties.SetName(CloseButton, "Close tab");
 
         // The theme sizes tab headers for page-level tabs; a document tab is a compact single line.
         Header = new TabStripItem
@@ -373,8 +373,8 @@ internal sealed class EditorTabs : Decorator
 
         tab.Refresh();
         _strip.SelectedItem = tab.Header;
-        _editor.Open(tab.Document);
-        _editor.Session!.Language = _engine.Languages.Detect(tab.Open.Location.Relative.Value);
+        _editor.Open(tab.Document, tab.Open.Mode);
+        _editor.Session!.Language = tab.Open.Mode.AllowsExpensiveFeatures() ? _engine.Languages.Detect(tab.Open.Location.Relative.Value) : null;
         _editor.Session!.Select(tab.Selection);
         ActiveChanged?.Invoke();
     }

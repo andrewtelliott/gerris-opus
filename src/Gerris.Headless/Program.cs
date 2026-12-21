@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using Gerris.Core.Security;
 using Gerris.Engine;
 using Gerris.Mcp;
+using Microsoft.Win32.SafeHandles;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Gerris.Headless.Tests")]
 
@@ -118,6 +119,7 @@ public static class Program
 
         using var operations = new McpOperations(TimeProvider.System, CompletedOperationRetention);
         var registry = McpToolTable.CreateRegistry(redactor);
+        var exitCode = 0;
         try
         {
             if (token is null)
@@ -125,7 +127,12 @@ public static class Program
                 var session = new Gerris.Mcp.McpSession(engine, new McpSessionOptions(root.Path.Value, options.Profile));
                 try
                 {
-                    await ServeStdioAsync(session, registry, stop.Token).ConfigureAwait(false);
+                    var output = new TransportOutputStream(StandardOutput(), () =>
+                    {
+                        exitCode = 1;
+                        stop.Cancel();
+                    });
+                    await ServeStdioAsync(session, registry, output, stop.Token).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -140,6 +147,11 @@ public static class Program
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
         }
+        catch (IOException error)
+        {
+            Console.Error.WriteLine(redactor.Redact($"gerris-headless: transport failed: {error.Message}"));
+            exitCode = 1;
+        }
         finally
         {
             if (tokenPath is not null)
@@ -148,12 +160,31 @@ public static class Program
             }
         }
 
-        return 0;
+        // The engine is disposed after this method returns (stopping the language servers and runs it owns); bound that work.
+        _shutdownWatchdog = new Timer(_ => ExitAfterShutdownDeadline(), null, ShutdownDeadline, Timeout.InfiniteTimeSpan);
+        return exitCode;
     }
 
-    private static async Task ServeStdioAsync(Gerris.Mcp.McpSession session, McpToolRegistry registry, CancellationToken cancellationToken)
+    /// <summary>How long engine shutdown may take after the serve loop ends before the process exits anyway.</summary>
+    private static readonly TimeSpan ShutdownDeadline = TimeSpan.FromSeconds(10);
+
+    /// <summary>Keeps the shutdown watchdog alive until the process exits.</summary>
+    private static Timer? _shutdownWatchdog;
+
+    private static void ExitAfterShutdownDeadline()
     {
-        await using var server = McpServerFactory.Create(session, registry, Console.OpenStandardInput(), Console.OpenStandardOutput());
+        Console.Error.WriteLine("gerris-headless: shutdown did not finish within the deadline; exiting");
+        Environment.Exit(1);
+    }
+
+    /// <summary>Unbuffered stdout on file descriptor 1. Console's stream ignores EPIPE on Unix, so a closed reader
+    /// would never fail the transport; a file stream reports it as an IOException.</summary>
+    private static Stream StandardOutput() =>
+        new FileStream(new SafeFileHandle(1, ownsHandle: false), FileAccess.Write, bufferSize: 0);
+
+    private static async Task ServeStdioAsync(Gerris.Mcp.McpSession session, McpToolRegistry registry, Stream output, CancellationToken cancellationToken)
+    {
+        await using var server = McpServerFactory.Create(session, registry, Console.OpenStandardInput(), output);
         await server.RunAsync(cancellationToken).ConfigureAwait(false);
     }
 

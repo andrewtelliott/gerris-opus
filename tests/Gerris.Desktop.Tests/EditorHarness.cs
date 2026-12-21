@@ -15,14 +15,14 @@ internal sealed class EditorHarness
     {
     }
 
-    public EditorHarness(Document document, EditorHighlighting? highlighting = null)
+    public EditorHarness(Document document, EditorHighlighting? highlighting = null, LoadMode mode = LoadMode.Normal)
     {
         Document = document;
         Editor = new CodeEditor(Clipboard, highlighting);
         Window = new Window { Width = 800, Height = 600, Content = Editor };
         Window.Show();
         UiSession.Pump();
-        Editor.Open(document);
+        Editor.Open(document, mode);
         Editor.TextArea.Focus();
         Assert.IsTrue(Editor.TextArea.IsFocused, "the text area must hold the keyboard focus for input tests");
     }

@@ -44,7 +44,7 @@ internal sealed class LspDocumentSync
     private SyncState _state = SyncState.New;
     private TextSync _sync;
     private string _languageId = string.Empty;
-    private PositionEncoding _encoding;
+    private PositionEncoding _encoding = PositionEncoding.Utf16;
     private (DocumentVersion Version, TextSnapshot Snapshot)? _mirror;
     private Task? _pump;
     private int _pendingChanges;
@@ -182,6 +182,18 @@ internal sealed class LspDocumentSync
 
         _document.Changed -= OnChanged;
         return await AwaitCaller(done, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The position encoding negotiated at open; UTF-16 until the document is opened.</summary>
+    internal PositionEncoding Encoding
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _encoding;
+            }
+        }
     }
 
     /// <summary>The newest version this sync has sent or queued; null before the document is opened.</summary>

@@ -230,7 +230,7 @@ public sealed class EditorBufferTests
             var first = editor.Document;
             var second = new Document(TextBuffer.FromText("second"), DocumentFormat.Default);
 
-            editor.Editor.Open(second);
+            editor.Editor.Open(second, LoadMode.Normal);
             first.ApplyEdits(first.Version, [TextEdit.Insert(0, "late ")]);
             editor.Type(">");
             UiSession.Pump();

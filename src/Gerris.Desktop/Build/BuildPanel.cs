@@ -45,6 +45,7 @@ internal sealed class BuildPanel : Grid
     /// <summary>Creates the panel. <paramref name="open"/> opens a workspace file at a line and column (1-based).</summary>
     public BuildPanel(GerrisEngine engine, Action<string, int, int> open)
     {
+        Avalonia.Automation.AutomationProperties.SetName(_output, "Build output");
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(open);
         _engine = engine;

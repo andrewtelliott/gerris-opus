@@ -1,13 +1,14 @@
-using System.Text.Json;
 using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Text;
+using Gerris.Core.Workspaces;
 using Gerris.Languages.Definitions;
 using Gerris.Languages.Lsp;
 using Gerris.Languages.Providers;
 using Gerris.TestKit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System.Text.Json;
 
 namespace Gerris.Languages.Tests.Lsp;
 
@@ -369,6 +370,175 @@ public sealed class LanguageServerSessionTests
         {
             using var document = JsonDocument.Parse(json);
             return document.RootElement.Clone();
+        }
+    }
+
+    [TestMethod]
+    public async Task DocumentChange_WriteFails_SetsFailureAndNextUseRestarts()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (firstClient, firstServer) = InMemoryTransport.CreatePair();
+        var (secondClient, secondServer) = InMemoryTransport.CreatePair();
+        var output = new FailingWriteStream(firstClient.Output);
+        var first = new FakeLanguageServer(firstServer);
+        var second = new FakeLanguageServer(secondServer);
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Queue<LanguageServerSession.ServerConnection> connections = new(
+        [
+            new LanguageServerSession.ServerConnection(firstClient.Input, output, () => released.TrySetResult(), () => { }),
+            new LanguageServerSession.ServerConnection(secondClient.Input, secondClient.Output, () => { }, () => { }),
+        ]);
+        var session = new LanguageServerSession(
+            root,
+            "plaintext",
+            default,
+            _ => Task.FromResult(OperationResult.Success(connections.Dequeue())));
+        var document = NewDocument("a");
+        var path = PathOf(workspace);
+
+        var firstUse = session.ReadyAsync(document, path, CancellationToken.None);
+        await Handshake(first, opened: true);
+        Assert.IsTrue((await firstUse).IsSuccess);
+
+        output.FailWrites = true;
+        Assert.IsTrue(document.ApplyEdits(document.Current.Version, [TextEdit.Insert(1, "x")]).IsSuccess);
+        await released.Task.WaitAsync(FakeLanguageServer.Patience);
+
+        Assert.IsFalse(session.IsRunning);
+        Assert.IsNotNull(session.Failure);
+        Assert.AreEqual(ErrorCodes.ProviderFailure, session.Failure.Code);
+
+        var secondUse = session.ReadyAsync(document, path, CancellationToken.None);
+        await Handshake(second, opened: true);
+        Assert.IsTrue((await secondUse).IsSuccess);
+        Assert.IsTrue(session.IsRunning);
+    }
+
+    [TestMethod]
+    public async Task NotifyFilesChangedAsync_NotRunning_DropsBatchAndStartsNoServer()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var harness = new Harness(1);
+        await using var session = harness.Session(root);
+
+        var notified = await session.NotifyFilesChangedAsync(root, [new FileChange(FileChangeKind.Changed, WorkspacePath.Parse("a.cs", PathRules.Default))]);
+
+        Assert.IsTrue(notified.IsSuccess);
+        Assert.IsFalse(session.IsRunning);
+        // No connection was consumed: the first real start still uses the first server.
+        var ready = session.ReadyAsync(NewDocument("a"), PathOf(workspace), CancellationToken.None);
+        await Handshake(harness.Servers[0], opened: true);
+        Assert.IsTrue((await ready.WaitAsync(Patience)).IsSuccess);
+    }
+
+    [TestMethod]
+    public async Task NotifyFilesChangedAsync_RegisteredWatcher_ForwardsOnlyMatchingChanges()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var harness = new Harness(1);
+        await using var session = harness.Session(root);
+        var fake = harness.Servers[0];
+        var ready = session.ReadyAsync(NewDocument("a"), PathOf(workspace), CancellationToken.None);
+        await Handshake(fake, opened: true);
+        Assert.IsTrue((await ready.WaitAsync(Patience)).IsSuccess);
+        await RegisterCSharpWatcher(fake);
+
+        var notified = await session.NotifyFilesChangedAsync(root,
+        [
+            new FileChange(FileChangeKind.Changed, WorkspacePath.Parse("src/a.cs", PathRules.Default)),
+            new FileChange(FileChangeKind.Changed, WorkspacePath.Parse("notes.txt", PathRules.Default)),
+        ]);
+
+        Assert.IsTrue(notified.IsSuccess);
+        var sent = await fake.ReceiveAsync();
+        Assert.AreEqual("workspace/didChangeWatchedFiles", sent.Method);
+        var changes = sent.Params.GetProperty("changes");
+        Assert.AreEqual(1, changes.GetArrayLength());
+        Assert.AreEqual(2, changes[0].GetProperty("type").GetInt32());
+        Assert.IsTrue(changes[0].GetProperty("uri").GetString()!.EndsWith("/src/a.cs", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task NotifyFilesChangedAsync_Rescan_ReportsChangedForOpenDocuments()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var harness = new Harness(1);
+        await using var session = harness.Session(root);
+        var fake = harness.Servers[0];
+        var path = AbsolutePath.FromOs(Path.Combine(workspace.Root, "doc.cs"));
+        var ready = session.ReadyAsync(NewDocument("a"), path, CancellationToken.None);
+        await Handshake(fake, opened: true);
+        Assert.IsTrue((await ready.WaitAsync(Patience)).IsSuccess);
+        await RegisterCSharpWatcher(fake);
+
+        var notified = await session.NotifyFilesChangedAsync(root, [new FileChange(FileChangeKind.Rescan, WorkspacePath.Root)]);
+
+        Assert.IsTrue(notified.IsSuccess);
+        var sent = await fake.ReceiveAsync();
+        Assert.AreEqual("workspace/didChangeWatchedFiles", sent.Method);
+        var changes = sent.Params.GetProperty("changes");
+        Assert.AreEqual(1, changes.GetArrayLength());
+        Assert.AreEqual(LspFileUri.ToUri(path).AbsoluteUri, changes[0].GetProperty("uri").GetString());
+        Assert.AreEqual(2, changes[0].GetProperty("type").GetInt32());
+    }
+
+    private static async Task RegisterCSharpWatcher(FakeLanguageServer fake)
+    {
+        await fake.RequestAsync("client/registerCapability",
+            "{\"registrations\":[{\"id\":\"w1\",\"method\":\"workspace/didChangeWatchedFiles\",\"registerOptions\":{\"watchers\":[{\"globPattern\":\"**/*.cs\"}]}}]}");
+        Assert.IsNull((await fake.ReceiveAsync()).Method);
+    }
+
+    private sealed class FailingWriteStream(Stream inner) : Stream
+    {
+        public bool FailWrites { get; set; }
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (FailWrites)
+            {
+                throw new IOException("The test stream rejects writes.");
+            }
+
+            inner.Write(buffer, offset, count);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (FailWrites)
+            {
+                throw new IOException("The test stream rejects writes.");
+            }
+
+            return inner.WriteAsync(buffer, cancellationToken);
         }
     }
 }

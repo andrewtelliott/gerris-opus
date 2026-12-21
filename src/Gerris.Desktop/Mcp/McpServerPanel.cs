@@ -38,6 +38,7 @@ internal sealed class McpServerPanel : StackPanel
                 host.Profile = selected;
             }
         };
+        Avalonia.Automation.AutomationProperties.SetName(_profile, "MCP profile");
         _toggle.Click += async (_, _) => await ToggleAsync();
         Children.Add(_status);
         Children.Add(_profile);

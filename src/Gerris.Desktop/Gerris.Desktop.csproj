@@ -10,6 +10,13 @@
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
     <PublishAot>true</PublishAot>
   </PropertyGroup>
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <!-- TreeSitter.DotNet 1.3.0 TreeSitter.Native.MarshalArrayItem<T> (IL3050, IL2091) is reached by QueryCursor.Matches
+         (SyntaxQuery). Its generic T is an unannotated struct, so the publish fails. Silence only these two codes in
+         ILC; this project's own calls are still checked at build time by IsAotCompatible. -->
+    <IlcArg Include="--nowarn:IL3050" />
+    <IlcArg Include="--nowarn:IL2091" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />

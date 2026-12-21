@@ -26,12 +26,16 @@ internal sealed class LanguageHelp : IDisposable
 {
     public const string UntrustedMessage = "Language help is off: this folder is not trusted, so its language server does not start.";
 
+    /// <summary>Shown when the active document was opened in large-file mode.</summary>
+    public const string LargeFileMessage = "Large file: colouring, folding and language help are off";
+
     private readonly GerrisEngine _engine;
     private readonly EditorTabs _tabs;
     private readonly CodeEditor _editor;
     private readonly TextBlock _message = new() { VerticalAlignment = VerticalAlignment.Center, Text = UntrustedMessage };
     private int _hoverOffset = -1;
     private bool _disposed;
+    private int _diagnosticsQueued;
 
     /// <summary>Completion, hover and signature help over the editor, and the DIAGNOSTICS panel.</summary>
     public LanguageUi Ui { get; }
@@ -65,8 +69,9 @@ internal sealed class LanguageHelp : IDisposable
         };
         editor.AddHandler(InputElement.TextInputEvent, OnTextInput, RoutingStrategies.Tunnel);
         editor.TextArea.PointerMoved += OnPointerMoved;
-        tabs.ActiveChanged += Refresh;
+        tabs.ActiveChanged += OnActiveChanged;
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
+        engine.LanguageSessions.DiagnosticsChanged += OnDiagnosticsChanged;
         if (engine.Trust is { } trust)
         {
             trust.Changed += OnTrustChanged;
@@ -97,8 +102,9 @@ internal sealed class LanguageHelp : IDisposable
         _disposed = true;
         _editor.RemoveHandler(InputElement.TextInputEvent, OnTextInput);
         _editor.TextArea.PointerMoved -= OnPointerMoved;
-        _tabs.ActiveChanged -= Refresh;
+        _tabs.ActiveChanged -= OnActiveChanged;
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        _engine.LanguageSessions.DiagnosticsChanged -= OnDiagnosticsChanged;
         if (_engine.Trust is { } trust)
         {
             trust.Changed -= OnTrustChanged;
@@ -108,6 +114,51 @@ internal sealed class LanguageHelp : IDisposable
     private void OnWorkspaceChanged(Workspace? _) => RefreshLater();
 
     private void OnTrustChanged(WorkspaceRoot _) => RefreshLater();
+
+    private void OnActiveChanged()
+    {
+        Refresh();
+        RefreshDiagnosticsLater();
+    }
+
+    // A publish or a clear arrives on the thread that made the change; only the refresh is posted to the UI.
+    private void OnDiagnosticsChanged(WorkspaceRoot _, AbsolutePath __) => RefreshDiagnosticsLater();
+
+    // A burst of changes posts one refresh. The flag clears when the refresh starts, so a change that lands while it runs posts another.
+    private void RefreshDiagnosticsLater()
+    {
+        if (Interlocked.Exchange(ref _diagnosticsQueued, 1) == 0)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                Volatile.Write(ref _diagnosticsQueued, 0);
+                _ = RefreshDiagnosticsAsync();
+            });
+        }
+    }
+
+    // The active document's published diagnostics, shown in the DIAGNOSTICS list and as markers. Nothing is listed when
+    // there is no session for the document: no document open, an untrusted folder, or a language without a server.
+    private async Task RefreshDiagnosticsAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        IReadOnlyList<Gerris.Languages.Lsp.DiagnosticEntry> entries = [];
+        if (_tabs.Active is { } tab && _engine.Workspaces.Current is { } workspace)
+        {
+            var path = tab.Open.Location.Absolute;
+            var session = await _engine.LanguageSessions.GetAsync(workspace.Root, path);
+            if (session.IsSuccess)
+            {
+                entries = LanguageFeatures.DiagnosticEntriesOf(session.Value!, tab.Document, path);
+            }
+        }
+
+        Ui.ShowDiagnostics(entries);
+    }
 
     // The owner or trust can change on any thread; the status line is UI.
     private void RefreshLater() => Dispatcher.UIThread.Post(() =>
@@ -119,7 +170,13 @@ internal sealed class LanguageHelp : IDisposable
     });
 
     /// <summary>Shows the status line when the active document's language has a server but its folder is not trusted.</summary>
-    internal void Refresh() => StatusLine.IsVisible = Untrusted();
+    internal void Refresh()
+    {
+        var largeFile = _tabs.Active is { } tab && !tab.Open.Mode.AllowsExpensiveFeatures();
+        _message.Text = largeFile ? LargeFileMessage : UntrustedMessage;
+        TrustButton.IsVisible = !largeFile;
+        StatusLine.IsVisible = largeFile || Untrusted();
+    }
 
     private bool Untrusted()
     {

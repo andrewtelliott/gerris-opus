@@ -7,7 +7,9 @@ using Gerris.Debugging;
 using Gerris.Debugging.Tests;
 using Gerris.Desktop.Debugging;
 using Gerris.Engine;
+using Gerris.Core.Results;
 using Gerris.Desktop.Shell;
+using Gerris.Languages.Definitions;
 using Gerris.TestKit;
 
 namespace Gerris.Desktop.Tests;
@@ -25,19 +27,20 @@ public sealed class WatchConsolePanelTests
         UiSession.RunAsync(async () =>
         {
             var app = (App)Application.Current!;
-            using var engine = app.Engine;
+            using var appEngine = app.Engine;
             using var temp = TempWorkspace.Create();
-            engine.Workspaces.Open(temp.Root, watch: false);
-            var shell = ShellTesting.Launch(app);
+            using var data = TempWorkspace.Create();
             var adapter = new FakeDebugAdapter();
-            var session = DebugTestHarness.NewSession(adapter);
-            await session.StartWithAsync(adapter, """{"supportsConfigurationDoneRequest":true}""");
+            using var engine = OpenTrusted(temp, data, adapter);
+            var shell = ShellTesting.Launch(app);
+            var session = await StartManagedAsync(engine, adapter);
             await adapter.StopAsync(session);
             var selection = new DebugSelection();
             var panel = new WatchConsolePanel(engine, selection);
             selection.SetSession(session);
             ShellTesting.Settle(shell);
 
+            Assert.IsTrue(engine.Trust!.Revoke(engine.Workspaces.Current!.Root).IsSuccess);
             Assert.IsFalse(engine.IsTrusted(engine.Workspaces.Current!.Root));
             ((TextBox)Find(panel, "WatchInput")).Text = "x";
             ((TextBox)Find(panel, "WatchInput")).RaiseEvent(Enter());
@@ -60,11 +63,10 @@ public sealed class WatchConsolePanelTests
             using var appEngine = app.Engine;
             using var temp = TempWorkspace.Create();
             using var data = TempWorkspace.Create();
-            using var engine = OpenTrusted(temp, data);
-            var shell = ShellTesting.Launch(app);
             var adapter = new FakeDebugAdapter();
-            var session = DebugTestHarness.NewSession(adapter);
-            await session.StartWithAsync(adapter, """{"supportsConfigurationDoneRequest":true}""");
+            using var engine = OpenTrusted(temp, data, adapter);
+            var shell = ShellTesting.Launch(app);
+            var session = await StartManagedAsync(engine, adapter);
             await adapter.StopAsync(session);
             var selection = new DebugSelection();
             var panel = new WatchConsolePanel(engine, selection);
@@ -84,6 +86,8 @@ public sealed class WatchConsolePanelTests
             await adapter.StopAsync(session);
             ShellTesting.Settle(shell);
 
+            var trace = await adapter.ReceiveAsync("stackTrace");
+            await adapter.RespondAsync(trace, """{"stackFrames":[{"id":1,"name":"main","line":1,"column":1}],"totalFrames":1}""");
             var again = await adapter.ReceiveAsync("evaluate");
             await adapter.RespondAsync(again, """{"result":"2","variablesReference":0}""");
             await UiSession.WaitUntilAsync(shell, () => Listed(panel).Contains("x = 2"));
@@ -100,11 +104,10 @@ public sealed class WatchConsolePanelTests
             using var appEngine = app.Engine;
             using var temp = TempWorkspace.Create();
             using var data = TempWorkspace.Create();
-            using var engine = OpenTrusted(temp, data);
-            var shell = ShellTesting.Launch(app);
             var adapter = new FakeDebugAdapter();
-            var session = DebugTestHarness.NewSession(adapter);
-            await session.StartWithAsync(adapter, """{"supportsConfigurationDoneRequest":true}""");
+            using var engine = OpenTrusted(temp, data, adapter);
+            var shell = ShellTesting.Launch(app);
+            var session = await StartManagedAsync(engine, adapter);
             await adapter.StopAsync(session);
             var selection = new DebugSelection();
             var panel = new WatchConsolePanel(engine, selection);
@@ -184,12 +187,33 @@ public sealed class WatchConsolePanelTests
     /// An engine that persists trust under <paramref name="data"/> with <paramref name="workspace"/> open and trusted.
     /// The app's engine has no trust store, so trusted tests need their own.
     /// </summary>
-    private static GerrisEngine OpenTrusted(TempWorkspace workspace, TempWorkspace data)
+    private static GerrisEngine OpenTrusted(TempWorkspace workspace, TempWorkspace data, FakeDebugAdapter adapter)
     {
-        var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Desktop, DataDirectory: data.Root));
+        workspace.WriteText(".gerris/debug.json", "{\"configurations\":[{\"name\":\"run\",\"type\":\"fake\",\"request\":\"launch\"}]}");
+        data.WriteText("adapter/fake", string.Empty);
+        var engine = GerrisEngine.Create(new EngineOptions(
+            EngineHost.Desktop,
+            DataDirectory: data.Root,
+            DebugAdapters: new Dictionary<string, ProviderCommand> { ["fake"] = new(data.PathOf("adapter/fake")) })
+        {
+            AdapterProcessStarter = _ => OperationResult.Success(new DebugAdapterConnection(adapter.ClientInput, adapter.ClientOutput)),
+        });
         engine.Workspaces.Open(workspace.Root, watch: false);
         Assert.IsNull(engine.Trust!.Grant(engine.Workspaces.Current!.Root).Error);
         return engine;
+    }
+
+    /// <summary>Starts the "run" configuration through the engine's manager, so its session owns the watch list.</summary>
+    private static async Task<DebugSession> StartManagedAsync(GerrisEngine engine, FakeDebugAdapter adapter)
+    {
+        var configuration = engine.DebugConfigurations.Current.Entries.Single(entry => entry.Name == "run").Configuration!;
+        var starting = engine.Debugging.StartAsync(configuration, engine.Breakpoints!, CancellationToken.None);
+        await adapter.RespondAsync(await adapter.ReceiveAsync("initialize"), """{"supportsConfigurationDoneRequest":true}""");
+        var launch = await adapter.ReceiveAsync("launch");
+        await adapter.EventAsync("initialized");
+        await adapter.RespondAsync(await adapter.ReceiveAsync("configurationDone"));
+        await adapter.RespondAsync(launch);
+        return (await starting).Value.Session;
     }
 
     private static KeyEventArgs Enter() => new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };

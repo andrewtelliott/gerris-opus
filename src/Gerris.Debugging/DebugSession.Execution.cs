@@ -77,6 +77,21 @@ public sealed partial class DebugSession
     private readonly List<TaskCompletionSource<OperationResult<DebugStop>>> _stopWaiters = [];
 
     /// <summary>
+    /// The most recent stop recorded, or null before the first one. Its <see cref="DebugStop.ThreadId"/> names the
+    /// thread the default watch frame is read from.
+    /// </summary>
+    public DebugStop? LastStop
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _stops.Count == 0 ? null : _stops[^1];
+            }
+        }
+    }
+
+    /// <summary>
     /// A stop concerned all threads and no request or event has resumed all of them since: every thread without a
     /// recorded resume of its own, listed or not, is suspended.
     /// </summary>

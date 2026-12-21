@@ -80,6 +80,11 @@ internal static class CompletionTools
             return McpResults.Failure(opened.Error);
         }
 
+        if (!opened.Value.Mode.AllowsExpensiveFeatures())
+        {
+            return McpResults.Failure(McpResults.LargeFile());
+        }
+
         var session = await engine.LanguageSessions.GetAsync(workspace.Root, opened.Value.Location.Absolute).ConfigureAwait(false);
         if (!session.IsSuccess)
         {

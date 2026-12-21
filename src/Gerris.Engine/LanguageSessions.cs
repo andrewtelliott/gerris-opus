@@ -1,3 +1,4 @@
+using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Security;
@@ -71,6 +72,13 @@ public sealed class LanguageSessions : IAsyncDisposable
     public event Action<Exception>? Faulted;
 
     /// <summary>
+    /// Raised when a session's published diagnostics change for <paramref name="path"/> in <paramref name="root"/>: a publish, or
+    /// a clear on close, restart, an unrequested exit, or revoke. It runs on the thread that made the change, outside the
+    /// registry's lock. Read the result through <c>LanguageFeatures.DiagnosticEntriesOf</c>.
+    /// </summary>
+    public event Action<WorkspaceRoot, AbsolutePath>? DiagnosticsChanged;
+
+    /// <summary>
     /// The session that serves <paramref name="path"/> in <paramref name="root"/>, created on first use and returned
     /// unchanged afterwards. Fails with <c>permission_denied</c> when the root is not trusted, and with
     /// <c>provider_unavailable</c> (<c>reason = no_server</c>) when the language has no server.
@@ -105,6 +113,7 @@ public sealed class LanguageSessions : IAsyncDisposable
             {
                 // Trust was just checked, so the workspace is trusted for the resolver as well.
                 session = new LanguageServerSession(_host, language.Id, new LanguageServerAdapter(command, language.Origin), new ProviderWorkspace(root, IsTrusted: true), _time);
+                session.DiagnosticsChanged += path => DiagnosticsChanged?.Invoke(root, path);
                 _sessions.Add(key, session);
             }
 
@@ -142,6 +151,32 @@ public sealed class LanguageSessions : IAsyncDisposable
         foreach (var session in SessionsOf(root))
         {
             Observe(session.CloseDocumentAsync(path));
+        }
+    }
+
+    /// <summary>
+    /// Forwards a save of the document at <paramref name="path"/> to the sessions of <paramref name="root"/>, which send
+    /// <c>didSave</c> to servers that asked for save notifications. Runs in the background; a failure is raised through
+    /// <see cref="Faulted"/>.
+    /// </summary>
+    public void DocumentSaved(WorkspaceRoot root, AbsolutePath path, SavePoint savePoint)
+    {
+        foreach (var session in SessionsOf(root))
+        {
+            Observe(session.NotifySavedAsync(path, savePoint));
+        }
+    }
+
+    /// <summary>
+    /// Forwards a batch of workspace file events to the sessions of <paramref name="root"/>. Only running servers hear about
+    /// them, so no server starts for a file event; each session filters the batch by its server's registered watchers. Runs
+    /// in the background; a failure is raised through <see cref="Faulted"/>.
+    /// </summary>
+    public void FilesChanged(WorkspaceRoot root, IReadOnlyList<FileChange> batch)
+    {
+        foreach (var session in SessionsOf(root))
+        {
+            Observe(session.NotifyFilesChangedAsync(root, batch));
         }
     }
 

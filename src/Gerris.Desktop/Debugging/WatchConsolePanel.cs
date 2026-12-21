@@ -44,6 +44,9 @@ internal sealed class WatchConsolePanel : DockPanel
     /// <summary>Creates the panel over the shared engine and selection.</summary>
     public WatchConsolePanel(GerrisEngine engine, DebugSelection selection)
     {
+        Avalonia.Automation.AutomationProperties.SetName(_watchInput, "Watch expression");
+        Avalonia.Automation.AutomationProperties.SetName(_consoleInput, "Console input");
+        Avalonia.Automation.AutomationProperties.SetName(_console, "Console output");
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _selection = selection ?? throw new ArgumentNullException(nameof(selection));
 
@@ -83,10 +86,13 @@ internal sealed class WatchConsolePanel : DockPanel
 
         if (!ReferenceEquals(session, _watchSession))
         {
+            // The watches belong to the managed session, shared with the MCP tools; the selection shows that session.
             _watchSession = session;
-            _watchList?.Dispose();
-            _watchList = new WatchList(session, Permission, _ => Task.FromResult(OperationResult.Success(_selection.Frame)));
-            _watchList.Changed += () => _dispatcher.Post(RenderWatches);
+            _watchList = _engine.Debugging.Active is { } managed && ReferenceEquals(managed.Session, session) ? managed.Watches : null;
+            if (_watchList is not null)
+            {
+                _watchList.Changed += () => _dispatcher.Post(RenderWatches);
+            }
             _watchValues = [];
             _outputCursor = 0;
         }

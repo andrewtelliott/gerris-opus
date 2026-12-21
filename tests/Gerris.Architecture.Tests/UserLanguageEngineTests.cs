@@ -74,7 +74,7 @@ public sealed class UserLanguageEngineTests
         CollectionAssert.Contains(completion.Value.Entries.Select(entry => entry.Label).ToList(), "demoItem");
     }
 
-    private static void WriteUserLanguage(TempWorkspace temp, string? serverOperation)
+    internal static void WriteUserLanguage(TempWorkspace temp, string? serverOperation)
     {
         var server = serverOperation is null
             ? string.Empty

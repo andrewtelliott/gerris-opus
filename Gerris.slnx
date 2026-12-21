@@ -21,6 +21,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Gerris.Architecture.Tests/Gerris.Architecture.Tests.csproj" />
+    <Project Path="tests/Gerris.Bench.Tests/Gerris.Bench.Tests.csproj" />
     <Project Path="tests/Gerris.Core.Tests/Gerris.Core.Tests.csproj" />
     <Project Path="tests/Gerris.Debugging.Tests/Gerris.Debugging.Tests.csproj" />
     <Project Path="tests/Gerris.Desktop.Tests/Gerris.Desktop.Tests.csproj" />
