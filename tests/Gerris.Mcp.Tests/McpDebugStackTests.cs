@@ -7,6 +7,7 @@ using Gerris.TestKit;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using static Gerris.Mcp.Tests.LiveDebugFixture;
+using static Gerris.Mcp.Tests.McpDebugSessionHelpers;
 
 namespace Gerris.Mcp.Tests;
 
@@ -14,8 +15,6 @@ namespace Gerris.Mcp.Tests;
 [TestClass]
 public sealed class McpDebugStackTests
 {
-    private const string StoppedBody = """{"reason":"breakpoint","threadId":1,"allThreadsStopped":true}""";
-
     [TestMethod]
     public async Task CallStack_StoppedThread_ReturnsFramesWithWorkspacePathsAndTheUiSession()
     {
@@ -266,40 +265,4 @@ public sealed class McpDebugStackTests
     private static string Frames(string mainPath) =>
         $$"""{"stackFrames":[{"id":10,"name":"main","source":{"path":"{{mainPath}}"},"line":3,"column":1},{"id":11,"name":"lib","source":{"path":"/elsewhere/lib.c"},"line":7,"column":2},{"id":12,"name":"start","line":0,"column":0}]}""";
 
-    private static async Task<(GerrisEngine Engine, FakeDebugAdapter Adapter, DebugSession Session, string SessionId)> StartSessionAsync(TempWorkspace temp, CancellationToken cancellationToken)
-    {
-        temp.WriteText("proj/.gerris/debug.json", "{\"configurations\":[{\"name\":\"run\",\"type\":\"fake\",\"request\":\"launch\"}]}");
-        var adapter = new FakeDebugAdapter();
-        var engine = LiveEngine(temp, [], adapter);
-        var workspace = engine.Workspaces.Open(temp.PathOf("proj"), watch: false).Value;
-        engine.Trust!.Grant(workspace.Root);
-        var starting = engine.Debugging.StartAsync(Configuration(engine, "run"), engine.Breakpoints!, cancellationToken);
-        await PlayStartAsync(adapter, ConfigurationDone);
-        var managed = (await starting).Value;
-        return (engine, adapter, managed.Session, managed.Id);
-    }
-
-    /// <summary>Delivers a stopped event and waits until the session has recorded a stop after <paramref name="after"/>.</summary>
-    private static async Task<DebugStop> StopAsync(FakeDebugAdapter adapter, DebugSession session, long after, CancellationToken cancellationToken)
-    {
-        await adapter.EventAsync("stopped", StoppedBody);
-        return (await session.WaitForStopAsync(after, TimeSpan.FromSeconds(10), cancellationToken)).Value;
-    }
-
-    private static async Task<McpClient> ConnectAsync(GerrisEngine engine, TempWorkspace temp, McpProfile profile, CancellationToken cancellationToken)
-    {
-        var session = new McpSession(engine, new McpSessionOptions(temp.PathOf("proj"), profile));
-        return await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cancellationToken);
-    }
-
-    private static Dictionary<string, object?> Args(string workspaceId, params (string Key, object? Value)[] extra)
-    {
-        var arguments = new Dictionary<string, object?> { ["workspaceId"] = workspaceId };
-        foreach (var (key, value) in extra)
-        {
-            arguments[key] = value;
-        }
-
-        return arguments;
-    }
 }
