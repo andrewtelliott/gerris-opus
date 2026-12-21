@@ -37,7 +37,7 @@ public sealed class TestRunLifecycleTests
 
     [TestMethod]
     [TestCategory("Integration")]
-    public async Task Stop_RunWithPartialOutput_KeepsOutputAndEndsCancelled()
+    public async Task Stop_RunWithStdoutBeforeStop_KeepsStdoutAndEndsCancelled()
     {
         using var workspace = TempWorkspace.Create();
         using var service = NewService(workspace);

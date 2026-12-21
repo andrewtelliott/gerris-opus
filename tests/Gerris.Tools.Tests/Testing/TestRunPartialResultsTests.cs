@@ -33,7 +33,11 @@ public sealed class TestRunPartialResultsTests
         </Project>
         """;
 
-    private const string Source = """
+    /// <summary>
+    /// The fixture source. The signal path is absolute because the test host runs from the build output directory,
+    /// not from the workspace root.
+    /// </summary>
+    private static string Source(string signalPath) => $$"""
         [assembly: Parallelize(Workers = 2, Scope = ExecutionScope.MethodLevel)]
 
         [TestClass]
@@ -46,10 +50,9 @@ public sealed class TestRunPartialResultsTests
             public void B_Blocks()
             {
                 // Publish the PID with a rename so the test never reads a half-written file.
-                var directory = Directory.GetCurrentDirectory();
-                var temp = Path.Combine(directory, "blocked.tmp");
+                var temp = "{{signalPath}}.tmp";
                 File.WriteAllText(temp, Environment.ProcessId.ToString());
-                File.Move(temp, Path.Combine(directory, "blocked.txt"));
+                File.Move(temp, "{{signalPath}}");
                 Thread.Sleep(Timeout.Infinite);
             }
 
@@ -69,7 +72,7 @@ public sealed class TestRunPartialResultsTests
     {
         _workspace = TempWorkspace.Create();
         _workspace.WriteText(Manifest, Project);
-        _workspace.WriteText("BlockingTests.cs", Source);
+        _workspace.WriteText("BlockingTests.cs", Source(Path.Combine(_workspace.Root, Signal)));
         _profile = new TestRunnerProfile("mstest:" + Manifest, TestRunnerKind.MSTest, Manifest, "dotnet", ["test", Manifest], _workspace.Root);
 
         using var service = NewService(_workspace);

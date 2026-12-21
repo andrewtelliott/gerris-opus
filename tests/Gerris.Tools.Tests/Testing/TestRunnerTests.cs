@@ -216,6 +216,23 @@ public sealed class TestRunnerTests
         Assert.AreEqual(ExecutionState.Cancelled, operation.Snapshot().State);
     }
 
+    [TestMethod]
+    [TestCategory("Integration")]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
+    [SupportedOSPlatform("macos")]
+    [SupportedOSPlatform("linux")]
+    public async Task DiscoverAsync_RunsWithEnglishCliLanguagePinned()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var service = NewService(workspace);
+        var seen = Path.Combine(workspace.Root, "env.txt");
+        var profile = FakeDotnet(workspace, $"printf '%s %s' \"$DOTNET_CLI_UI_LANGUAGE\" \"$VSLANG\" > '{seen}'");
+
+        await TestRunner.DiscoverAsync(service, profile, noBuild: true, Limit);
+
+        Assert.AreEqual("en 1033", File.ReadAllText(seen));
+    }
+
     [SupportedOSPlatform("macos")]
     [SupportedOSPlatform("linux")]
     private static TestRunnerProfile FakeDotnet(TempWorkspace workspace, string body)
