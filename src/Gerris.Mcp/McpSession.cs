@@ -48,6 +48,11 @@ public sealed class McpSession : IDisposable
     private readonly string _authorizedKey;
     private readonly Lock _gate = new();
     private readonly McpTransactions _transactions = new();
+    private readonly McpOperations _operations = new(TimeProvider.System, TimeSpan.FromMinutes(10));
+
+    /// <summary>The background operations this session started (G-278); disposed by <see cref="Dispose"/>.</summary>
+    internal McpOperations Operations => _operations;
+
     // Ids only: a remembered id names a workspace that may be closed, so it must not keep that workspace alive.
     private readonly HashSet<string> _issued = new(StringComparer.Ordinal);
     private readonly Queue<string> _issueOrder = new();
@@ -115,6 +120,7 @@ public sealed class McpSession : IDisposable
     public void Dispose()
     {
         _transactions.Dispose();
+        _operations.Dispose();
         foreach (var run in Runs.RemoveAll(this))
         {
             run.Stop();
