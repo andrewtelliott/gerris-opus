@@ -10,6 +10,7 @@ using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Desktop.Editing;
+using Gerris.Desktop.Explorer;
 using Gerris.Engine;
 
 namespace Gerris.Desktop.Shell;
@@ -49,8 +50,9 @@ internal sealed class ShellWindow : Window
         Width = 1200;
         Height = 800;
 
-        ExplorerPane = Region("ExplorerPane", "EXPLORER", _workspaceLabel);
         Tabs = new EditorTabs(engine, Editor);
+        Explorer = new ExplorerTree(engine, Tabs, Editor);
+        ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel));
         DockPanel.SetDock(Tabs, Dock.Top);
         EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
         BottomPanel = Region("BottomPanel", "OUTPUT", new Panel());
@@ -107,6 +109,9 @@ internal sealed class ShellWindow : Window
     /// <summary>The tab strip above the editor; documents are opened into the editor through it.</summary>
     public EditorTabs Tabs { get; }
 
+    /// <summary>Gets the explorer tree of the open workspace.</summary>
+    public ExplorerTree Explorer { get; }
+
     public CodeEditor Editor { get; } = new();
 
     public Control BottomPanel { get; }
@@ -148,6 +153,7 @@ internal sealed class ShellWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        Explorer.Detach();
         Tabs.Detach();
         Editor.CloseDocument();
         base.OnClosed(e);
@@ -237,11 +243,21 @@ internal sealed class ShellWindow : Window
         ToolTip.SetTip(_workspaceLabel, root);
     }
 
+    /// <summary>The explorer's body: the tree fills it and the workspace name sits last, under the header.</summary>
+    private static Grid ExplorerBody(Control tree, Control label)
+    {
+        var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        grid.Children.Add(tree);
+        grid.Children.Add(label);
+        Grid.SetRow(tree, 0);
+        Grid.SetRow(label, 1);
+        return grid;
+    }
+
     private static DockPanel Region(string name, string title, Control body)
     {
         var header = new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(12, 8, 12, 4) };
         DockPanel.SetDock(header, Dock.Top);
-        body.VerticalAlignment = VerticalAlignment.Top;
         return new DockPanel { Name = name, Children = { header, body } };
     }
 
