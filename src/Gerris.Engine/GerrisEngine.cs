@@ -83,7 +83,9 @@ public sealed class GerrisEngine : IDisposable
             () => Workspaces.Current,
             new DebugAdapterCatalog(_debugAdapters.Keys.Select(type => new DebugAdapterDefinition(type, type, [], []))));
         LanguageServers = new LanguageServerHost();
-        LanguageSessions = new LanguageSessions(Languages, LanguageServers, Trust);
+        // Read once at construction: a changed languageServer.idleTimeoutMinutes applies from the next engine start.
+        var idleMinutes = Settings?.Load().Settings.LanguageServerIdleTimeoutMinutes ?? EditorSettings.DefaultLanguageServerIdleTimeoutMinutes;
+        LanguageSessions = new LanguageSessions(Languages, LanguageServers, Trust, idleMinutes == 0 ? null : TimeSpan.FromMinutes(idleMinutes), Time);
         LanguageSessions.Faulted += error => Events.Publish(new EngineEvent("language_session_failed", error.Message));
         Git = new GitCli();
     }

@@ -31,33 +31,32 @@ public sealed class LanguageSessions : IAsyncDisposable
     private readonly object _gate = new();
     private readonly Dictionary<(string Root, string Language), LanguageServerSession> _sessions = new();
     private readonly TimeProvider _time;
-    private readonly TimeSpan _idleTimeout;
-    private readonly ITimer _sweep;
+    private readonly ITimer? _sweep;
     private bool _disposed;
+    private volatile Task _lastSweep = Task.CompletedTask;
 
     /// <summary>Creates the registry; nothing starts until <see cref="GetAsync"/>.</summary>
     /// <param name="languages">Language definitions; the server of a document is its language's <c>LanguageServer</c>.</param>
     /// <param name="host">Starts, shares and stops the server processes.</param>
     /// <param name="trust">The trust store; null (no data directory) means no workspace is trusted.</param>
-    /// <param name="idleTimeout">How long a server may sit without requests or unsaved edits before it is shut down; null means <see cref="DefaultIdleTimeout"/>.</param>
+    /// <param name="idleTimeout">How long a server may sit without requests or unsaved edits before it is shut down; null means servers are never shut down for idleness.</param>
     /// <param name="time">The clock for idle checks and the sweep; null means the system clock.</param>
     public LanguageSessions(LanguageRegistry languages, LanguageServerHost host, WorkspaceTrustStore? trust, TimeSpan? idleTimeout = null, TimeProvider? time = null)
     {
         _languages = languages ?? throw new ArgumentNullException(nameof(languages));
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _trust = trust;
-        _idleTimeout = idleTimeout ?? DefaultIdleTimeout;
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(_idleTimeout, TimeSpan.Zero);
         _time = time ?? TimeProvider.System;
-        _sweep = _time.CreateTimer(_ => Sweep(), null, _idleTimeout, _idleTimeout);
+        if (idleTimeout is { } idle)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(idle, TimeSpan.Zero);
+            _sweep = _time.CreateTimer(_ => _lastSweep = Sweep(idle), null, idle, idle);
+        }
         if (_trust is not null)
         {
             _trust.Changed += OnTrustChanged;
         }
     }
-
-    /// <summary>The idle time used when none is configured.</summary>
-    public static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromMinutes(10);
 
     /// <summary>
     /// Raised when a background close fails: a session's <c>didClose</c> or its disposal on a revoke. The session is
@@ -134,7 +133,7 @@ public sealed class LanguageSessions : IAsyncDisposable
         lock (_gate)
         {
             _disposed = true;
-            _sweep.Dispose();
+            _sweep?.Dispose();
             taken = _sessions.Values.ToList();
             _sessions.Clear();
         }
@@ -149,7 +148,8 @@ public sealed class LanguageSessions : IAsyncDisposable
 
     // Shuts down every session that has been idle for the configured time. Each session decides under its own turn
     // whether it is busy or has unsaved changes, so an active request or a pending edit keeps its server running.
-    private void Sweep()
+    // Returns the sweep's completion; failures are raised through Faulted.
+    private async Task Sweep(TimeSpan idle)
     {
         List<LanguageServerSession> sessions;
         lock (_gate)
@@ -162,11 +162,24 @@ public sealed class LanguageSessions : IAsyncDisposable
             sessions = _sessions.Values.ToList();
         }
 
-        foreach (var session in sessions)
+        var sweeps = new Task[sessions.Count];
+        for (var i = 0; i < sessions.Count; i++)
         {
-            Observe(session.TryIdleShutdownAsync(_idleTimeout));
+            sweeps[i] = sessions[i].TryIdleShutdownAsync(idle);
+        }
+
+        try
+        {
+            await Task.WhenAll(sweeps).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            Faulted?.Invoke(exception.GetBaseException());
         }
     }
+
+    /// <summary>The most recent idle sweep (test seam: completes when the sweep's shutdowns finish).</summary>
+    internal Task LastSweep => _lastSweep;
 
     private void OnTrustChanged(WorkspaceRoot root)
     {
