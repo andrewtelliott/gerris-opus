@@ -27,6 +27,7 @@ public static class McpToolTable
             .. TransactionTools.Registrations,
             .. GitTools.Registrations,
             .. SyntaxTools.Registrations,
+            .. CompletionTools.Registrations,
             .. ConfigurationTools.Registrations,
             .. SystemTools.Registrations,
             .. ProjectTools.Registrations,
