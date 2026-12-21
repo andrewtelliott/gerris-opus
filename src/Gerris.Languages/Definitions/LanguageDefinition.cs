@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.ObjectModel;
 using System.Text.Json.Serialization;
 
@@ -58,6 +59,26 @@ public sealed record LanguageDefinition(
     /// <summary>Where the definition was read from (a file path for loaded definitions).</summary>
     [JsonIgnore]
     public string? Source { get; init; }
+
+    /// <summary>The property names the file actually declared; an override merges only these onto the built-in definition.</summary>
+    [JsonIgnore]
+    public IReadOnlySet<string> Declared { get; init; } = FrozenSet<string>.Empty;
+
+    /// <summary>The origin of the definition that supplied <see cref="LanguageServer"/>; null means <see cref="Origin"/>.</summary>
+    [JsonIgnore]
+    public DefinitionOrigin? LanguageServerOrigin { get; init; }
+
+    /// <summary>The origin of the definition that supplied <see cref="DebugAdapter"/>; null means <see cref="Origin"/>.</summary>
+    [JsonIgnore]
+    public DefinitionOrigin? DebugAdapterOrigin { get; init; }
+
+    /// <summary>Who may run the language server command (see <c>ProviderExecutableResolver</c>).</summary>
+    [JsonIgnore]
+    public DefinitionOrigin LanguageServerCommandOrigin => LanguageServerOrigin ?? Origin;
+
+    /// <summary>Who may run the debug adapter command (see <c>ProviderExecutableResolver</c>).</summary>
+    [JsonIgnore]
+    public DefinitionOrigin DebugAdapterCommandOrigin => DebugAdapterOrigin ?? Origin;
 
     [JsonIgnore]
     public string DisplayName => Name ?? Id;

@@ -112,7 +112,7 @@ public sealed class LanguageSessions : IAsyncDisposable
             if (!_sessions.TryGetValue(key, out var session))
             {
                 // Trust was just checked, so the workspace is trusted for the resolver as well.
-                session = new LanguageServerSession(_host, language.Id, new LanguageServerAdapter(command, language.Origin), new ProviderWorkspace(root, IsTrusted: true), _time);
+                session = new LanguageServerSession(_host, language.Id, new LanguageServerAdapter(command, language.LanguageServerCommandOrigin), new ProviderWorkspace(root, IsTrusted: true), _time);
                 session.DiagnosticsChanged += path => DiagnosticsChanged?.Invoke(root, path);
                 _sessions.Add(key, session);
             }

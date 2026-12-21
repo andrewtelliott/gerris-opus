@@ -74,6 +74,17 @@ Each language is served by an external provider command named in its definition 
 
 Languages marked "none" have grammar or syntax support only; no provider runs for them.
 
+### Use another language server or debug adapter
+
+Put a JSON file in `<data directory>/languages` with the same `id` as a built-in language to replace its provider. Only the keys you write apply; the rest of the built-in definition stays. `"languageServer": null` turns the server off. A file can also claim a built-in extension or debugger type that no other definition contests. A second user file with the same `id` is rejected, and a workspace definition never replaces a built-in one. A file that is rejected leaves the built-in definition in place and records a diagnostic naming the file and the property. For example, `python.json` that switches Python to another server:
+
+```json
+{
+  "id": "python",
+  "languageServer": { "command": "my-pylsp", "args": [ "--stdio" ] }
+}
+```
+
 ## Unsupported capabilities
 
 - **Razor and Blazor**: no Razor language server (B1). C# editing uses `csharp-ls`, which has no Razor support.

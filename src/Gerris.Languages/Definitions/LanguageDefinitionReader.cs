@@ -44,8 +44,21 @@ public static class LanguageDefinitionReader
             return null;
         }
 
-        definition = definition with { Origin = origin, Source = source };
+        definition = definition with { Origin = origin, Source = source, Declared = DeclaredProperties(json) };
         return Validate(definition, diagnostics) ? definition : null;
+    }
+
+    /// <summary>The top-level property names of a definition that already deserialized, so a missing key can be told from an empty one.</summary>
+    private static IReadOnlySet<string> DeclaredProperties(string json)
+    {
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in document.RootElement.EnumerateObject())
+        {
+            names.Add(property.Name);
+        }
+
+        return names;
     }
 
     /// <summary>Serializes a definition in the file format accepted by <see cref="Read"/>.</summary>
