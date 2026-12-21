@@ -27,6 +27,9 @@ public sealed class DebugConfiguration : IEquatable<DebugConfiguration>
     /// </summary>
     public const string ProcessIdArgument = "processId";
 
+    /// <summary>The reserved argument the debugger sets when it starts a session again (see <see cref="ForRestart"/>).</summary>
+    public const string RestartArgument = "__restart";
+
     private DebugConfiguration(string name, string type, DebugRequestKind request, JsonElement arguments)
     {
         Name = name;
@@ -164,9 +167,9 @@ public sealed class DebugConfiguration : IEquatable<DebugConfiguration>
             });
         }
 
-        if (element.TryGetProperty("__restart", out _))
+        if (element.TryGetProperty(RestartArgument, out _))
         {
-            return Invalid("reserved_field", "__restart", "'__restart' is set by the debugger when a session restarts and cannot be configured.");
+            return Invalid("reserved_field", RestartArgument, $"'{RestartArgument}' is set by the debugger when a session restarts and cannot be configured.");
         }
 
         if (request == DebugRequestKind.Launch && element.TryGetProperty("noDebug", out var noDebug)
@@ -219,6 +222,32 @@ public sealed class DebugConfiguration : IEquatable<DebugConfiguration>
 
         var reader = new Utf8JsonReader(buffer.WrittenSpan);
         return OperationResult.Success(new DebugConfiguration(name, type, request, JsonElement.ParseValue(ref reader)));
+    }
+
+    /// <summary>
+    /// The same configuration with <c>__restart: true</c> added to its arguments, which is what a restarted session
+    /// launches or attaches with. A marker from an earlier restart is replaced, not repeated.
+    /// </summary>
+    internal DebugConfiguration ForRestart()
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            foreach (var property in Arguments.EnumerateObject())
+            {
+                if (!property.NameEquals(RestartArgument))
+                {
+                    property.WriteTo(writer);
+                }
+            }
+
+            writer.WriteBoolean(RestartArgument, true);
+            writer.WriteEndObject();
+        }
+
+        var reader = new Utf8JsonReader(buffer.WrittenSpan);
+        return new DebugConfiguration(Name, Type, Request, JsonElement.ParseValue(ref reader));
     }
 
     public void WriteTo(Utf8JsonWriter writer)

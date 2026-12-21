@@ -1,0 +1,12 @@
+namespace Gerris.Mcp;
+
+/// <summary>
+/// The single list of tool groups this server exposes. Adding a group means one file with its rows and one line
+/// here; the registry rejects a row whose name is not a catalog tool.
+/// </summary>
+public static class McpToolTable
+{
+    /// <summary>Builds the registry of every implemented tool.</summary>
+    public static McpToolRegistry CreateRegistry() =>
+        McpToolRegistry.Create([.. WorkspaceTools.Registrations, .. DocumentTools.Registrations]);
+}
