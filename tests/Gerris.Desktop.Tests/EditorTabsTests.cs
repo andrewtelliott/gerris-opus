@@ -403,7 +403,7 @@ internal static class ShellTesting
     /// <summary>Shows the main window the desktop entry point creates.</summary>
     public static ShellWindow Launch(App app)
     {
-        var shell = app.CreateMainWindow();
+        var shell = app.CreateMainWindow(new FakeShellDialogs());
         shell.Show();
         Settle(shell);
         return shell;
