@@ -47,6 +47,9 @@ internal sealed class BottomTabs : DockPanel
         Select(id);
     }
 
+    /// <summary>Moves focus to the selected tab's button, so the next Tab goes on into that tab's content.</summary>
+    internal bool FocusSelected() => SelectedId is { } id && _tabs[id].Button.Focus();
+
     private void Select(string id)
     {
         SelectedId = id;
