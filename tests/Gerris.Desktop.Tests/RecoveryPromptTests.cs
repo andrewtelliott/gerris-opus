@@ -99,6 +99,29 @@ public sealed class RecoveryPromptTests
         });
     }
 
+    [TestMethod]
+    public void OfferRecovery_WorkspaceOpenedAfterTheWindowIsShown_IsOfferedAgain()
+    {
+        using var temp = TempWorkspace.Create();
+        var data = temp.PathOf("data");
+        Interrupt(temp, data);
+        UiSession.Run(() =>
+        {
+            using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Desktop, DataDirectory: data));
+            var dialogs = new FakeShellDialogs();
+            dialogs.RecoveryAnswers.Enqueue(RecoveryDecision.Later);
+            var window = new ShellWindow(engine, dialogs);
+            window.Show();
+            Assert.IsEmpty(dialogs.Asked, "No workspace is open yet.");
+
+            Assert.IsTrue(engine.Workspaces.Open(temp.PathOf("proj"), watch: false).IsSuccess);
+
+            Assert.AreEqual("recovery:a.txt", dialogs.Asked.Single());
+            Assert.HasCount(1, engine.Recovery!.Recoverable);
+            window.Close();
+        });
+    }
+
     /// <summary>Leaves an interrupted session's journal behind: the journal is released without ending its session, as a crash would.</summary>
     private static void Interrupt(TempWorkspace temp, string data)
     {
