@@ -30,22 +30,34 @@ public sealed class LanguageSessions : IAsyncDisposable
     private readonly WorkspaceTrustStore? _trust;
     private readonly object _gate = new();
     private readonly Dictionary<(string Root, string Language), LanguageServerSession> _sessions = new();
+    private readonly TimeProvider _time;
+    private readonly TimeSpan _idleTimeout;
+    private readonly ITimer _sweep;
     private bool _disposed;
 
     /// <summary>Creates the registry; nothing starts until <see cref="GetAsync"/>.</summary>
     /// <param name="languages">Language definitions; the server of a document is its language's <c>LanguageServer</c>.</param>
     /// <param name="host">Starts, shares and stops the server processes.</param>
     /// <param name="trust">The trust store; null (no data directory) means no workspace is trusted.</param>
-    public LanguageSessions(LanguageRegistry languages, LanguageServerHost host, WorkspaceTrustStore? trust)
+    /// <param name="idleTimeout">How long a server may sit without requests or unsaved edits before it is shut down; null means <see cref="DefaultIdleTimeout"/>.</param>
+    /// <param name="time">The clock for idle checks and the sweep; null means the system clock.</param>
+    public LanguageSessions(LanguageRegistry languages, LanguageServerHost host, WorkspaceTrustStore? trust, TimeSpan? idleTimeout = null, TimeProvider? time = null)
     {
         _languages = languages ?? throw new ArgumentNullException(nameof(languages));
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _trust = trust;
+        _idleTimeout = idleTimeout ?? DefaultIdleTimeout;
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(_idleTimeout, TimeSpan.Zero);
+        _time = time ?? TimeProvider.System;
+        _sweep = _time.CreateTimer(_ => Sweep(), null, _idleTimeout, _idleTimeout);
         if (_trust is not null)
         {
             _trust.Changed += OnTrustChanged;
         }
     }
+
+    /// <summary>The idle time used when none is configured.</summary>
+    public static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromMinutes(10);
 
     /// <summary>
     /// Raised when a background close fails: a session's <c>didClose</c> or its disposal on a revoke. The session is
@@ -87,7 +99,7 @@ public sealed class LanguageSessions : IAsyncDisposable
             if (!_sessions.TryGetValue(key, out var session))
             {
                 // Trust was just checked, so the workspace is trusted for the resolver as well.
-                session = new LanguageServerSession(_host, language.Id, new LanguageServerAdapter(command, language.Origin), new ProviderWorkspace(root, IsTrusted: true));
+                session = new LanguageServerSession(_host, language.Id, new LanguageServerAdapter(command, language.Origin), new ProviderWorkspace(root, IsTrusted: true), _time);
                 _sessions.Add(key, session);
             }
 
@@ -122,6 +134,7 @@ public sealed class LanguageSessions : IAsyncDisposable
         lock (_gate)
         {
             _disposed = true;
+            _sweep.Dispose();
             taken = _sessions.Values.ToList();
             _sessions.Clear();
         }
@@ -133,6 +146,27 @@ public sealed class LanguageSessions : IAsyncDisposable
     }
 
     private bool IsTrusted(WorkspaceRoot root) => _trust?.IsTrusted(root) ?? false;
+
+    // Shuts down every session that has been idle for the configured time. Each session decides under its own turn
+    // whether it is busy or has unsaved changes, so an active request or a pending edit keeps its server running.
+    private void Sweep()
+    {
+        List<LanguageServerSession> sessions;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            sessions = _sessions.Values.ToList();
+        }
+
+        foreach (var session in sessions)
+        {
+            Observe(session.TryIdleShutdownAsync(_idleTimeout));
+        }
+    }
 
     private void OnTrustChanged(WorkspaceRoot root)
     {
