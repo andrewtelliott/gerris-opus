@@ -147,6 +147,12 @@ public static class McpResults
         return new OperationError(ErrorCodes.Unsupported, message, details);
     }
 
+    /// <summary>Detail key naming why an <c>unsupported</c> operation is unavailable.</summary>
+    public const string ReasonDetail = "reason";
+
+    /// <summary>The <c>unsupported</c> response for language tools on a document opened in large-file mode.</summary>
+    public static OperationError LargeFile() => new(ErrorCodes.Unsupported, "Language help is off for large files.", new Dictionary<string, string> { [ReasonDetail] = "large_file" });
+
     /// <summary>Protocol error for a tool name this server does not expose (same message as the SDK's own handler).</summary>
     public static McpProtocolException UnknownTool(string? name) =>
         new($"Unknown tool: '{name}'", McpErrorCode.InvalidParams);

@@ -81,7 +81,7 @@ internal sealed class FileCommands(GerrisEngine engine, EditorTabs tabs, CodeEdi
         tab.Refresh();
         if (ReferenceEquals(tab, tabs.Active))
         {
-            editor.Session!.Language = engine.Languages.Detect(tab.Open.Location.Relative.Value);
+            editor.Session!.Language = tab.Open.Mode.AllowsExpensiveFeatures() ? engine.Languages.Detect(tab.Open.Location.Relative.Value) : null;
         }
     }
 

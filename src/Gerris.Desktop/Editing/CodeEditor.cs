@@ -140,13 +140,17 @@ internal sealed class CodeEditor : Decorator
     public TextArea TextArea => _editor.TextArea;
 
     /// <summary>Shows <paramref name="document"/>, replacing whatever was shown before.</summary>
-    public void Open(Document document)
+    public void Open(Document document, LoadMode mode)
     {
         CloseDocument();
         Session = new EditorSession(document, _clipboard);
         Session.SelectionChanged += ShowSelection;
         _editor.Document = Session.Mirror.Text;
-        OpenHighlighting(Session);
+        Folding.Enabled = mode.AllowsExpensiveFeatures();
+        if (mode.AllowsExpensiveFeatures())
+        {
+            OpenHighlighting(Session);
+        }
         ShowSelection();
     }
 

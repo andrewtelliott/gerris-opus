@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Gerris.Core.Settings;
 using Gerris.Desktop.Appearance;
+using Gerris.Desktop.Diagnostics;
 using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Session;
 using Gerris.Desktop.Shell;
@@ -27,6 +28,7 @@ public sealed partial class App : Application
         {
             var shell = CreateMainWindow();
             shell.AttachSession(new SessionStore(Path.Combine(UserDataFolder.Path, "session.json")));
+            InputLatencyProbe.AttachIfRequested(shell, Engine);
             var appearance = LoadAppearance();
             Appearance = appearance;
             appearance.Attach(shell.Editor);

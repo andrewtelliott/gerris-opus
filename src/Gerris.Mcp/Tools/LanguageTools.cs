@@ -61,6 +61,11 @@ internal static class LanguageTools
             return McpResults.Failure(opened.Error);
         }
 
+        if (!opened.Value.Mode.AllowsExpensiveFeatures())
+        {
+            return McpResults.Failure(McpResults.LargeFile());
+        }
+
         var session = await engine.LanguageSessions.GetAsync(workspace.Root, opened.Value.Location.Absolute).ConfigureAwait(false);
         if (!session.IsSuccess)
         {
@@ -82,6 +87,11 @@ internal static class LanguageTools
         if (!opened.IsSuccess)
         {
             return ValueTask.FromResult(McpResults.Failure(opened.Error));
+        }
+
+        if (!opened.Value.Mode.AllowsExpensiveFeatures())
+        {
+            return ValueTask.FromResult(McpResults.Failure(McpResults.LargeFile()));
         }
 
         var status = engine.LanguageSessions.StatusOf(workspace.Root, opened.Value.Location.Absolute);
