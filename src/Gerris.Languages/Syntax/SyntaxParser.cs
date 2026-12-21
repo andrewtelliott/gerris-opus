@@ -23,11 +23,13 @@ public sealed class SyntaxTree : IDisposable
     /// <param name="tree">The binding's view of <paramref name="handle"/>; it owns the native tree.</param>
     /// <param name="handle">The native <c>TSTree*</c>.</param>
     /// <param name="grammar">The lease that keeps the tree's grammar loaded.</param>
-    internal SyntaxTree(Tree tree, nint handle, GrammarLease grammar)
+    /// <param name="snapshot">The text the tree was parsed from.</param>
+    internal SyntaxTree(Tree tree, nint handle, GrammarLease grammar, TextSnapshot snapshot)
     {
         _tree = tree;
         _handle = handle;
         _grammar = grammar;
+        Snapshot = snapshot;
     }
 
     public string GrammarId => _grammar.GrammarId;
@@ -40,7 +42,10 @@ public sealed class SyntaxTree : IDisposable
     /// <summary>The binding's tree; offsets are UTF-16 code units, the same as <see cref="TextSnapshot"/> offsets.</summary>
     internal Tree Tree => _tree ?? throw new ObjectDisposedException(nameof(SyntaxTree));
 
-    /// <summary>The text this tree was parsed from.</summary>
+    /// <summary>The text this tree was parsed from. Snapshots are immutable, so it stays valid after the tree is disposed.</summary>
+    internal TextSnapshot Snapshot { get; }
+
+    /// <summary>The text this tree was parsed from, as the string the parse read. Shared with the tree; not copied.</summary>
     /// <exception cref="ObjectDisposedException">The tree was disposed.</exception>
     internal string Text => Tree.Source;
 
@@ -68,6 +73,9 @@ public sealed class SyntaxTree : IDisposable
     }
 }
 
+/// <summary>One step of a chain of changes: <paramref name="Change"/> leads from the text <paramref name="Before"/> to the next step's text.</summary>
+internal readonly record struct SyntaxChangeStep(DocumentChange Change, TextSnapshot Before);
+
 /// <summary>
 /// Parses document snapshots with Tree-sitter on the thread pool, from scratch (<see cref="ParseAsync"/>) or reusing
 /// the previous tree (<see cref="ReparseAsync"/>). The grammar is leased from the <see cref="GrammarStore"/> for the
@@ -85,6 +93,11 @@ public sealed class SyntaxParser(GrammarStore grammars, int maxLength = SyntaxPa
 
     /// <summary><c>details.reason</c> of <see cref="ReparseAsync"/> when the change does not connect the previous tree to the snapshot.</summary>
     public const string ChangeMismatch = "change_mismatch";
+
+    private int _nativeParseCount;
+
+    /// <summary>Test observation: the number of native parses started. A request refused before it reaches the native parser does not count.</summary>
+    internal int NativeParseCount => Volatile.Read(ref _nativeParseCount);
 
     /// <summary>
     /// Parses <paramref name="snapshot"/> from scratch, off the calling thread. Never throws for cancellation: a
@@ -124,7 +137,22 @@ public sealed class SyntaxParser(GrammarStore grammars, int maxLength = SyntaxPa
         ArgumentNullException.ThrowIfNull(change);
         ArgumentNullException.ThrowIfNull(snapshot);
 
-        var oldText = previous.Text;
+        return ReparseAsync(previous, [new SyntaxChangeStep(change, previous.Snapshot)], snapshot, cancellationToken);
+    }
+
+    /// <summary>
+    /// Parses <paramref name="snapshot"/> incrementally from a chain of changes: <paramref name="steps"/> lead from the
+    /// text of <paramref name="previous"/> through every intermediate text to <paramref name="snapshot"/>, in order. The
+    /// edits of all steps are applied to one native copy of <paramref name="previous"/> and the tree is parsed once. The
+    /// caller must not change <paramref name="steps"/> while the request is pending. Same contract as the single-change
+    /// overload; a step that does not connect to the next (or to <paramref name="snapshot"/>) is <c>change_mismatch</c>.
+    /// </summary>
+    internal Task<OperationResult<SyntaxTree>> ReparseAsync(SyntaxTree previous, IReadOnlyList<SyntaxChangeStep> steps, TextSnapshot snapshot, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(steps);
+        ArgumentNullException.ThrowIfNull(snapshot);
+
         var oldTree = previous.CopyNative();
         var acquired = grammars.Acquire(previous.GrammarId);
         if (!acquired.IsSuccess)
@@ -134,8 +162,7 @@ public sealed class SyntaxParser(GrammarStore grammars, int maxLength = SyntaxPa
         }
 
         var grammar = acquired.Value;
-        var edits = change.Edits;
-        return Task.Run(() => Reparse(grammar, oldTree, oldText, edits, snapshot, cancellationToken), CancellationToken.None);
+        return Task.Run(() => Reparse(grammar, oldTree, steps, snapshot, cancellationToken), CancellationToken.None);
     }
 
     private OperationResult<SyntaxTree> Parse(string grammarId, TextSnapshot snapshot, CancellationToken cancellationToken)
@@ -156,11 +183,17 @@ public sealed class SyntaxParser(GrammarStore grammars, int maxLength = SyntaxPa
 
     /// <summary>Owns <paramref name="grammar"/> and <paramref name="oldTree"/>, the private copy of the previous tree.</summary>
     private OperationResult<SyntaxTree> Reparse(
-        GrammarLease grammar, nint oldTree, string oldText, IReadOnlyList<TextEdit> edits, TextSnapshot snapshot, CancellationToken cancellationToken)
+        GrammarLease grammar, nint oldTree, IReadOnlyList<SyntaxChangeStep> steps, TextSnapshot snapshot, CancellationToken cancellationToken)
     {
         try
         {
-            var refusal = Refuse(snapshot, cancellationToken) ?? ApplyEdits(oldTree, oldText, edits, snapshot.Length);
+            var refusal = Refuse(snapshot, cancellationToken);
+            for (var i = 0; refusal is null && i < steps.Count; i++)
+            {
+                var newLength = i + 1 < steps.Count ? steps[i + 1].Before.Length : snapshot.Length;
+                // A cancelled request stops between steps, not only before the native parse.
+                refusal = ApplyEdits(oldTree, steps[i].Before, steps[i].Change.Edits, newLength) ?? Refuse(snapshot, cancellationToken);
+            }
             if (refusal is not null)
             {
                 grammar.Dispose();
@@ -201,7 +234,7 @@ public sealed class SyntaxParser(GrammarStore grammars, int maxLength = SyntaxPa
     /// the edits before it left it. They are therefore applied first to last with a running shift: an edit's
     /// position in the partly edited tree is its old offset plus the length change of the edits before it, and its
     /// point continues from the end point of the previous edit over the unchanged old text in between. One pass over
-    /// the old text, no intermediate text and no allocation.
+    /// the old text, read segment by segment from its snapshot, so no intermediate text is materialised.
     /// </para>
     /// <para>
     /// Units are Tree-sitter's for UTF-16 input (<c>lexer.c</c>, core 0.26): a byte offset is two per code unit, a
@@ -210,9 +243,9 @@ public sealed class SyntaxParser(GrammarStore grammars, int maxLength = SyntaxPa
     /// </para>
     /// </summary>
     /// <returns>Null when the tree was edited; the error, with the tree untouched, when the edits do not fit.</returns>
-    internal static unsafe OperationError? ApplyEdits(nint tree, string oldText, IReadOnlyList<TextEdit> edits, int newLength)
+    internal static unsafe OperationError? ApplyEdits(nint tree, TextSnapshot before, IReadOnlyList<TextEdit> edits, int newLength)
     {
-        if (!Connects(edits, oldText.Length, newLength))
+        if (!Connects(edits, before.Length, newLength))
         {
             return new OperationError(ErrorCodes.InvalidArgument,
                 "The change does not lead from the text of the previous tree to the snapshot; parse the snapshot from scratch.",
@@ -226,14 +259,14 @@ public sealed class SyntaxParser(GrammarStore grammars, int maxLength = SyntaxPa
         {
             var range = edits[i].Range;
             var newText = edits[i].NewText;
-            var start = Advance(point, oldText.AsSpan(oldEnd, range.Start - oldEnd));
+            var start = Advance(point, before, oldEnd, range.Start - oldEnd);
             var edit = new TSInputEdit
             {
                 StartByte = (uint)(range.Start + shift) * sizeof(char),
                 OldEndByte = (uint)(range.End + shift) * sizeof(char),
                 NewEndByte = (uint)(range.Start + shift + newText.Length) * sizeof(char),
                 StartPoint = start,
-                OldEndPoint = Advance(start, oldText.AsSpan(range.Start, range.Length)),
+                OldEndPoint = Advance(start, before, range.Start, range.Length),
                 NewEndPoint = Advance(start, newText),
             };
             ts_tree_edit(tree, &edit);
@@ -266,6 +299,20 @@ public sealed class SyntaxParser(GrammarStore grammars, int maxLength = SyntaxPa
         return length == newLength;
     }
 
+    /// <summary>
+    /// The point reached from <paramref name="point"/> after reading the <paramref name="length"/> characters of
+    /// <paramref name="text"/> from <paramref name="start"/>. Walks the rope's segments: nothing is copied.
+    /// </summary>
+    private static TSPoint Advance(TSPoint point, TextSnapshot text, int start, int length)
+    {
+        foreach (var segment in text.EnumerateSegments(start, length))
+        {
+            point = Advance(point, segment.Span);
+        }
+
+        return point;
+    }
+
     /// <summary>The point reached from <paramref name="point"/> after reading <paramref name="text"/>.</summary>
     private static TSPoint Advance(TSPoint point, ReadOnlySpan<char> text)
     {
@@ -296,6 +343,7 @@ public sealed class SyntaxParser(GrammarStore grammars, int maxLength = SyntaxPa
 
             var text = snapshot.GetText();
             nint tree;
+            Interlocked.Increment(ref _nativeParseCount);
             fixed (char* characters = text)
             {
                 context.Text = (byte*)characters;
@@ -318,7 +366,7 @@ public sealed class SyntaxParser(GrammarStore grammars, int maxLength = SyntaxPa
                     });
             }
 
-            result = new SyntaxTree(NewTree(tree, text), tree, grammar);
+            result = new SyntaxTree(NewTree(tree, text), tree, grammar, snapshot);
             return OperationResult.Success(result);
         }
         finally

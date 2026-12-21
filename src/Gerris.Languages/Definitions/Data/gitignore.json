@@ -1,0 +1,6 @@
+{
+  "id": "gitignore",
+  "name": "Ignore File",
+  "fileNames": [".gitignore", ".dockerignore"],
+  "comments": { "line": "#" }
+}

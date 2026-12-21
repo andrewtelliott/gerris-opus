@@ -10,5 +10,5 @@ public static class McpToolTable
 {
     /// <summary>Builds the registry of every implemented tool; <paramref name="redactor"/> is applied to every result (G-290).</summary>
     public static McpToolRegistry CreateRegistry(SecretRedactor? redactor = null) =>
-        McpToolRegistry.Create([.. WorkspaceTools.Registrations, .. DocumentTools.Registrations], redactor);
+        McpToolRegistry.Create([.. WorkspaceTools.Registrations, .. DocumentTools.Registrations, .. DocumentLifecycleTools.Registrations, .. DocumentReadTools.Registrations, .. DocumentEditTools.Registrations, .. DocumentPersistenceTools.Registrations, .. DocumentDiffTools.Registrations], redactor);
 }
