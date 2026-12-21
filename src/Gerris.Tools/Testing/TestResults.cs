@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Xml;
 using Gerris.Core.Results;
 
@@ -77,8 +78,9 @@ public static class TestResultReader
     }
 
     /// <summary>
-    /// Parses a report from <paramref name="stream"/>. Errors: <c>invalid_argument</c> (malformed XML, including any DTD),
-    /// <c>limit_exceeded</c> (more than <see cref="MaxCases"/> cases), <c>cancelled</c>.
+    /// Parses a report from <paramref name="stream"/>. A TRX row that contains nested rows (data-driven tests in
+    /// <c>InnerResults</c>) is not returned itself; its inner rows are. Errors: <c>invalid_argument</c> (malformed XML,
+    /// including any DTD), <c>limit_exceeded</c> (more than <see cref="MaxCases"/> cases), <c>cancelled</c>.
     /// </summary>
     public static OperationResult<IReadOnlyList<TestCaseResult>> Parse(Stream stream, TestResultFormat format, CancellationToken cancellationToken = default)
     {
@@ -91,7 +93,7 @@ public static class TestResultReader
             CloseInput = false,
         };
 
-        var cases = new List<TestCaseResult>();
+        var walker = new ReportWalker(format);
         try
         {
             using var reader = XmlReader.Create(stream, settings);
@@ -102,18 +104,27 @@ public static class TestResultReader
                     return OperationResult<IReadOnlyList<TestCaseResult>>.Failure(ErrorCodes.Cancelled, "Reading the test report was cancelled.");
                 }
 
-                if (reader.NodeType != XmlNodeType.Element || !IsCaseElement(reader.LocalName, format))
+                switch (reader.NodeType)
                 {
-                    continue;
-                }
+                    case XmlNodeType.Element:
+                        walker.Start(reader);
+                        if (reader.IsEmptyElement && !walker.End(reader.Depth))
+                        {
+                            return LimitExceeded();
+                        }
 
-                if (cases.Count == MaxCases)
-                {
-                    return OperationResult<IReadOnlyList<TestCaseResult>>.Failure(ErrorCodes.LimitExceeded, $"The test report has more than {MaxCases} cases.");
-                }
+                        break;
+                    case XmlNodeType.EndElement:
+                        if (!walker.End(reader.Depth))
+                        {
+                            return LimitExceeded();
+                        }
 
-                using var element = reader.ReadSubtree();
-                cases.Add(format == TestResultFormat.Trx ? ReadTrxCase(element) : ReadJUnitCase(element));
+                        break;
+                    case XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.SignificantWhitespace:
+                        walker.Text(reader.Value, reader.Depth);
+                        break;
+                }
             }
         }
         catch (XmlException exception)
@@ -121,69 +132,11 @@ public static class TestResultReader
             return OperationResult<IReadOnlyList<TestCaseResult>>.Failure(ErrorCodes.InvalidArgument, $"The test report is not valid XML: {exception.Message}");
         }
 
-        return OperationResult.Success<IReadOnlyList<TestCaseResult>>(cases);
+        return OperationResult.Success<IReadOnlyList<TestCaseResult>>(walker.Cases);
     }
 
-    private static bool IsCaseElement(string localName, TestResultFormat format) =>
-        format == TestResultFormat.Trx ? localName == "UnitTestResult" : localName == "testcase";
-
-    private static TestCaseResult ReadTrxCase(XmlReader element)
-    {
-        element.Read(); // a subtree reader starts before its root element
-        var name = element.GetAttribute("testName") ?? string.Empty;
-        var rawOutcome = element.GetAttribute("outcome") ?? string.Empty;
-        var duration = ParseTrxDuration(element.GetAttribute("duration"));
-        string? message = null;
-
-        while (element.Read())
-        {
-            if (element.NodeType == XmlNodeType.Element && element.LocalName == "Message")
-            {
-                message = Truncate(element.ReadElementContentAsString());
-            }
-        }
-
-        return new TestCaseResult(name, MapTrxOutcome(rawOutcome), duration, message, rawOutcome);
-    }
-
-    private static TestCaseResult ReadJUnitCase(XmlReader element)
-    {
-        element.Read(); // a subtree reader starts before its root element
-        var name = element.GetAttribute("name") ?? string.Empty;
-        var classname = element.GetAttribute("classname");
-        if (!string.IsNullOrEmpty(classname))
-        {
-            name = $"{classname}.{name}";
-        }
-
-        var duration = ParseJUnitTime(element.GetAttribute("time"));
-        var outcome = TestOutcome.Passed;
-        var rawOutcome = "passed";
-        string? message = null;
-
-        while (element.Read())
-        {
-            if (element.NodeType != XmlNodeType.Element)
-            {
-                continue;
-            }
-
-            switch (element.LocalName)
-            {
-                case "failure" or "error" when outcome != TestOutcome.Failed:
-                    outcome = TestOutcome.Failed;
-                    rawOutcome = "failed";
-                    message = Truncate(element.GetAttribute("message") ?? element.ReadElementContentAsString());
-                    break;
-                case "skipped" when outcome == TestOutcome.Passed:
-                    outcome = TestOutcome.Skipped;
-                    rawOutcome = "skipped";
-                    break;
-            }
-        }
-
-        return new TestCaseResult(name, outcome, duration, message, rawOutcome);
-    }
+    private static OperationResult<IReadOnlyList<TestCaseResult>> LimitExceeded() =>
+        OperationResult<IReadOnlyList<TestCaseResult>>.Failure(ErrorCodes.LimitExceeded, $"The test report has more than {MaxCases} cases.");
 
     private static TestOutcome MapTrxOutcome(string outcome) => outcome switch
     {
@@ -206,6 +159,198 @@ public static class TestResultReader
             ? TimeSpan.FromSeconds(seconds)
             : null;
 
+    /// <summary>Trimmed text, or null when it is missing or blank.</summary>
+    private static string? Nonempty(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
     private static string? Truncate(string? text) =>
         text is null || text.Length <= MaxMessageLength ? text : text[..MaxMessageLength];
+
+    /// <summary>
+    /// Single forward pass over the report. Open cases are kept on a stack keyed by element depth, so a TRX row's own
+    /// <c>Output</c> is never confused with a nested row's, and text is collected only from the element that owns it.
+    /// </summary>
+    private sealed class ReportWalker(TestResultFormat format)
+    {
+        private readonly List<CaseFrame> _open = [];
+        private CaseFrame? _textOwner;
+        private int _textDepth;
+        private StringBuilder? _text;
+
+        public List<TestCaseResult> Cases { get; } = [];
+
+        public void Start(XmlReader reader)
+        {
+            if (format == TestResultFormat.Trx)
+            {
+                StartTrx(reader);
+            }
+            else
+            {
+                StartJUnit(reader);
+            }
+        }
+
+        /// <summary>Returns false when the case bound is exceeded.</summary>
+        public bool End(int depth)
+        {
+            if (_textOwner is not null && depth == _textDepth)
+            {
+                _textOwner.Collected = _text?.ToString();
+                _textOwner = null;
+                _text = null;
+            }
+
+            if (_open.Count == 0)
+            {
+                return true;
+            }
+
+            var top = _open[^1];
+            if (depth == top.Depth + 2)
+            {
+                top.InErrorInfo = false;
+            }
+
+            if (depth != top.Depth)
+            {
+                return true;
+            }
+
+            _open.RemoveAt(_open.Count - 1);
+            if (_open.Count > 0)
+            {
+                _open[^1].HasNestedRows = true;
+            }
+
+            // A row with nested rows stands for its inner rows, which are emitted on their own.
+            return top.HasNestedRows || Emit(top);
+        }
+
+        public void Text(string value, int depth)
+        {
+            if (_text is null || depth != _textDepth + 1)
+            {
+                return;
+            }
+
+            var room = MaxMessageLength - _text.Length;
+            if (room > 0)
+            {
+                _text.Append(value, 0, Math.Min(room, value.Length));
+            }
+        }
+
+        private void StartTrx(XmlReader reader)
+        {
+            var depth = reader.Depth;
+            if (reader.LocalName == "UnitTestResult")
+            {
+                var raw = reader.GetAttribute("outcome") ?? string.Empty;
+                _open.Add(new CaseFrame(depth, reader.GetAttribute("testName") ?? string.Empty, MapTrxOutcome(raw), ParseTrxDuration(reader.GetAttribute("duration")), raw));
+                return;
+            }
+
+            if (_open.Count == 0)
+            {
+                return;
+            }
+
+            var top = _open[^1];
+            if (reader.LocalName == "ErrorInfo" && depth == top.Depth + 2)
+            {
+                top.InErrorInfo = true;
+            }
+            else if (reader.LocalName == "Message" && depth == top.Depth + 3 && top.InErrorInfo)
+            {
+                // Only Output/ErrorInfo/Message is a failure message; TextMessages hold test output for passing runs too.
+                BeginText(top, depth);
+            }
+        }
+
+        private void StartJUnit(XmlReader reader)
+        {
+            var depth = reader.Depth;
+            if (reader.LocalName == "testcase")
+            {
+                var name = reader.GetAttribute("name") ?? string.Empty;
+                var classname = reader.GetAttribute("classname");
+                if (!string.IsNullOrEmpty(classname))
+                {
+                    name = $"{classname}.{name}";
+                }
+
+                _open.Add(new CaseFrame(depth, name, TestOutcome.Passed, ParseJUnitTime(reader.GetAttribute("time")), "passed"));
+                return;
+            }
+
+            if (_open.Count == 0 || depth != _open[^1].Depth + 1)
+            {
+                return;
+            }
+
+            var top = _open[^1];
+            switch (reader.LocalName)
+            {
+                case "failure" or "error" when top.Outcome != TestOutcome.Failed:
+                    top.Outcome = TestOutcome.Failed;
+                    top.RawOutcome = "failed";
+                    top.MessageAttribute = reader.GetAttribute("message");
+                    BeginText(top, depth);
+                    break;
+                case "skipped" when top.Outcome == TestOutcome.Passed:
+                    top.Outcome = TestOutcome.Skipped;
+                    top.RawOutcome = "skipped";
+                    break;
+            }
+        }
+
+        private void BeginText(CaseFrame owner, int depth)
+        {
+            if (_textOwner is not null)
+            {
+                return;
+            }
+
+            _textOwner = owner;
+            _textDepth = depth;
+            _text = new StringBuilder();
+        }
+
+        private bool Emit(CaseFrame frame)
+        {
+            if (Cases.Count == MaxCases)
+            {
+                return false;
+            }
+
+            var message = Nonempty(frame.MessageAttribute) ?? Nonempty(frame.Collected);
+            Cases.Add(new TestCaseResult(frame.Name, frame.Outcome, frame.Duration, Truncate(message), frame.RawOutcome));
+            return true;
+        }
+    }
+
+    /// <summary>A case element whose children are still being read.</summary>
+    private sealed class CaseFrame(int depth, string name, TestOutcome outcome, TimeSpan? duration, string rawOutcome)
+    {
+        public int Depth { get; } = depth;
+
+        public string Name { get; } = name;
+
+        public TestOutcome Outcome { get; set; } = outcome;
+
+        public TimeSpan? Duration { get; } = duration;
+
+        public string RawOutcome { get; set; } = rawOutcome;
+
+        /// <summary>The <c>message</c> attribute of a JUnit failure; preferred over <see cref="Collected"/> when non-blank.</summary>
+        public string? MessageAttribute { get; set; }
+
+        /// <summary>Direct text of the message element (TRX <c>Message</c>, JUnit <c>failure</c>/<c>error</c>).</summary>
+        public string? Collected { get; set; }
+
+        public bool InErrorInfo { get; set; }
+
+        public bool HasNestedRows { get; set; }
+    }
 }

@@ -7,8 +7,9 @@ namespace Gerris.Tools.Tests.Testing;
 
 /// <summary>
 /// G-220: TRX and JUnit result fixtures map to pass/fail/skip, duration and failure message. The first two TRX rows are
-/// copied from <c>dotnet test --logger trx</c> output; the failed, skipped and inconclusive rows, and all JUnit
-/// documents, are hand-shaped to the documented schemas because no failing run or JUnit producer was available.
+/// copied from <c>dotnet test --logger trx</c> output; the failed, skipped and DataRow shapes are in the real
+/// fixture <c>Fixtures/dotnet-test-failing.trx</c>. The nested <c>InnerResults</c> rows, the inconclusive row and all
+/// JUnit documents are hand-shaped to the documented schemas because no producer for them was available.
 /// </summary>
 [TestClass]
 public sealed class TestResultReaderTests
@@ -199,6 +200,100 @@ public sealed class TestResultReaderTests
         var result = TestResultReader.ReadFile(temp.PathOf("absent.trx"), TestResultFormat.Trx);
 
         Assert.AreEqual(ErrorCodes.NotFound, result.Error?.Code);
+    }
+
+    [TestMethod]
+    public void Parse_TrxTextMessagesOnPassingRow_IsNotAFailureMessage()
+    {
+        var trx = """
+            <TestRun><Results>
+              <UnitTestResult testName="Logs" outcome="Passed" duration="00:00:00.1">
+                <Output>
+                  <TextMessages><Message>informational output</Message></TextMessages>
+                </Output>
+              </UnitTestResult>
+            </Results></TestRun>
+            """;
+
+        var passed = Parse(trx, TestResultFormat.Trx).Single();
+
+        Assert.AreEqual(TestOutcome.Passed, passed.Outcome);
+        Assert.IsNull(passed.FailureMessage);
+    }
+
+    [TestMethod]
+    public void Parse_TrxDataDrivenRow_ReturnsInnerRowsAndNotTheParent()
+    {
+        var trx = """
+            <TestRun><Results>
+              <UnitTestResult testName="Adds" outcome="Failed" duration="00:00:00.5">
+                <Output><ErrorInfo><Message>parent summary</Message></ErrorInfo></Output>
+                <InnerResults>
+                  <UnitTestResult testName="Adds (1,2)" outcome="Passed" duration="00:00:00.1" />
+                  <UnitTestResult testName="Adds (2,2)" outcome="Failed" duration="00:00:00.2">
+                    <Output><ErrorInfo><Message>expected 4</Message></ErrorInfo></Output>
+                  </UnitTestResult>
+                </InnerResults>
+              </UnitTestResult>
+            </Results></TestRun>
+            """;
+
+        var cases = Parse(trx, TestResultFormat.Trx);
+
+        Assert.AreEqual(2, cases.Count);
+        Assert.AreEqual("Adds (1,2)", cases[0].Name);
+        Assert.AreEqual(TestOutcome.Passed, cases[0].Outcome);
+        Assert.AreEqual("Adds (2,2)", cases[1].Name);
+        Assert.AreEqual(TestOutcome.Failed, cases[1].Outcome);
+        Assert.AreEqual("expected 4", cases[1].FailureMessage);
+    }
+
+    [TestMethod]
+    public void Parse_JUnitFailureWithChildElements_KeepsTextAndFollowingCase()
+    {
+        var junit = """
+            <testsuite>
+              <testcase name="Broken" time="0.1">
+                <failure><![CDATA[boom]]><detail>stack line</detail></failure>
+              </testcase>
+              <testcase name="Next" time="0.2" />
+            </testsuite>
+            """;
+
+        var cases = Parse(junit, TestResultFormat.JUnit);
+
+        Assert.AreEqual(2, cases.Count);
+        Assert.AreEqual("boom", cases[0].FailureMessage);
+        Assert.AreEqual("Next", cases[1].Name);
+        Assert.AreEqual(TestOutcome.Passed, cases[1].Outcome);
+    }
+
+    [TestMethod]
+    public void Parse_JUnitEmptyMessageAttribute_FallsBackToElementText()
+    {
+        var junit = """<testsuite><testcase name="Empty"><failure message="">from text</failure></testcase></testsuite>""";
+
+        Assert.AreEqual("from text", Parse(junit, TestResultFormat.JUnit).Single().FailureMessage);
+    }
+
+    [TestMethod]
+    public void ReadFile_RealFailingDotnetTestTrx_MapsFailedSkippedAndDataRows()
+    {
+        var path = Path.Combine(RepoPaths.Root, "tests", "Gerris.Tools.Tests", "Testing", "Fixtures", "dotnet-test-failing.trx");
+
+        var cases = TestResultReader.ReadFile(path, TestResultFormat.Trx).Value;
+        var byName = cases.ToDictionary(c => c.Name);
+
+        Assert.AreEqual(5, cases.Count);
+        Assert.AreEqual(2, cases.Count(c => c.Outcome == TestOutcome.Failed));
+        Assert.AreEqual(2, cases.Count(c => c.Outcome == TestOutcome.Passed));
+        Assert.AreEqual(TestOutcome.Skipped, byName["Skipped_Ignored"].Outcome);
+        Assert.AreEqual("not yet", byName["Skipped_Ignored"].FailureMessage);
+        Assert.IsNull(byName["Passes_WithOutput"].FailureMessage);
+        Assert.AreEqual(TimeSpan.FromTicks(91785), byName["Passes_WithOutput"].Duration);
+        StringAssert.Contains(byName["Fails_WithMessage"].FailureMessage, "expected one");
+        StringAssert.Contains(byName["Adds_DataDriven (2,2,5)"].FailureMessage, "expected: 5");
+        Assert.AreEqual(TestOutcome.Passed, byName["Adds_DataDriven (1,2,3)"].Outcome);
     }
 
     private static IReadOnlyList<TestCaseResult> Parse(string document, TestResultFormat format)
