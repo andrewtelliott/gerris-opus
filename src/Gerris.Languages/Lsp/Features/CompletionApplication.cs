@@ -33,9 +33,11 @@ internal static class CompletionApplication
 {
     /// <summary>
     /// Builds the batch for <paramref name="item"/> from the list's snapshot. Fails when an LSP range does not map onto
-    /// the snapshot (<see cref="ErrorCodes.InvalidArgument"/>) or the snippet is malformed.
+    /// the snapshot (<see cref="ErrorCodes.InvalidArgument"/>) or the snippet is malformed. Line breaks in the inserted
+    /// and additional text (LF, CRLF or CR from the server) are converted to <paramref name="newline"/>, so the document
+    /// keeps its newline setting; the caret and placeholders are computed on the converted text.
     /// </summary>
-    public static OperationResult<CompletionPlan> Plan(CompletionOutcome outcome, CompletionItemResult item, CompletionInsertMode mode)
+    public static OperationResult<CompletionPlan> Plan(CompletionOutcome outcome, CompletionItemResult item, CompletionInsertMode mode, string newline)
     {
         var snapshot = outcome.Snapshot;
         TextRange main;
@@ -57,7 +59,7 @@ internal static class CompletionApplication
             main = TextRange.FromBounds(WordStart(snapshot, outcome.CaretOffset), outcome.CaretOffset);
         }
 
-        string newText = item.InsertText;
+        string newText = ToNewlines(item.InsertText, newline);
         int caretInText = newText.Length;
         IReadOnlyList<SnippetPlaceholder> stops = [];
         if (item.IsSnippet)
@@ -83,10 +85,11 @@ internal static class CompletionApplication
                 return converted.Error!;
             }
 
-            edits.Add(new TextEdit(converted.Value, additional.NewText));
+            string additionalText = ToNewlines(additional.NewText, newline);
+            edits.Add(new TextEdit(converted.Value, additionalText));
             if (converted.Value.End <= main.Start)
             {
-                shift += additional.NewText.Length - converted.Value.Length;
+                shift += additionalText.Length - converted.Value.Length;
             }
         }
 
@@ -106,7 +109,7 @@ internal static class CompletionApplication
     /// </summary>
     public static OperationResult<CompletionApplied> Apply(Document document, CompletionOutcome outcome, CompletionItemResult item, CompletionInsertMode mode)
     {
-        var plan = Plan(outcome, item, mode);
+        var plan = Plan(outcome, item, mode, document.Format.NewlineText);
         if (!plan.IsSuccess)
         {
             return plan.Error!;
@@ -119,6 +122,20 @@ internal static class CompletionApplication
         }
 
         return OperationResult<CompletionApplied>.Success(new CompletionApplied(change.Value, plan.Value.CaretOffset, plan.Value.Placeholders));
+    }
+
+    /// <summary>
+    /// Replaces each LF, CRLF or CR in <paramref name="text"/> with <paramref name="newline"/>. Text without a line break is
+    /// returned unchanged, without a copy.
+    /// </summary>
+    private static string ToNewlines(string text, string newline)
+    {
+        if (text.IndexOfAny(['\r', '\n']) < 0)
+        {
+            return text;
+        }
+
+        return text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", newline);
     }
 
     /// <summary>The start of the identifier that ends at <paramref name="caret"/>. It is the caret when no identifier precedes it.</summary>

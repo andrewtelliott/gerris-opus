@@ -1,3 +1,4 @@
+using Gerris.Core.Results;
 using Gerris.TestKit;
 using Gerris.Tools.Git;
 
@@ -83,8 +84,9 @@ public sealed class GitHardeningIntegrationTests
         CollectionAssert.AreEqual(cleanHistory, hostileHistory);
 
         await GitIndex.StageAsync(hostile, repo.Root, ["a.txt"]);
+        // The user's commit.gpgSign policy is honored, so the commit fails on the missing gpg program.
         var commit = await GitCommits.CreateAsync(hostile, repo.Root, "second");
-        Assert.IsTrue(commit.IsSuccess, commit.ToString());
+        Assert.AreEqual(ErrorCodes.ProviderFailure, commit.Error!.Code);
 
         Assert.IsFalse(File.Exists(marker), "A hook named by the user configuration ran.");
     }

@@ -98,7 +98,7 @@ internal static class LocationFeature
         var items = new List<FeatureLocation>(locations.Value.Locations.Count);
         foreach (var location in locations.Value.Locations)
         {
-            items.Add(new FeatureLocation(location, IsExternal(location, root)));
+            items.Add(new FeatureLocation(location, IsExternal(location.Target, root)));
         }
 
         return OperationResult<LocationSet>.Success(new LocationSet(items, locations.Value.DroppedItems));
@@ -113,8 +113,9 @@ internal static class LocationFeature
         _ => ("textDocument/references", "referencesProvider"),
     };
 
-    private static bool IsExternal(LspLocation location, WorkspaceRoot root) =>
-        location.Target.FilePath is not { } file || !file.TryGetRelativeTo(root.Path, root.Rules, out _);
+    /// <summary>True when <paramref name="target"/> is not a file inside <paramref name="root"/> (a non-file URI or a file outside it).</summary>
+    internal static bool IsExternal(LspDocumentUri target, WorkspaceRoot root) =>
+        target.FilePath is not { } file || !file.TryGetRelativeTo(root.Path, root.Rules, out _);
 
     private static void WriteReferenceContext(Utf8JsonWriter writer, bool includeDeclaration)
     {

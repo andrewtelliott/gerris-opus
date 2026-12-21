@@ -103,9 +103,26 @@ public sealed class CompletionApplicationTests
         var document = FeatureSession.OpenDocument("p");
         var item = FeatureSession.Item("""{"label":"p","insertText":"a${1","insertTextFormat":2}""");
 
-        var result = CompletionApplication.Plan(Outcome(document, 1), item, CompletionInsertMode.Insert);
+        var result = CompletionApplication.Plan(Outcome(document, 1), item, CompletionInsertMode.Insert, "\n");
 
         Assert.AreEqual(ErrorCodes.ProviderFailure, result.Error!.Code);
+    }
+
+    [TestMethod]
+    public void Apply_ServerLineBreaksInCrlfDocument_ConvertsToCrlfAndShiftsCaretAndPlaceholders()
+    {
+        var document = FeatureSession.OpenDocument("foo");
+        document.Format = new DocumentFormat(TextEncodingKind.Utf8, NewlineKind.CrLf);
+        var item = FeatureSession.Item("""
+            {"label":"bar","insertText":"a\nb${1:x}","insertTextFormat":2,
+             "additionalTextEdits":[{"newText":"using X;\r\n","range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}}}]}
+            """);
+
+        var applied = CompletionApplication.Apply(document, Outcome(document, 3), item, CompletionInsertMode.Insert).Value;
+
+        Assert.AreEqual("using X;\r\na\r\nbx", document.Current.Snapshot.GetText());
+        Assert.AreEqual(TextRange.FromStartLength(14, 1), applied.Placeholders[0]);
+        Assert.AreEqual(15, applied.CaretOffset);
     }
 
     [TestMethod]

@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Gerris.Core.Commands;
+using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Desktop.Editing;
@@ -30,6 +31,7 @@ internal sealed class GitPanel : DockPanel
     public const string CommitCommand = "gerris.git.commit";
     public const string SwitchBranchCommand = "gerris.git.switch-branch";
     public const string CreateBranchCommand = "gerris.git.create-branch";
+    public const string TrustFolderCommand = "gerris.git.trust-folder";
 
     /// <summary>Most rows shown per list; the header says how many were hidden.</summary>
     public const int MaxRowsPerGroup = 1000;
@@ -116,6 +118,7 @@ internal sealed class GitPanel : DockPanel
     }
 
     internal Button RefreshButton { get; private set; } = null!;
+    internal Button TrustButton { get; private set; } = null!;
     internal Button StageButton { get; private set; } = null!;
     internal Button UnstageButton { get; private set; } = null!;
     internal Button CommitButton { get; private set; } = null!;
@@ -204,6 +207,7 @@ internal sealed class GitPanel : DockPanel
         Register(CommitCommand, "Git: Commit");
         Register(SwitchBranchCommand, "Git: Switch Branch");
         Register(CreateBranchCommand, "Git: Create Branch");
+        Register(TrustFolderCommand, "Git: Trust This Folder");
     }
 
     private void Register(string id, string title)
@@ -230,6 +234,7 @@ internal sealed class GitPanel : DockPanel
             CommitCommand => await CommitAsync(request, token).ConfigureAwait(false),
             SwitchBranchCommand => await SwitchBranchAsync(request, token).ConfigureAwait(false),
             CreateBranchCommand => await CreateBranchAsync(request, token).ConfigureAwait(false),
+            TrustFolderCommand => await TrustFolderAsync(request, token).ConfigureAwait(false),
             _ => OperationResult.Success(),
         };
         await _dispatcher.InvokeAsync(() => { _actionError = outcome.IsSuccess ? null : outcome.Error.Message; });
@@ -247,7 +252,8 @@ internal sealed class GitPanel : DockPanel
         Selected(_staged),
         _commitMessage.Text ?? string.Empty,
         (_branches.SelectedItem as GitItem)?.Key,
-        _newBranch.Text?.Trim() ?? string.Empty);
+        _newBranch.Text?.Trim() ?? string.Empty,
+        _workspace?.Root);
 
     private async Task<OperationResult<Unit>> StageAsync(Request request, CancellationToken ct)
     {
@@ -258,6 +264,11 @@ internal sealed class GitPanel : DockPanel
         if (request.Stageable.Count == 0)
         {
             return Empty("Select files to stage.");
+        }
+        var gate = await TrustGateAsync(root, request, GitTrustedOperation.Stage, ct).ConfigureAwait(false);
+        if (!gate.IsSuccess)
+        {
+            return gate.Error;
         }
         return await GitIndex.StageAsync(_git, root, request.Stageable, ct).ConfigureAwait(false);
     }
@@ -281,7 +292,7 @@ internal sealed class GitPanel : DockPanel
         {
             return NotRepository();
         }
-        var result = await GitWorkspaceView.CommitAsync(_git, root, request.Prefix, request.Message, ct).ConfigureAwait(false);
+        var result = await GitWorkspaceView.CommitAsync(_git, root, request.Prefix, request.Message, IsTrusted(request), ct).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
             return result.Error;
@@ -299,6 +310,11 @@ internal sealed class GitPanel : DockPanel
         if (request.Branch is not { } branch)
         {
             return Empty("Select a branch to switch to.");
+        }
+        var gate = await TrustGateAsync(root, request, GitTrustedOperation.Switch, ct).ConfigureAwait(false);
+        if (!gate.IsSuccess)
+        {
+            return gate.Error;
         }
         var result = await GitBranches.SwitchAsync(_git, root, branch, ct).ConfigureAwait(false);
         if (result.IsSuccess)
@@ -326,7 +342,31 @@ internal sealed class GitPanel : DockPanel
         {
             return Empty("Type a name for the new branch.");
         }
+        var gate = await TrustGateAsync(root, request, GitTrustedOperation.CreateBranch, ct).ConfigureAwait(false);
+        if (!gate.IsSuccess)
+        {
+            return gate.Error;
+        }
         return await GitBranches.CreateAsync(_git, root, request.NewBranch, ct).ConfigureAwait(false);
+    }
+
+    private bool IsTrusted(Request request) => request.Workspace is { } workspace && _engine.IsTrusted(workspace);
+
+    private Task<OperationResult<Unit>> TrustGateAsync(string root, Request request, GitTrustedOperation operation, CancellationToken ct) =>
+        GitHooks.RequireTrustAsync(_git, root, IsTrusted(request), operation, ct);
+
+    /// <summary>Grants trust to the current workspace after the user asked for it. Nothing else trusts it.</summary>
+    private async Task<OperationResult<Unit>> TrustFolderAsync(Request request, CancellationToken ct)
+    {
+        if (request.Workspace is not { } workspace)
+        {
+            return NotRepository();
+        }
+        if (_engine.Trust is not { } store)
+        {
+            return OperationResult<Unit>.Failure(ErrorCodes.InvalidState, "Folder trust storage is not available.");
+        }
+        return await Task.Run(() => store.Grant(workspace), ct).ConfigureAwait(false);
     }
 
     private void OnWorkspaceChanged(Workspace? workspace)
@@ -372,13 +412,14 @@ internal sealed class GitPanel : DockPanel
     private async Task RefreshAsync()
     {
         var root = _workspace?.Root.Path.Value;
+        var workspace = _workspace?.Root;
         var generation = ++_generation;
         _loadCts?.Cancel();
         var cts = _loadCts = new CancellationTokenSource();
         GitView view;
         try
         {
-            view = await Task.Run(() => LoadAsync(root, cts.Token), cts.Token).ConfigureAwait(false);
+            view = await Task.Run(() => LoadAsync(root, workspace, cts.Token), cts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -393,7 +434,7 @@ internal sealed class GitPanel : DockPanel
         });
     }
 
-    private async Task<GitView> LoadAsync(string? root, CancellationToken ct)
+    private async Task<GitView> LoadAsync(string? root, WorkspaceRoot? workspace, CancellationToken ct)
     {
         if (root is null)
         {
@@ -410,10 +451,13 @@ internal sealed class GitPanel : DockPanel
                 return GitView.Unavailable(root, "Git could not answer", repo.Error?.Message);
         }
 
-        var status = await GitWorkspaceView.StatusAsync(_git, root, repo.WorkspacePrefix, ct).ConfigureAwait(false);
+        var trusted = workspace is not null && _engine.IsTrusted(workspace);
+        var status = await GitWorkspaceView.StatusAsync(_git, root, repo.WorkspacePrefix, trusted, ct).ConfigureAwait(false);
         if (!status.IsSuccess)
         {
-            return GitView.Unavailable(root, "Git status failed", status.Error.Message);
+            return status.Error.Details?.GetValueOrDefault("reason") == GitHooks.UntrustedReason
+                ? GitView.Untrusted(root, status.Error.Message)
+                : GitView.Unavailable(root, "Git status failed", status.Error.Message);
         }
         var branches = await GitBranches.ListAsync(_git, root, ct).ConfigureAwait(false);
 
@@ -479,6 +523,7 @@ internal sealed class GitPanel : DockPanel
         try
         {
             _summary.Text = view.Summary;
+            TrustButton.IsVisible = view.NeedsTrust;
             _message.Text = _actionError ?? _watchError ?? view.Message ?? string.Empty;
             _stagedHeader.Text = Header("Staged", view.Staged);
             _unstagedHeader.Text = Header("Unstaged", view.Unstaged);
@@ -548,6 +593,7 @@ internal sealed class GitPanel : DockPanel
         _diffCts?.Cancel();
         var generation = ++_diffGeneration;
         var root = _view.Root;
+        var workspace = _workspace?.Root;
         if (root is null || paths.Count == 0)
         {
             SetDiff([], null);
@@ -559,16 +605,18 @@ internal sealed class GitPanel : DockPanel
             return;
         }
         var cts = _diffCts = new CancellationTokenSource();
-        _ = LoadDiffAsync(root, scope, paths, generation, cts.Token);
+        _ = LoadDiffAsync(root, workspace, scope, paths, generation, cts.Token);
     }
 
-    private async Task LoadDiffAsync(string root, GitDiffScope scope, IReadOnlyList<string> paths, int generation, CancellationToken ct)
+    private async Task LoadDiffAsync(string root, WorkspaceRoot? workspace, GitDiffScope scope, IReadOnlyList<string> paths, int generation, CancellationToken ct)
     {
         List<DiffLine> lines;
         string? note;
         try
         {
-            var patch = await Task.Run(() => GitWorkspaceView.PatchAsync(_git, root, scope, null, paths, ct), ct).ConfigureAwait(false);
+            var patch = await Task.Run(
+                () => GitWorkspaceView.PatchAsync(_git, root, scope, null, paths, workspace is not null && _engine.IsTrusted(workspace), ct),
+                ct).ConfigureAwait(false);
             lines = patch.IsSuccess ? ToDiffLines(patch.Value.Text) : [];
             note = patch.IsSuccess ? null : patch.Error.Message;
         }
@@ -650,8 +698,10 @@ internal sealed class GitPanel : DockPanel
     private Control BuildHeader()
     {
         RefreshButton = MakeButton("Refresh", RefreshCommand);
+        TrustButton = MakeButton("Trust this folder", TrustFolderCommand);
+        TrustButton.IsVisible = false;
         var header = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2, Margin = new Thickness(8, 4) };
-        var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _summary, RefreshButton } };
+        var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _summary, RefreshButton, TrustButton } };
         header.Children.Add(top);
         header.Children.Add(_message);
         DockPanel.SetDock(header, Dock.Top);
@@ -812,7 +862,8 @@ internal sealed class GitPanel : DockPanel
         IReadOnlyList<string> Staged,
         string Message,
         string? Branch,
-        string NewBranch);
+        string NewBranch,
+        WorkspaceRoot? Workspace);
 
     private sealed record GitView(
         string? Root,
@@ -824,11 +875,16 @@ internal sealed class GitPanel : DockPanel
         GitGroup Staged,
         GitGroup Unstaged,
         GitGroup Untracked,
-        GitGroup Branches)
+        GitGroup Branches,
+        bool NeedsTrust = false)
     {
         public static readonly GitView NoFolder = Unavailable(null, "No folder is open", null);
 
         public static GitView Unavailable(string? root, string summary, string? message) =>
             new(root, false, null, null, summary, message, GitGroup.Empty, GitGroup.Empty, GitGroup.Empty, GitGroup.Empty);
+
+        /// <summary>The workspace's repository runs code that the user has not trusted; the panel offers the trust action.</summary>
+        public static GitView Untrusted(string root, string message) =>
+            new(root, false, null, null, "Untrusted repository", message, GitGroup.Empty, GitGroup.Empty, GitGroup.Empty, GitGroup.Empty, NeedsTrust: true);
     }
 }
