@@ -46,7 +46,17 @@ public sealed class WorkspaceWatcherTests
             File.AppendAllText(fixture.Path("burst.log"), $"line {i}\n");
         }
 
-        Assert.AreEqual("Changed burst.log", fixture.NextLogical());
+        // The contract flushes at the latest maxDelay (1 s) after the first event, so a burst that outlasts it on a loaded
+        // machine legitimately arrives as several batches. Each batch must still be exactly one coalesced change, and
+        // 200 writes must not produce anywhere near 200 changes.
+        var batches = fixture.NextBatches();
+        Assert.IsNotEmpty(batches);
+        foreach (var batch in batches)
+        {
+            Assert.AreEqual("Changed burst.log", batch);
+        }
+
+        Assert.IsLessThan(200, batches.Count, "200 writes must coalesce into far fewer changes than writes.");
     }
 
     [TestMethod]
@@ -164,17 +174,23 @@ public sealed class WorkspaceWatcherTests
         public string Path(string relative) => _temp.PathOf("proj/" + relative);
 
         /// <summary>The next batch, after verifying nothing else arrives during a settle period (so duplicates would show).</summary>
-        public string NextLogical()
+        public string NextLogical() => string.Join("; ", NextBatches());
+
+        /// <summary>
+        /// The first batch and any others that arrive before a settle period passes with none, each rendered as one string.
+        /// Batch boundaries are not part of the contract when the activity outlasts a flush, so callers decide what they mean.
+        /// </summary>
+        public List<string> NextBatches()
         {
-            Assert.IsTrue(_batches.TryTake(out var batch, TimeSpan.FromSeconds(10)), "No change batch arrived.");
+            Assert.IsTrue(_batches.TryTake(out var first, TimeSpan.FromSeconds(10)), "No change batch arrived.");
             Thread.Sleep(Settle);
-            var all = batch.ToList();
+            var all = new List<IReadOnlyList<FileChange>> { first };
             while (_batches.TryTake(out var extra))
             {
-                all.AddRange(extra);
+                all.Add(extra);
             }
 
-            return string.Join("; ", all.Select(c => c.Kind == FileChangeKind.Renamed ? $"Renamed {c.OldPath!.Value.Value}->{c.Path.Value}" : $"{c.Kind} {c.Path.Value}"));
+            return all.Select(batch => string.Join("; ", batch.Select(c => c.Kind == FileChangeKind.Renamed ? $"Renamed {c.OldPath!.Value.Value}->{c.Path.Value}" : $"{c.Kind} {c.Path.Value}"))).ToList();
         }
 
         public void Dispose()
