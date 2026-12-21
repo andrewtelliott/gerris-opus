@@ -1,0 +1,7 @@
+{
+  "id": "less",
+  "name": "Less",
+  "extensions": [".less"],
+  "comments": { "line": "//", "block": { "start": "/*", "end": "*/" } },
+  "indentation": { "increaseAfter": ["{"], "decreaseBefore": ["}"] }
+}

@@ -39,15 +39,20 @@ public sealed class FallbackHighlighterTests
             }
             else
             {
-                Assert.AreEqual("plaintext", language.Id, "Only plain text may be left without any coloring engine.");
+                Assert.Contains(language.Id, NoBundledGrammar, "Only languages without a bundled grammar may be left uncolored.");
                 Assert.AreEqual(HighlightEngine.Plain, selection.Engine);
             }
         }
 
         textMate.Sort(StringComparer.Ordinal);
-        CollectionAssert.AreEqual(new[] { "dockerfile", "markdown", "xml", "yaml" }, textMate);
+        CollectionAssert.AreEqual(
+            new[] { "dockerfile", "dotenv", "gitignore", "ini", "less", "makefile", "markdown", "msbuild", "powershell", "scss", "slnx", "solution", "sql", "toml", "xml", "xslt", "yaml" },
+            textMate);
         Assert.IsEmpty(store.Loaded, "Selecting an engine must not keep any Tree-sitter grammar loaded.");
     }
+
+    /// <summary>Shipped languages with neither a Tree-sitter grammar nor a TextMate grammar in TextMateSharp.Grammars 2.0.3.</summary>
+    private static readonly string[] NoBundledGrammar = ["plaintext", "sass", "vue"];
 
     [TestMethod]
     public void TokenizeLine_LanguageWithoutTreeSitterGrammar_YieldsKeywordStringAndCommentSpans()

@@ -66,8 +66,8 @@ public sealed class FallbackLineState
 /// <summary>
 /// Chooses how a language is colored and colors the languages Tree-sitter does not cover. Order: the definition's
 /// Tree-sitter grammar when it loads; else the TextMate grammar bundled for the language id (TextMateSharp.Grammars
-/// uses the same VS Code language ids as the shipped definitions); else plain text. A missing or broken grammar
-/// is never an exception: the selection falls back and carries the reason.
+/// uses the same VS Code language ids as the shipped definitions, except those in <see cref="TextMateLanguageIds"/>);
+/// else plain text. A missing or broken grammar is never an exception: the selection falls back and carries the reason.
 /// TextMate data is loaded on first need and kept; a language that never falls back costs nothing. Thread-safe:
 /// the TextMate interpreter is not, so all its work runs under one lock.
 /// </summary>
@@ -76,13 +76,23 @@ public sealed class FallbackHighlighter(GrammarStore grammars)
     public const string UnknownLanguage = "unknown_language";
     public const string TextMateUnavailable = "textmate_unavailable";
 
+    /// <summary>Definitions whose TextMate grammar is bundled under another VS Code language id (a scope mapping).</summary>
+    private static readonly Dictionary<string, string> TextMateLanguageIds = new(StringComparer.Ordinal)
+    {
+        ["msbuild"] = "xml",
+        ["slnx"] = "xml",
+        ["xslt"] = "xsl",
+        ["dotenv"] = "ini",
+        ["gitignore"] = "ignore",
+    };
+
     /// <summary>Longer lines (minified files) are left uncolored and do not change the line state.</summary>
     public const int MaxLineLength = 20_000;
 
     private static readonly TimeSpan LineTimeLimit = TimeSpan.FromMilliseconds(500);
 
     private readonly Lock _gate = new();
-    private RegistryOptions? _bundled;
+    private GerrisTextMateGrammars? _bundled;
     private TextMateRegistry? _registry;
 
     /// <summary>Selects the engine for a language id; an id the registry does not know is plain text with a reason.</summary>
@@ -118,7 +128,7 @@ public sealed class FallbackHighlighter(GrammarStore grammars)
             reason = lease.Error;
         }
 
-        var textMate = LoadTextMate(language.Id, out var failure);
+        var textMate = LoadTextMate(TextMateLanguageIds.GetValueOrDefault(language.Id, language.Id), out var failure);
         if (textMate is not null)
         {
             return new HighlightSelection(language.Id, HighlightEngine.TextMate, reason, textMate);
@@ -201,12 +211,12 @@ public sealed class FallbackHighlighter(GrammarStore grammars)
                 if (_registry is null)
                 {
                     // The theme is required by the interpreter and otherwise unused: categories come from scopes.
-                    var bundled = new RegistryOptions(ThemeName.Light);
+                    var bundled = new GerrisTextMateGrammars();
                     _registry = new TextMateRegistry(bundled);
                     _bundled = bundled;
                 }
 
-                var scope = _bundled!.GetScopeByLanguageId(languageId);
+                var scope = _bundled!.ScopeFor(languageId);
                 if (scope is null)
                 {
                     return null;
