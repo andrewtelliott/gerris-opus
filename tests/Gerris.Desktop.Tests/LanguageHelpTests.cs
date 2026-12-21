@@ -224,6 +224,7 @@ public sealed class LanguageHelpTests
             UiSession.Pump();
             Assert.IsTrue(shell.Tabs.Open("a.demo").IsSuccess);
             shell.Editor.TextArea.Focus();
+            shell.Editor.Session!.Select(new TextSelection(17, 17));
             var published = NextDiagnosticsChange(engine);
 
             shell.KeyTextInput("x");
@@ -231,7 +232,7 @@ public sealed class LanguageHelpTests
             await published.Task.WaitAsync(Timeout);
             await shell.Language.LastRequest.WaitAsync(Timeout);
             UiSession.Pump();
-
+            await WaitForRowsAsync(shell.Language.Ui.Diagnostics, 1);
             var rows = shell.Language.Ui.Diagnostics.Visible;
             Assert.AreEqual(1, rows.Count, "the server's one diagnostic is listed");
             Assert.AreEqual("broken", rows[0].Message);
@@ -255,12 +256,13 @@ public sealed class LanguageHelpTests
             UiSession.Pump();
             Assert.IsTrue(shell.Tabs.Open("a.demo").IsSuccess);
             shell.Editor.TextArea.Focus();
+            shell.Editor.Session!.Select(new TextSelection(17, 17));
             var published = NextDiagnosticsChange(engine);
             shell.KeyTextInput("x");
             UiSession.Pump();
             await published.Task.WaitAsync(Timeout);
             await shell.Language.LastRequest.WaitAsync(Timeout);
-            UiSession.Pump();
+            await WaitForRowsAsync(shell.Language.Ui.Diagnostics, 1);
 
             shell.Language.Ui.Diagnostics.List.SelectedIndex = 0;
             UiSession.Pump();
@@ -286,22 +288,81 @@ public sealed class LanguageHelpTests
             UiSession.Pump();
             Assert.IsTrue(shell.Tabs.Open("a.demo").IsSuccess);
             shell.Editor.TextArea.Focus();
+            shell.Editor.Session!.Select(new TextSelection(17, 17));
             var published = NextDiagnosticsChange(engine);
             shell.KeyTextInput("x");
             UiSession.Pump();
             await published.Task.WaitAsync(Timeout);
             await shell.Language.LastRequest.WaitAsync(Timeout);
             UiSession.Pump();
-            Assert.AreEqual(1, shell.Language.Ui.Diagnostics.Visible.Count, "the row is listed before the server stops");
+            await WaitForRowsAsync(shell.Language.Ui.Diagnostics, 1);
 
             var cleared = NextDiagnosticsChange(engine);
             Assert.IsTrue(engine.Trust.Revoke(engine.Workspaces.Current!.Root).IsSuccess);
             await cleared.Task.WaitAsync(Timeout);
-            UiSession.Pump();
+            await WaitForRowsAsync(shell.Language.Ui.Diagnostics, 0);
 
             Assert.AreEqual(0, shell.Language.Ui.Diagnostics.Visible.Count, "the stopped server's diagnostics are removed");
             shell.Close();
         });
+    }
+
+    [TestMethod]
+    [TestCategory("UI")]
+    public void DiagnosticsRow_EditFixesProblem_RowIsRemoved()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.demo", "diagnostic-target");
+        WriteUserLanguage(temp, server: true);
+        UiSession.RunAsync(async () =>
+        {
+            using var engine = Create(temp);
+            Assert.IsTrue(engine.Trust!.Grant(engine.Workspaces.Current!.Root).IsSuccess);
+            var shell = new ShellWindow(engine, new FakeShellDialogs());
+            shell.Show();
+            UiSession.Pump();
+            Assert.IsTrue(shell.Tabs.Open("a.demo").IsSuccess);
+            shell.Editor.TextArea.Focus();
+            shell.Editor.Session!.Select(new TextSelection(17, 17));
+            var published = NextDiagnosticsChange(engine);
+            shell.KeyTextInput("x");
+            UiSession.Pump();
+            await published.Task.WaitAsync(Timeout);
+            await shell.Language.LastRequest.WaitAsync(Timeout);
+            UiSession.Pump();
+            await WaitForRowsAsync(shell.Language.Ui.Diagnostics, 1);
+
+            var fixedChange = NextDiagnosticsChange(engine);
+            shell.Editor.Session!.Select(new TextSelection(0, 17));
+            shell.KeyTextInput("fixed");
+            UiSession.Pump();
+            await fixedChange.Task.WaitAsync(Timeout);
+            await shell.Language.LastRequest.WaitAsync(Timeout);
+            UiSession.Pump();
+            await WaitForRowsAsync(shell.Language.Ui.Diagnostics, 0);
+            Assert.AreEqual(0, shell.Language.Ui.Diagnostics.Visible.Count, "the fixed document has no row");
+            shell.Close();
+        });
+    }
+
+    /// <summary>Waits until the panel shows <paramref name="count"/> rows, or fails at the bound.</summary>
+    private static async Task WaitForRowsAsync(DiagnosticsPanel panel, int count)
+    {
+        using var signal = new SemaphoreSlim(0);
+        void OnShown() => signal.Release();
+        panel.Shown += OnShown;
+        try
+        {
+            using var timeout = new CancellationTokenSource(Timeout);
+            while (panel.Visible.Count != count)
+            {
+                await signal.WaitAsync(timeout.Token);
+            }
+        }
+        finally
+        {
+            panel.Shown -= OnShown;
+        }
     }
 
     // Completes on the next diagnostics change of any document; subscribed after the shell so the shell's refresh runs first.

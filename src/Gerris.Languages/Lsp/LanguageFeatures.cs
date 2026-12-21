@@ -473,7 +473,7 @@ public static class LanguageFeatures
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(document);
-        var positions = new UnitPositions(document, path, session.EncodingOf(path));
+        var positions = new UnitPositions(document, path, session.EncodingOf(path), openSnapshot: null);
         var snapshot = document.Snapshot;
         var entries = new List<DiagnosticEntry>();
         foreach (var diagnostic in session.DiagnosticsFor(path))
