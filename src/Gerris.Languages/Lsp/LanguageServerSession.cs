@@ -2,6 +2,7 @@ using System.Text.Json;
 using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
+using Gerris.Core.Workspaces;
 using Gerris.Languages.Definitions;
 using Gerris.Languages.Lsp.Results;
 using Gerris.Languages.Providers;
@@ -172,6 +173,79 @@ public sealed class LanguageServerSession : IAsyncDisposable
             }
 
             return OperationResult.Success(client);
+        }
+        finally
+        {
+            _turn.Release();
+        }
+    }
+
+    /// <summary>
+    /// Forwards a batch of workspace file events to the running server as <c>workspace/didChangeWatchedFiles</c>, filtered
+    /// to the server's registered watchers. A session that is not running has nothing to tell, so it drops the batch and
+    /// starts no server. A <see cref="FileChangeKind.Rescan"/> does not name the files that changed: the session re-reports
+    /// <c>Changed</c> for each document it has open, and the server reads any other file itself. Renames send a deletion of
+    /// the old path and a creation of the new one.
+    /// </summary>
+    public async Task<OperationResult<Unit>> NotifyFilesChangedAsync(WorkspaceRoot root, IReadOnlyList<FileChange> batch, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(batch);
+        var turn = await EnterAsync(cancellationToken).ConfigureAwait(false);
+        if (!turn.IsSuccess)
+        {
+            return OperationResult<Unit>.Failure(turn.Error);
+        }
+
+        try
+        {
+            LspClient? client;
+            lock (_gate)
+            {
+                client = _running?.Client;
+            }
+
+            if (client is null)
+            {
+                return OperationResult.Success(Unit.Value);
+            }
+
+            List<WatchedFileChange> changes = [];
+            foreach (var change in batch)
+            {
+                switch (change.Kind)
+                {
+                    case FileChangeKind.Created:
+                        changes.Add(new WatchedFileChange(root.Path.Append(change.Path), LspFileChangeType.Created));
+                        break;
+                    case FileChangeKind.Changed:
+                        changes.Add(new WatchedFileChange(root.Path.Append(change.Path), LspFileChangeType.Changed));
+                        break;
+                    case FileChangeKind.Deleted:
+                        changes.Add(new WatchedFileChange(root.Path.Append(change.Path), LspFileChangeType.Deleted));
+                        break;
+                    case FileChangeKind.Renamed:
+                        if (change.OldPath is { } old)
+                        {
+                            changes.Add(new WatchedFileChange(root.Path.Append(old), LspFileChangeType.Deleted));
+                        }
+
+                        changes.Add(new WatchedFileChange(root.Path.Append(change.Path), LspFileChangeType.Created));
+                        break;
+                    case FileChangeKind.Rescan:
+                        lock (_gate)
+                        {
+                            foreach (var tracked in _documents.Values)
+                            {
+                                changes.Add(new WatchedFileChange(tracked.Path, LspFileChangeType.Changed));
+                            }
+                        }
+
+                        break;
+                }
+            }
+
+            return await client.NotifyWatchedFilesAsync(changes, cancellationToken).ConfigureAwait(false);
         }
         finally
         {

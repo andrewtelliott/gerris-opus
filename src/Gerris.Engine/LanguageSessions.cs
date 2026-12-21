@@ -107,6 +107,19 @@ public sealed class LanguageSessions : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Forwards a batch of workspace file events to the sessions of <paramref name="root"/>. Only running servers hear about
+    /// them, so no server starts for a file event; each session filters the batch by its server's registered watchers. Runs
+    /// in the background; a failure is raised through <see cref="Faulted"/>.
+    /// </summary>
+    public void FilesChanged(WorkspaceRoot root, IReadOnlyList<FileChange> batch)
+    {
+        foreach (var session in SessionsOf(root))
+        {
+            Observe(session.NotifyFilesChangedAsync(root, batch));
+        }
+    }
+
     /// <summary>Stops and forgets every session of <paramref name="root"/>; the next lookup starts a new one.</summary>
     public Task CloseWorkspaceAsync(WorkspaceRoot root) => CloseAllAsync(TakeSessionsOf(root));
 

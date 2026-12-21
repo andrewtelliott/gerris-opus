@@ -3,6 +3,7 @@ using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Text;
+using Gerris.Core.Workspaces;
 using Gerris.Languages.Definitions;
 using Gerris.Languages.Lsp;
 using Gerris.Languages.Providers;
@@ -289,6 +290,85 @@ public sealed class LanguageServerSessionTests
 
         Assert.IsFalse(idle);
         Assert.IsTrue(session.IsRunning);
+    }
+
+    [TestMethod]
+    public async Task NotifyFilesChangedAsync_NotRunning_DropsBatchAndStartsNoServer()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var harness = new Harness(1);
+        await using var session = harness.Session(root);
+
+        var notified = await session.NotifyFilesChangedAsync(root, [new FileChange(FileChangeKind.Changed, WorkspacePath.Parse("a.cs", PathRules.Default))]);
+
+        Assert.IsTrue(notified.IsSuccess);
+        Assert.IsFalse(session.IsRunning);
+        // No connection was consumed: the first real start still uses the first server.
+        var ready = session.ReadyAsync(NewDocument("a"), PathOf(workspace), CancellationToken.None);
+        await Handshake(harness.Servers[0], opened: true);
+        Assert.IsTrue((await ready.WaitAsync(Patience)).IsSuccess);
+    }
+
+    [TestMethod]
+    public async Task NotifyFilesChangedAsync_RegisteredWatcher_ForwardsOnlyMatchingChanges()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var harness = new Harness(1);
+        await using var session = harness.Session(root);
+        var fake = harness.Servers[0];
+        var ready = session.ReadyAsync(NewDocument("a"), PathOf(workspace), CancellationToken.None);
+        await Handshake(fake, opened: true);
+        Assert.IsTrue((await ready.WaitAsync(Patience)).IsSuccess);
+        await RegisterCSharpWatcher(fake);
+
+        var notified = await session.NotifyFilesChangedAsync(root,
+        [
+            new FileChange(FileChangeKind.Changed, WorkspacePath.Parse("src/a.cs", PathRules.Default)),
+            new FileChange(FileChangeKind.Changed, WorkspacePath.Parse("notes.txt", PathRules.Default)),
+        ]);
+
+        Assert.IsTrue(notified.IsSuccess);
+        var sent = await fake.ReceiveAsync();
+        Assert.AreEqual("workspace/didChangeWatchedFiles", sent.Method);
+        var changes = sent.Params.GetProperty("changes");
+        Assert.AreEqual(1, changes.GetArrayLength());
+        Assert.AreEqual(2, changes[0].GetProperty("type").GetInt32());
+        Assert.IsTrue(changes[0].GetProperty("uri").GetString()!.EndsWith("/src/a.cs", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task NotifyFilesChangedAsync_Rescan_ReportsChangedForOpenDocuments()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var harness = new Harness(1);
+        await using var session = harness.Session(root);
+        var fake = harness.Servers[0];
+        var path = AbsolutePath.FromOs(Path.Combine(workspace.Root, "doc.cs"));
+        var ready = session.ReadyAsync(NewDocument("a"), path, CancellationToken.None);
+        await Handshake(fake, opened: true);
+        Assert.IsTrue((await ready.WaitAsync(Patience)).IsSuccess);
+        await RegisterCSharpWatcher(fake);
+
+        var notified = await session.NotifyFilesChangedAsync(root, [new FileChange(FileChangeKind.Rescan, WorkspacePath.Root)]);
+
+        Assert.IsTrue(notified.IsSuccess);
+        var sent = await fake.ReceiveAsync();
+        Assert.AreEqual("workspace/didChangeWatchedFiles", sent.Method);
+        var changes = sent.Params.GetProperty("changes");
+        Assert.AreEqual(1, changes.GetArrayLength());
+        Assert.AreEqual(LspFileUri.ToUri(path).AbsoluteUri, changes[0].GetProperty("uri").GetString());
+        Assert.AreEqual(2, changes[0].GetProperty("type").GetInt32());
+    }
+
+    /// <summary>Registers a <c>**/*.cs</c> watcher and waits for the client's answer, so the registration is in place.</summary>
+    private static async Task RegisterCSharpWatcher(FakeLanguageServer fake)
+    {
+        await fake.RequestAsync("client/registerCapability",
+            "{\"registrations\":[{\"id\":\"w1\",\"method\":\"workspace/didChangeWatchedFiles\",\"registerOptions\":{\"watchers\":[{\"globPattern\":\"**/*.cs\"}]}}]}");
+        Assert.IsNull((await fake.ReceiveAsync()).Method);
     }
 
     private static async Task<ReceivedMessage> Handshake(FakeLanguageServer fake, bool opened)
