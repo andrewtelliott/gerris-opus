@@ -104,6 +104,10 @@ public sealed class HeadlessStdioTests
                 null,
                 cts.Token);
 
+            // The headless host starts no child processes yet; a provider that spawns one must be stopped by the
+            // graceful path, so the tree is checked before and the exit is bounded.
+            Assert.IsEmpty(ChildProcessIds(host.Id));
+
             using var kill = Process.Start(new ProcessStartInfo("kill") { ArgumentList = { "-TERM", host.Id.ToString() } })!;
             await kill.WaitForExitAsync(cts.Token);
 
@@ -134,6 +138,19 @@ public sealed class HeadlessStdioTests
         {
             Stop(host);
         }
+    }
+
+    private static IReadOnlyList<int> ChildProcessIds(int parent)
+    {
+        using var ps = Process.Start(new ProcessStartInfo("ps") { ArgumentList = { "-axo", "pid=,ppid=" }, RedirectStandardOutput = true })!;
+        var output = ps.StandardOutput.ReadToEnd();
+        ps.WaitForExit();
+        return output
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Where(fields => fields.Length == 2 && int.Parse(fields[1]) == parent)
+            .Select(fields => int.Parse(fields[0]))
+            .ToArray();
     }
 
     /// <summary>Starts the built host with the same runtime that runs the tests; stdout and stderr are the pipes.</summary>

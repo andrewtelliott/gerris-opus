@@ -20,7 +20,7 @@ public sealed class McpSessionTests
         using var operations = new McpOperations(TimeProvider.System, TimeSpan.FromMinutes(1));
         var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var observedCancel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var id = operations.Start(session.Owner, async ct =>
+        var id = operations.Start(session.Owner, "test_tool", async ct =>
         {
             running.SetResult();
             try

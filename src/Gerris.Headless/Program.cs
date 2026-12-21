@@ -17,6 +17,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using ModelContextProtocol;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Gerris.Headless.Tests")]
+
 namespace Gerris.Headless;
 
 public static class Program
@@ -31,6 +33,7 @@ public static class Program
           --http              serve Streamable HTTP at http://127.0.0.1:<port>/mcp; every request needs the bearer credential
           --token-file <path> new owner-only file the host writes its random credential to (required with --http; must not exist)
           --port <n>          loopback port for --http (default 0: an ephemeral port, printed on stderr)
+          --data-dir <path>   directory the engine persists to (default none: nothing is persisted)
           --describe          print the engine's services and loaded assemblies as JSON, then exit
           --version           print the version, then exit
           --help              print this help, then exit
@@ -81,7 +84,7 @@ public static class Program
 
         // Every line the host writes to stderr passes through this redactor, so configured and environment secrets stay out of logs.
         var redactor = new SecretRedactor([], EnvironmentVariables());
-        using var engine = HeadlessHost.CreateEngine();
+        using var engine = HeadlessHost.CreateEngine(options.DataDirectory);
         var opened = engine.Workspaces.Open(Path.GetFullPath(options.Workspace));
         if (!opened.IsSuccess)
         {
@@ -157,7 +160,8 @@ public static class Program
     /// loopback Host and Origin and the bearer credential. No logging provider is registered, so stderr carries only the
     /// redacted lines the host writes itself and stdout stays free of anything but protocol.
     /// </summary>
-    private static async Task ServeHttpAsync(int port, string token, GerrisEngine engine, string root, McpProfile profile, McpToolRegistry registry, McpOperations operations, CancellationToken cancellationToken)
+    /// <param name="onStarted">Invoked once the listener is accepting connections; tests use it to wait for readiness.</param>
+    internal static async Task ServeHttpAsync(int port, string token, GerrisEngine engine, string root, McpProfile profile, McpToolRegistry registry, McpOperations operations, CancellationToken cancellationToken, Action? onStarted = null)
     {
         var expected = Encoding.UTF8.GetBytes(token);
         // An empty builder reads no appsettings.json, environment or command-line configuration: a repository used as
@@ -167,6 +171,9 @@ public static class Program
         builder.Services.AddRouting();
         builder.Services.AddMcpServer().WithHttpTransport(transport =>
         {
+            // The SDK defaults to stateless per-request sessions for the 2026-07-28 revision, which would give every
+            // request a new owner and cancel each operation when its call returns. Operations need a session that persists.
+            transport.SessionMode = ModelContextProtocol.AspNetCore.HttpServerSessionMode.Stateful;
             // Each MCP session owns its own McpSession, so closing one client's session cancels only its operations.
             transport.ConfigureSessionOptions = (context, server, _) =>
             {
@@ -208,7 +215,11 @@ public static class Program
             await next(context).ConfigureAwait(false);
         });
         app.MapMcp("/mcp");
-        app.Lifetime.ApplicationStarted.Register(() => Console.Error.WriteLine($"gerris-headless: MCP at {app.Urls.First()}/mcp"));
+        app.Lifetime.ApplicationStarted.Register(() =>
+        {
+            Console.Error.WriteLine($"gerris-headless: MCP at {app.Urls.First()}/mcp");
+            onStarted?.Invoke();
+        });
         await ((IHost)app).RunAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -230,7 +241,7 @@ public static class Program
 }
 
 /// <summary>The parsed arguments of a serving run: exactly one of stdio or HTTP.</summary>
-public sealed record ServeOptions(string Workspace, McpProfile Profile, bool Http, string? TokenFile, int Port)
+public sealed record ServeOptions(string Workspace, McpProfile Profile, bool Http, string? TokenFile, int Port, string? DataDirectory)
 {
     /// <summary>
     /// Parses <c>--workspace &lt;path&gt; [--profile &lt;name&gt;] (--stdio | --http --token-file &lt;path&gt; [--port &lt;n&gt;])</c>;
@@ -244,6 +255,7 @@ public sealed record ServeOptions(string Workspace, McpProfile Profile, bool Htt
         var stdio = false;
         var http = false;
         int? port = null;
+        string? dataDirectory = null;
         options = null;
         for (var i = 0; i < args.Length; i++)
         {
@@ -265,6 +277,9 @@ public sealed record ServeOptions(string Workspace, McpProfile Profile, bool Htt
                 case "--token-file" when i + 1 < args.Length:
                     tokenFile = args[++i];
                     break;
+                case "--data-dir" when i + 1 < args.Length:
+                    dataDirectory = args[++i];
+                    break;
                 case "--port" when i + 1 < args.Length && int.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number is >= 0 and <= 65535:
                     port = number;
                     i++;
@@ -284,7 +299,7 @@ public sealed record ServeOptions(string Workspace, McpProfile Profile, bool Htt
             return false;
         }
 
-        options = new ServeOptions(workspace, profile, http, tokenFile, port ?? 0);
+        options = new ServeOptions(workspace, profile, http, tokenFile, port ?? 0, dataDirectory);
         return true;
     }
 
@@ -295,7 +310,8 @@ public sealed record ServeOptions(string Workspace, McpProfile Profile, bool Htt
 /// <summary>Headless composition: the shared engine with no UI in front of it.</summary>
 public static class HeadlessHost
 {
-    public static GerrisEngine CreateEngine() => GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+    public static GerrisEngine CreateEngine(string? dataDirectory = null) =>
+        GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DataDirectory: dataDirectory));
 }
 
 public sealed record HostDescription(string Host, IReadOnlyList<ServiceDescription> Services, IReadOnlyList<string> LoadedAssemblies);
