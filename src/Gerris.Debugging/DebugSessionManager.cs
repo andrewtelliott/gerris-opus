@@ -1,4 +1,5 @@
 using System.Globalization;
+using Gerris.Core.Events;
 using Gerris.Core.Results;
 using Gerris.Debugging.Breakpoints;
 using Gerris.Debugging.Protocol;
@@ -126,7 +127,17 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
         _startAdapter = startAdapter;
         _options = options ?? new DebugSessionOptions();
         _disconnectTimeout = disconnectTimeout ?? DefaultDisconnectTimeout;
+        Events = new EventStream<DebugEvent>(EventCapacity, _options.Time);
     }
+
+    /// <summary>Most lifecycle events the stream retains; older ones are reported as lost to a reader that fell behind.</summary>
+    public const int EventCapacity = 1024;
+
+    /// <summary>
+    /// Every session's state transitions, in order, with sequence cursors (<see cref="EventStream{T}"/>). Published on the
+    /// thread that caused the transition, under the session's lock, so publishing never calls back into the session.
+    /// </summary>
+    public EventStream<DebugEvent> Events { get; }
 
     /// <summary>
     /// Raised after the set of sessions or the active session changed, on the thread that caused the change.
@@ -462,6 +473,7 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
         // Raised on the session's read loop with its lock held, so the end runs elsewhere (EndAsync).
         session.StateChanged += change =>
         {
+            Events.Publish(new DebugEvent(entry.Id, change.Current, change.Trigger));
             if (change.Current == DebugSessionState.Terminated)
             {
                 _ = EndAsync(entry, requested: false);

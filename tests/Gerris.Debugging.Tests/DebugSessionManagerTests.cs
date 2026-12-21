@@ -481,6 +481,26 @@ public sealed class DebugSessionManagerTests
     }
 
     [TestMethod]
+    public async Task Events_SessionStartsAndEnds_PublishesRunningThenTerminatedWithSessionId()
+    {
+        await using var host = new FakeAdapterHost();
+        var live = host.Add("Live");
+        var manager = host.Manager;
+        var running = await manager.StartSessionAsync(live, "Live");
+        var ending = manager.TerminateAsync(running.Id);
+        await live.AnswerDisconnectAsync();
+        await ending.WaitAsync(Patience);
+
+        var page = manager.Events.Read(0, 10);
+
+        CollectionAssert.AreEqual(
+            new[] { (running.Id, DebugSessionState.Running), (running.Id, DebugSessionState.Terminated) },
+            page.Events.Select(e => (e.Payload.SessionId, e.Payload.State)).ToArray());
+        Assert.AreEqual(page.Events[1].Sequence, page.NextCursor);
+        Assert.IsEmpty(manager.Events.Read(page.NextCursor, 10).Events);
+    }
+
+    [TestMethod]
     [TestCategory("Integration")]
     public async Task StartProcess_RealProcess_ConnectsItsStdioDiscardsStderrAndDisposeEndsIt()
     {
