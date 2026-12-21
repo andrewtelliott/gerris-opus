@@ -284,7 +284,7 @@ public sealed class LanguageServerSessionTests
                 Servers[i] = new FakeLanguageServer(server);
                 var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 Released[i] = released;
-                _connections[i] = new LanguageServerSession.ServerConnection(client.Input, client.Output, () => released.TrySetResult());
+                _connections[i] = new LanguageServerSession.ServerConnection(client.Input, client.Output, () => released.TrySetResult(), () => released.TrySetResult());
             }
         }
 
