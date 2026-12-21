@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Gerris.Core.Documents;
+using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Text;
 using Gerris.Languages.Lsp.Features;
@@ -90,15 +91,85 @@ public static class LanguageFeatures
         }
 
         var outcome = new CompletionOutcome(document.Version, document.Snapshot, offset, encoding, normalized.Value!);
-        var entries = new CompletionEntry[normalized.Value!.Items.Count];
+        return OperationResult<CompletionList>.Success(FromOutcome(outcome));
+    }
+
+    /// <summary>
+    /// Requests completions from a running session at the document's current version. The list is valid only at that version.
+    /// </summary>
+    public static async Task<OperationResult<CompletionList>> CompleteAsync(LanguageServerSession session, Document document, AbsolutePath path, int offset, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(document);
+        var client = await session.ReadyAsync(document, path, cancellationToken).ConfigureAwait(false);
+        if (!client.IsSuccess)
+        {
+            return client.Error!;
+        }
+
+        var outcome = await CompletionFeature.RequestAsync(client.Value!, document, path, offset, CompletionTriggerKind.Invoked, null, cancellationToken).ConfigureAwait(false);
+        return outcome.IsSuccess ? OperationResult<CompletionList>.Success(FromOutcome(outcome.Value!)) : outcome.Error!;
+    }
+
+    /// <summary>Requests hover information from a running session at the document's current version.</summary>
+    public static async Task<OperationResult<HoverInfo?>> HoverAsync(LanguageServerSession session, Document document, AbsolutePath path, int offset, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(document);
+        var client = await session.ReadyAsync(document, path, cancellationToken).ConfigureAwait(false);
+        if (!client.IsSuccess)
+        {
+            return client.Error!;
+        }
+
+        var hover = await HoverFeature.RequestAsync(client.Value!, document, path, offset, cancellationToken).ConfigureAwait(false);
+        return hover.IsSuccess ? OperationResult<HoverInfo?>.Success(HoverOf(document.Version.Value, hover.Value!)) : hover.Error!;
+    }
+
+    /// <summary>Requests signature help from a running session at the document's current version.</summary>
+    public static async Task<OperationResult<SignatureInfo?>> SignatureHelpAsync(LanguageServerSession session, Document document, AbsolutePath path, int offset, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(document);
+        var client = await session.ReadyAsync(document, path, cancellationToken).ConfigureAwait(false);
+        if (!client.IsSuccess)
+        {
+            return client.Error!;
+        }
+
+        var help = await SignatureHelpFeature.RequestAsync(client.Value!, document, path, offset, SignatureTriggerKind.Invoked, null, cancellationToken).ConfigureAwait(false);
+        return help.IsSuccess ? OperationResult<SignatureInfo?>.Success(SignatureOf(document.Version.Value, help.Value!)) : help.Error!;
+    }
+
+    private static CompletionList FromOutcome(CompletionOutcome outcome)
+    {
+        var items = outcome.Result.Items;
+        var entries = new CompletionEntry[items.Count];
         for (var i = 0; i < entries.Length; i++)
         {
-            var item = normalized.Value.Items[i];
+            var item = items[i];
             entries[i] = new CompletionEntry(item.Label, item.Detail, item.InsertText, item.IsSnippet, item.CommitCharacters);
         }
 
-        var replaceStart = CompletionApplication.WordStart(document.Snapshot, offset);
-        return OperationResult<CompletionList>.Success(new CompletionList(outcome, replaceStart, entries));
+        var replaceStart = CompletionApplication.WordStart(outcome.Snapshot, outcome.CaretOffset);
+        return new CompletionList(outcome, replaceStart, entries);
+    }
+
+    private static HoverInfo? HoverOf(long version, HoverResult? hover) =>
+        hover is null ? null : new HoverInfo(version, hover.Contents.Text, hover.Contents.IsMarkdown);
+
+    private static SignatureInfo? SignatureOf(long version, SignatureHelpResult? help)
+    {
+        if (help is null || help.Signatures.Count == 0)
+        {
+            return null;
+        }
+
+        var signature = help.Signatures[help.ActiveSignature];
+        var parameter = help.ActiveParameter is int index && index < signature.Parameters.Count
+            ? signature.Parameters[index].LabelRange
+            : null;
+        return new SignatureInfo(version, signature.Label, parameter ?? TextRange.Caret(0));
     }
 
     /// <summary>
@@ -136,10 +207,7 @@ public static class LanguageFeatures
             return normalized.Error!;
         }
 
-        var hover = normalized.Value;
-        return OperationResult<HoverInfo?>.Success(hover is null
-            ? null
-            : new HoverInfo(document.Version.Value, hover.Contents.Text, hover.Contents.IsMarkdown));
+        return OperationResult<HoverInfo?>.Success(HoverOf(document.Version.Value, normalized.Value));
     }
 
     /// <summary>Parses a <c>textDocument/signatureHelp</c> result. A null result is a null <see cref="SignatureInfo"/>.</summary>
@@ -152,18 +220,7 @@ public static class LanguageFeatures
             return normalized.Error!;
         }
 
-        var help = normalized.Value;
-        if (help is null || help.Signatures.Count == 0)
-        {
-            return OperationResult<SignatureInfo?>.Success(null);
-        }
-
-        var signature = help.Signatures[help.ActiveSignature];
-        var parameter = help.ActiveParameter is int index && index < signature.Parameters.Count
-            ? signature.Parameters[index].LabelRange
-            : null;
-        return OperationResult<SignatureInfo?>.Success(new SignatureInfo(
-            document.Version.Value, signature.Label, parameter ?? TextRange.Caret(0)));
+        return OperationResult<SignatureInfo?>.Success(SignatureOf(document.Version.Value, normalized.Value));
     }
 
     /// <summary>
