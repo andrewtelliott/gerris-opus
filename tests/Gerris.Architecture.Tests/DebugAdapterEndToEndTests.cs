@@ -30,6 +30,7 @@ public sealed class DebugAdapterEndToEndTests
         Assert.AreEqual("breakpoint", stop.Reason);
         Assert.IsTrue(session.Session.Breakpoints.Single().Verified);
         var pid = ProcessIdOf(session.Session);
+        Assert.IsTrue(IsAlive(pid), "The adapter process must be running while its session is stopped.");
 
         var scopes = (await session.Session.ScopesAsync(new StackFrameHandle(stop.ThreadId ?? 1, 0, stop.StopGeneration), cts.Token)).Value;
         var handle = new VariablesHandle(scopes.Single().VariablesReference, stop.StopGeneration);
