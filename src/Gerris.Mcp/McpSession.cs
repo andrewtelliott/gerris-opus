@@ -75,6 +75,9 @@ public sealed class McpSession
     /// <summary>The scopes granted by <see cref="Profile"/>.</summary>
     public McpScopes Scopes { get; }
 
+    /// <summary>The engine this session serves; the tool handlers use its shared services (the same instances as the UI).</summary>
+    internal GerrisEngine Engine => _engine;
+
     /// <summary>Describes the current workspace and issues (or reissues) its id to this session.</summary>
     /// <returns><c>invalid_state</c> when no workspace is open; <c>permission_denied</c> when its root is not authorized.</returns>
     public OperationResult<WorkspaceDescription> GetWorkspace()

@@ -57,6 +57,18 @@ public sealed class McpToolRegistryTests
                 "get_document_version",
                 "get_unsaved_changes",
                 "get_document_diff",
+                "list_commands",
+                "get_command_info",
+                "get_settings",
+                "get_setting",
+                "list_language_configurations",
+                "get_language_configuration",
+                "get_editor_status",
+                "get_capabilities",
+                "get_memory_usage",
+                "get_active_services",
+                "get_events",
+                "get_service_diagnostics",
             },
             names);
     }
