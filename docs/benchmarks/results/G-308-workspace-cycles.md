@@ -42,3 +42,17 @@ Reading:
 - Reachable objects: no growth. Each cycle's Workspace/Document/Engine is released; only the latest, which the probe holds in a local, is reachable.
 - Managed heap: slow linear growth, about 130 B/cycle (shared) and about 210 B/cycle (engine). Small, but not a plateau. The holder is NOT identified: it is not a per-cycle Workspace, Document or Engine. Candidates to check: per-workspace id or path caches, event subscriptions held by a long-lived service, recovery or trust stores. Not fixed in this commit.
 - Not covered: LanguageSessions with a FakeProcess lsp: server (needs the test-kit fake process, not referenced from the bench project). Watcher is covered: `service` mode opens with watch on.
+
+## EventStream capacity and the LanguageSessions variant (1500 cycles, checkpoints every 250)
+
+Raw JSON: `artifacts/bench/g308/cap16.json`, `cap4096.json`, `lsp1500.json` (not committed).
+
+| run | footprint MiB (250 → 1500) | managed MB (250 → 1500) | threads | children after close |
+|---|---|---|---|---|
+| shared, EventCapacity 16 | 56.38 → 57.75 | 1.97 → 2.24 | 16–19 | 0 |
+| shared, EventCapacity 4096 (control) | 56.61 → 51.83 | 2.03 → 2.28 | 16–19 | 0 |
+| lsp (fake `lsp:` server, completion each cycle) | 61.06 → 61.39 | 2.51 → 2.69 | 22–24 | 0 |
+
+- EventStream hypothesis: not confirmed. Capacity 16 grows at the same managed slope as capacity 4096 (about 225 vs 200 B/cycle over 1250 cycles), so the bounded event buffer is not the holder. The earlier 130 B/cycle figure came from a longer run and is within noise of these slopes.
+- LanguageSessions: the fake server was running after each completion (`cyclesServerRunning` = 1500 of 1500), and no child process remained after `CloseWorkspaceAsync` in any cycle (`cyclesWithChildAfterClose` = 0). Footprint is flat after the first 250 cycles.
+- Managed growth remains small and linear (about 150–225 B/cycle). Holder not identified.
