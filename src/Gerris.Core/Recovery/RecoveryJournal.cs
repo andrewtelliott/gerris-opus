@@ -86,6 +86,8 @@ public sealed record RecoveredDocument(OpenDocument Document, bool ChangedOnDisk
 public sealed class RecoveryJournal : IDisposable
 {
     private const string MarkerName = "session.marker";
+    private const UnixFileMode PrivateDirectoryMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    private const UnixFileMode PrivateFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const string EntryExtension = ".gerris-recovery";
     private const string TempExtension = ".tmp";
     private const uint Magic = 0x314A5247; // "GRJ1"
@@ -176,6 +178,7 @@ public sealed class RecoveryJournal : IDisposable
         try
         {
             Directory.CreateDirectory(full);
+            RestrictToOwner(full, PrivateDirectoryMode);
             var interrupted = File.Exists(markerPath);
             try
             {
@@ -550,6 +553,7 @@ public sealed class RecoveryJournal : IDisposable
         {
             _marker.Dispose();
             Directory.CreateDirectory(_directory);
+            RestrictToOwner(_directory, PrivateDirectoryMode);
             _marker = OpenMarker(_markerPath);
             return null;
         }
@@ -699,7 +703,24 @@ public sealed class RecoveryJournal : IDisposable
         new(ErrorCodes.NotFound, $"'{entry.Path}' is not a recoverable entry of this journal (already recovered or discarded?).");
 
     /// <summary>Exclusive for the journal's lifetime: a second journal (this process or another) cannot open it.</summary>
-    private static FileStream OpenMarker(string path) => new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    private static FileStream OpenMarker(string path)
+    {
+        var marker = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        RestrictToOwner(path, PrivateFileMode);
+        return marker;
+    }
+
+    /// <summary>
+    /// Unsaved text may be secret, so the directory and every file in it are readable and writable by the owner only.
+    /// Windows files take their access from the user profile, so there is nothing to set there.
+    /// </summary>
+    private static void RestrictToOwner(string path, UnixFileMode mode)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, mode);
+        }
+    }
 
     /// <summary>
     /// Takes stock of what earlier sessions left. Without a marker the last session ended cleanly, so any entry file
@@ -798,6 +819,7 @@ public sealed class RecoveryJournal : IDisposable
         {
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
             {
+                RestrictToOwner(temp, PrivateFileMode);
                 header.WriteTo(stream);
                 foreach (var segment in text.EnumerateSegments(0, text.Length))
                 {

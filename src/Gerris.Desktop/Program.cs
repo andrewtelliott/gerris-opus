@@ -14,5 +14,5 @@ public static class Program
 /// <summary>Desktop composition: the same shared engine as headless, with the Avalonia UI in front of it.</summary>
 public static class DesktopHost
 {
-    public static GerrisEngine CreateEngine() => GerrisEngine.Create(new EngineOptions(EngineHost.Desktop));
+    public static GerrisEngine CreateEngine() => GerrisEngine.Create(new EngineOptions(EngineHost.Desktop, DataDirectory: UserData.Folder));
 }

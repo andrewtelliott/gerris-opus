@@ -63,6 +63,12 @@ public sealed class DocumentRegistry
     /// </summary>
     public event Action<OpenDocument>? Closed;
 
+    /// <summary>
+    /// Raised once for each document loaded from disk by <see cref="Open"/>, on the opening thread, after it joined the
+    /// registry. Not raised for a move (save-as, rename), which keeps the same live document.
+    /// </summary>
+    public event Action<OpenDocument>? Opened;
+
     public IReadOnlyList<OpenDocument> OpenDocuments =>
         [.. _documents.Values.Where(l => l.IsValueCreated && l.Value.IsSuccess && !l.Value.Value.Document.IsClosed).Select(l => l.Value.Value).OrderBy(d => d.Id.Path)];
 
@@ -77,11 +83,18 @@ public sealed class DocumentRegistry
         var id = DocumentId.For(resolved.Value.Relative, Root.Rules);
         while (true)
         {
-            var entry = _documents.GetOrAdd(id, key => new Lazy<OperationResult<OpenDocument>>(
-                () => LoadEntry(key, resolved.Value), LazyThreadSafetyMode.ExecutionAndPublication));
+            var fresh = new Lazy<OperationResult<OpenDocument>>(
+                () => LoadEntry(id, resolved.Value), LazyThreadSafetyMode.ExecutionAndPublication);
+            var entry = _documents.GetOrAdd(id, fresh);
             var result = entry.Value;
             if (result.IsSuccess && !result.Value.Document.IsClosed)
             {
+                // Only the call that published this load announces it, once it is complete (outside the Lazy).
+                if (ReferenceEquals(entry, fresh))
+                {
+                    Opened?.Invoke(result.Value);
+                }
+
                 return result;
             }
 
