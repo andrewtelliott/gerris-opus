@@ -54,6 +54,10 @@ public sealed class McpToolRegistryTests
                 "get_document_version",
                 "get_unsaved_changes",
                 "get_document_diff",
+                "list_test_configurations",
+                "get_test_status",
+                "get_test_results",
+                "get_test_output",
             },
             names);
     }

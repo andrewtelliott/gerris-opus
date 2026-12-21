@@ -3,6 +3,7 @@ using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Engine;
+using Gerris.Tools.Testing;
 
 namespace Gerris.Mcp;
 
@@ -67,6 +68,9 @@ public sealed class McpSession
         Scopes = McpProfiles.ScopesOf(options.Profile);
         _authorizedKey = engine.PathRules.Key(root.Value.Path);
     }
+
+    /// <summary>Test runs this session started, by session-owned id (G-272). Runs of other sessions are not observable here.</summary>
+    internal McpOwnedRuns<TestRun> TestRuns { get; } = new(run => run.IsFinished);
 
     /// <summary>The profile this session was opened with.</summary>
     public McpProfile Profile { get; }
