@@ -1,4 +1,6 @@
+using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text.Json;
 using Gerris.Core.Commands;
 using Gerris.Core.Documents;
@@ -70,6 +72,7 @@ public sealed class McpServerHostTests
             Assert.IsTrue(on.IsSuccess);
             Assert.IsTrue(host.IsRunning);
             var token = File.ReadAllText(tokenPath).Trim();
+            var port = new Uri(host.Endpoint!).Port;
             using var http = new HttpClient();
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
             await using (var client = await McpClient.CreateAsync(
@@ -93,6 +96,10 @@ public sealed class McpServerHostTests
             Assert.IsFalse(host.IsRunning);
             Assert.IsNull(host.Endpoint);
             Assert.IsFalse(File.Exists(tokenPath));
+            // The port is really released, not just forgotten: a fresh listener can bind it.
+            var listener = new TcpListener(IPAddress.Loopback, port);
+            listener.Start();
+            listener.Stop();
         });
     }
 
