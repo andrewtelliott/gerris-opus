@@ -10,16 +10,18 @@ namespace Gerris.Languages.Lsp;
 
 /// <summary>
 /// Keeps one language-server document in step with a Gerris <see cref="Document"/>. Sends <c>textDocument/didOpen</c>
-/// once with the current unsaved text, and <c>textDocument/didClose</c> once; nothing is sent when the server's
-/// <c>textDocumentSync</c> provider does not ask for open/close.
+/// once with the current unsaved text, <c>textDocument/didChange</c> for each committed change, and
+/// <c>textDocument/didClose</c> once. Nothing is sent for open/close when the server's <c>textDocumentSync</c>
+/// provider does not ask for them, and nothing is sent for changes when its change kind is None.
 /// </summary>
 /// <remarks>
-/// <see cref="Document.Changed"/> is raised under the document lock, so its handler only records the newest version
-/// and queues work. Queued notifications are sent by one pump, in commit order.
+/// <see cref="Document.Changed"/> is raised under the document lock, so its handler only computes and queues work.
+/// Queued notifications are sent by one pump, in commit order.
 /// </remarks>
 internal sealed class LspDocumentSync
 {
     private const string DidOpen = "textDocument/didOpen";
+    private const string DidChange = "textDocument/didChange";
     private const string DidClose = "textDocument/didClose";
 
     private readonly LspClient _client;
@@ -31,6 +33,8 @@ internal sealed class LspDocumentSync
 
     private SyncState _state = SyncState.New;
     private TextSync _sync;
+    private string _languageId = string.Empty;
+    private PositionEncoding _encoding;
     private (DocumentVersion Version, TextSnapshot Snapshot)? _mirror;
     private Task? _pump;
 
@@ -71,6 +75,8 @@ internal sealed class LspDocumentSync
 
             _state = SyncState.Opening;
             _sync = sync.Value;
+            _languageId = languageId;
+            _encoding = capabilities.PositionEncoding;
         }
 
         // Subscribe before reading the current text, so no change is missed between the read and the open.
@@ -81,10 +87,11 @@ internal sealed class LspDocumentSync
         lock (_gate)
         {
             var (version, snapshot) = _mirror is { } mirror && mirror.Version >= current.Version ? mirror : current;
+            _mirror = (version, snapshot);
             _state = SyncState.Open;
             if (_sync.OpenClose)
             {
-                Enqueue(new Outgoing(Kind.Open, version.Value, languageId, snapshot.GetText(), cancellationToken, done));
+                Enqueue(new Outgoing(Kind.Open, version.Value, languageId, snapshot.GetText(), null, cancellationToken, done));
             }
             else
             {
@@ -109,7 +116,7 @@ internal sealed class LspDocumentSync
             _state = SyncState.Closed;
             if (_sync.OpenClose)
             {
-                Enqueue(new Outgoing(Kind.Close, 0, null, null, cancellationToken, done));
+                Enqueue(new Outgoing(Kind.Close, 0, null, null, null, cancellationToken, done));
             }
             else
             {
@@ -123,7 +130,10 @@ internal sealed class LspDocumentSync
         return await done.Task.ConfigureAwait(false);
     }
 
-    /// <summary>Runs under the document lock: records the newest version and nothing else.</summary>
+    /// <summary>
+    /// Runs under the document lock. Records the newest version and, once open, queues a <c>didChange</c> in the
+    /// negotiated kind. Positions are computed from the previous snapshot, which the edits are expressed against.
+    /// </summary>
     private void OnChanged(DocumentChange change)
     {
         lock (_gate)
@@ -134,8 +144,52 @@ internal sealed class LspDocumentSync
             }
 
             // Reentrant: the document lock is held by this thread while the event is raised.
-            _mirror = (change.NewVersion, _document.Snapshot);
+            (DocumentVersion Version, TextSnapshot Snapshot) next = (change.NewVersion, _document.Snapshot);
+            var previous = _mirror;
+            _mirror = next;
+            if (_state != SyncState.Open || !_sync.OpenClose || _sync.Change == SyncKind.None || change.Edits.Count == 0)
+            {
+                return;
+            }
+
+            if (_sync.Change == SyncKind.Full)
+            {
+                Enqueue(new Outgoing(Kind.Change, next.Version.Value, null, next.Snapshot.GetText(), null, CancellationToken.None, null));
+            }
+            else if (IncrementalChanges(previous!.Value.Snapshot, change.Edits) is { } changes)
+            {
+                Enqueue(new Outgoing(Kind.Change, next.Version.Value, null, null, changes, CancellationToken.None, null));
+            }
+            else
+            {
+                // A position that cannot be expressed in the negotiated encoding: resend the whole document.
+                Enqueue(new Outgoing(Kind.Close, 0, null, null, null, CancellationToken.None, null));
+                Enqueue(new Outgoing(Kind.Open, next.Version.Value, _languageId, next.Snapshot.GetText(), null, CancellationToken.None, null));
+            }
         }
+    }
+
+    /// <summary>
+    /// Converts sorted, non-overlapping edits in <paramref name="previous"/> coordinates to LSP changes, last edit first,
+    /// so each change's positions are still valid when the server applies them in sequence. Null when a position cannot be expressed.
+    /// </summary>
+    private List<ContentChange>? IncrementalChanges(TextSnapshot previous, IReadOnlyList<TextEdit> edits)
+    {
+        var changes = new List<ContentChange>(edits.Count);
+        for (var i = edits.Count - 1; i >= 0; i--)
+        {
+            var range = edits[i].Range;
+            var start = TextCoordinates.ToPosition(previous, range.Start, _encoding);
+            var end = TextCoordinates.ToPosition(previous, range.End, _encoding);
+            if (!start.IsSuccess || !end.IsSuccess)
+            {
+                return null;
+            }
+
+            changes.Add(new ContentChange(start.Value, end.Value, edits[i].NewText));
+        }
+
+        return changes;
     }
 
     /// <summary>Requires <see cref="_gate"/>. Starts the pump on first use.</summary>
@@ -149,9 +203,13 @@ internal sealed class LspDocumentSync
     {
         await foreach (var message in _outbox.Reader.ReadAllAsync().ConfigureAwait(false))
         {
-            var result = message.Kind == Kind.Open
-                ? await _client.NotifyAsync(DidOpen, OpenParameters(message), message.Cancellation).ConfigureAwait(false)
-                : await _client.NotifyAsync(DidClose, CloseParameters(), message.Cancellation).ConfigureAwait(false);
+            var (method, parameters) = message.Kind switch
+            {
+                Kind.Open => (DidOpen, OpenParameters(message)),
+                Kind.Close => (DidClose, CloseParameters()),
+                _ => (DidChange, ChangeParameters(message)),
+            };
+            var result = await _client.NotifyAsync(method, parameters, message.Cancellation).ConfigureAwait(false);
             if (message.Done is { } done)
             {
                 done.TrySetResult(result);
@@ -163,41 +221,75 @@ internal sealed class LspDocumentSync
         }
     }
 
-    private JsonElement OpenParameters(Outgoing message)
+    private JsonElement OpenParameters(Outgoing message) => Build(writer =>
     {
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
+        writer.WriteStartObject();
+        writer.WriteStartObject("textDocument");
+        writer.WriteString("uri", _uri);
+        writer.WriteString("languageId", message.LanguageId);
+        writer.WriteNumber("version", message.Version);
+        writer.WriteString("text", message.Text);
+        writer.WriteEndObject();
+        writer.WriteEndObject();
+    });
+
+    private JsonElement CloseParameters() => Build(writer =>
+    {
+        writer.WriteStartObject();
+        writer.WriteStartObject("textDocument");
+        writer.WriteString("uri", _uri);
+        writer.WriteEndObject();
+        writer.WriteEndObject();
+    });
+
+    private JsonElement ChangeParameters(Outgoing message) => Build(writer =>
+    {
+        writer.WriteStartObject();
+        writer.WriteStartObject("textDocument");
+        writer.WriteString("uri", _uri);
+        writer.WriteNumber("version", message.Version);
+        writer.WriteEndObject();
+        writer.WriteStartArray("contentChanges");
+        if (message.Changes is { } changes)
+        {
+            foreach (var change in changes)
+            {
+                writer.WriteStartObject();
+                writer.WriteStartObject("range");
+                WritePosition(writer, "start", change.Start);
+                WritePosition(writer, "end", change.End);
+                writer.WriteEndObject();
+                writer.WriteString("text", change.Text);
+                writer.WriteEndObject();
+            }
+        }
+        else
         {
             writer.WriteStartObject();
-            writer.WriteStartObject("textDocument");
-            writer.WriteString("uri", _uri);
-            writer.WriteString("languageId", message.LanguageId);
-            writer.WriteNumber("version", message.Version);
             writer.WriteString("text", message.Text);
             writer.WriteEndObject();
-            writer.WriteEndObject();
         }
 
-        return Parse(buffer);
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    });
+
+    private static void WritePosition(Utf8JsonWriter writer, string name, LinePosition position)
+    {
+        writer.WriteStartObject(name);
+        writer.WriteNumber("line", position.Line);
+        writer.WriteNumber("character", position.Character);
+        writer.WriteEndObject();
     }
 
-    private JsonElement CloseParameters()
+    private static JsonElement Build(Action<Utf8JsonWriter> write)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
         {
-            writer.WriteStartObject();
-            writer.WriteStartObject("textDocument");
-            writer.WriteString("uri", _uri);
-            writer.WriteEndObject();
-            writer.WriteEndObject();
+            write(writer);
         }
 
-        return Parse(buffer);
-    }
-
-    private static JsonElement Parse(ArrayBufferWriter<byte> buffer)
-    {
         using var document = JsonDocument.Parse(buffer.WrittenMemory);
         return document.RootElement.Clone();
     }
@@ -260,6 +352,7 @@ internal sealed class LspDocumentSync
     {
         Open,
         Close,
+        Change,
     }
 
     /// <summary>The <c>TextDocumentSyncKind</c> values: 0 none, 1 full, 2 incremental.</summary>
@@ -270,7 +363,10 @@ internal sealed class LspDocumentSync
         Incremental = 2,
     }
 
-    private readonly record struct TextSync(SyncKind Kind, bool OpenClose, bool Save, bool IncludeText);
+    private readonly record struct TextSync(SyncKind Change, bool OpenClose, bool Save, bool IncludeText);
 
-    private readonly record struct Outgoing(Kind Kind, long Version, string? LanguageId, string? Text, CancellationToken Cancellation, TaskCompletionSource<OperationResult<Unit>>? Done);
+    private readonly record struct ContentChange(LinePosition Start, LinePosition End, string Text);
+
+    /// <summary>A queued notification. <see cref="Changes"/> is set for incremental changes; <see cref="Text"/> for full ones and opens.</summary>
+    private readonly record struct Outgoing(Kind Kind, long Version, string? LanguageId, string? Text, List<ContentChange>? Changes, CancellationToken Cancellation, TaskCompletionSource<OperationResult<Unit>>? Done);
 }

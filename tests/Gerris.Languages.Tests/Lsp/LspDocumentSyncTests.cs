@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Gerris.Core.Documents;
 using Gerris.Core.Paths;
@@ -142,6 +143,227 @@ public sealed class LspDocumentSyncTests
         Assert.AreEqual(ErrorCodes.ProviderFailure, result.Error!.Code);
     }
 
+    [TestMethod]
+    [DataRow("utf-8")]
+    [DataRow("utf-16")]
+    public async Task OnChanged_RandomEdits_ServerTextMatchesDocumentInNegotiatedEncoding(string encoding)
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (client, server) = InMemoryTransport.CreatePair();
+        await using var lsp = new LspClient(client.Input, client.Output, _ => { }, _ => { });
+        var fake = new FakeLanguageServer(server);
+        await InitializeAsync(lsp, fake, root, "{\"openClose\":true,\"change\":2}", encoding);
+        var document = NewDocument("héllo 😀\r\nworld 😀x\r\n");
+        var sync = new LspDocumentSync(lsp, document, AbsolutePath.FromOs(Path.Combine(workspace.Root, "doc.txt")));
+        Assert.IsTrue((await sync.OpenAsync("plaintext")).IsSuccess);
+        var opened = await fake.ReceiveAsync();
+        var serverText = opened.Params.GetProperty("textDocument").GetProperty("text").GetString()!;
+        var random = new Random(7);
+
+        for (var step = 0; step < 200; step++)
+        {
+            var edits = RandomEdits(random, document.Current.Snapshot.GetText());
+            Assert.IsTrue(document.ApplyEdits(document.Current.Version, edits).IsSuccess);
+
+            var message = await fake.ReceiveAsync();
+            Assert.AreEqual("textDocument/didChange", message.Method);
+            Assert.AreEqual(document.Current.Version.Value, message.Params.GetProperty("textDocument").GetProperty("version").GetInt64());
+            serverText = ApplyReference(serverText, message.Params.GetProperty("contentChanges"), encoding == "utf-8");
+            Assert.AreEqual(document.Current.Snapshot.GetText(), serverText, $"step {step}");
+        }
+
+        Assert.IsTrue((await sync.CloseAsync()).IsSuccess);
+    }
+
+    [TestMethod]
+    public async Task OnChanged_FullSync_SendsWholeTextWithoutRange()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (client, server) = InMemoryTransport.CreatePair();
+        await using var lsp = new LspClient(client.Input, client.Output, _ => { }, _ => { });
+        var fake = new FakeLanguageServer(server);
+        await InitializeAsync(lsp, fake, root, "1");
+        var document = NewDocument("ab");
+        var sync = NewSync(lsp, workspace, document);
+        Assert.IsTrue((await sync.OpenAsync("plaintext")).IsSuccess);
+        _ = await fake.ReceiveAsync();
+
+        Assert.IsTrue(document.ApplyEdits(document.Current.Version, [TextEdit.Insert(1, "🙂")]).IsSuccess);
+
+        var message = await fake.ReceiveAsync();
+        var change = message.Params.GetProperty("contentChanges");
+        Assert.AreEqual(1, change.GetArrayLength());
+        Assert.IsFalse(change[0].TryGetProperty("range", out _));
+        Assert.AreEqual("a🙂b", change[0].GetProperty("text").GetString());
+        Assert.AreEqual(2, message.Params.GetProperty("textDocument").GetProperty("version").GetInt64());
+    }
+
+    [TestMethod]
+    public async Task OnChanged_SyncKindNone_SendsNoChange()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (client, server) = InMemoryTransport.CreatePair();
+        await using var lsp = new LspClient(client.Input, client.Output, _ => { }, _ => { });
+        var fake = new FakeLanguageServer(server);
+        await InitializeAsync(lsp, fake, root, "{\"openClose\":true,\"change\":0}");
+        var document = NewDocument("ab");
+        var sync = NewSync(lsp, workspace, document);
+        Assert.IsTrue((await sync.OpenAsync("plaintext")).IsSuccess);
+        _ = await fake.ReceiveAsync();
+
+        Assert.IsTrue(document.ApplyEdits(document.Current.Version, [TextEdit.Insert(1, "x")]).IsSuccess);
+
+        // Nothing was written after the open, so the sentinel is the next frame the server reads.
+        Assert.IsTrue((await lsp.NotifyAsync("sentinel")).IsSuccess);
+        Assert.AreEqual("sentinel", (await fake.ReceiveAsync()).Method);
+    }
+
+    [TestMethod]
+    public async Task OnChanged_OpenCloseNotOffered_SendsNoChange()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (client, server) = InMemoryTransport.CreatePair();
+        await using var lsp = new LspClient(client.Input, client.Output, _ => { }, _ => { });
+        var fake = new FakeLanguageServer(server);
+        await InitializeAsync(lsp, fake, root, "{\"change\":2}");
+        var document = NewDocument("ab");
+        var sync = NewSync(lsp, workspace, document);
+        Assert.IsTrue((await sync.OpenAsync("plaintext")).IsSuccess);
+
+        Assert.IsTrue(document.ApplyEdits(document.Current.Version, [TextEdit.Insert(1, "x")]).IsSuccess);
+
+        Assert.IsTrue((await lsp.NotifyAsync("sentinel")).IsSuccess);
+        Assert.AreEqual("sentinel", (await fake.ReceiveAsync()).Method);
+    }
+
+    [TestMethod]
+    public async Task OnChanged_EditSplittingCrlf_ResendsWholeDocumentWithNewVersion()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (client, server) = InMemoryTransport.CreatePair();
+        await using var lsp = new LspClient(client.Input, client.Output, _ => { }, _ => { });
+        var fake = new FakeLanguageServer(server);
+        await InitializeAsync(lsp, fake, root, "{\"openClose\":true,\"change\":2}", "utf-8");
+        var document = NewDocument("a\r\nb");
+        var sync = NewSync(lsp, workspace, document);
+        Assert.IsTrue((await sync.OpenAsync("plaintext")).IsSuccess);
+        _ = await fake.ReceiveAsync();
+
+        // Offset 2 is between '\r' and '\n': no LSP position names it, so the document is resent.
+        Assert.IsTrue(document.ApplyEdits(document.Current.Version, [TextEdit.Insert(2, "x")]).IsSuccess);
+
+        Assert.AreEqual("textDocument/didClose", (await fake.ReceiveAsync()).Method);
+        var reopened = await fake.ReceiveAsync();
+        Assert.AreEqual("textDocument/didOpen", reopened.Method);
+        var textDocument = reopened.Params.GetProperty("textDocument");
+        Assert.AreEqual(2, textDocument.GetProperty("version").GetInt64());
+        Assert.AreEqual("a\rx\nb", textDocument.GetProperty("text").GetString());
+        Assert.IsTrue((await sync.CloseAsync()).IsSuccess);
+    }
+
+    private static IReadOnlyList<TextEdit> RandomEdits(Random random, string text)
+    {
+        var boundaries = Enumerable.Range(0, text.Length + 1).Where(offset => IsBoundary(text, offset)).ToArray();
+        var first = boundaries[random.Next(boundaries.Length)];
+        var second = boundaries[random.Next(boundaries.Length)];
+        var inserted = Inserts[random.Next(Inserts.Length)];
+        if (first == second)
+        {
+            return [TextEdit.Insert(first, inserted)];
+        }
+
+        var (start, end) = first < second ? (first, second) : (second, first);
+        var choice = random.Next(3);
+        if (choice == 0)
+        {
+            return [TextEdit.Delete(start, end - start)];
+        }
+
+        if (choice == 1)
+        {
+            return [TextEdit.Insert(start, inserted), TextEdit.Insert(end, Inserts[random.Next(Inserts.Length)])];
+        }
+
+        return [TextEdit.Insert(start, inserted)];
+    }
+
+    private static readonly string[] Inserts = ["a", "é", "😀", "\r\n", "\n", "xyz"];
+
+    /// <summary>True when <paramref name="offset"/> is not inside a surrogate pair or a CRLF, the two splits Gerris does not describe as LSP positions.</summary>
+    private static bool IsBoundary(string text, int offset) =>
+        !(offset > 0 && offset < text.Length
+          && ((char.IsLowSurrogate(text[offset]) && char.IsHighSurrogate(text[offset - 1]))
+              || (text[offset - 1] == '\r' && text[offset] == '\n')));
+
+    /// <summary>
+    /// Reference applier for LSP content changes, independent of <see cref="TextCoordinates"/>: it maps each position
+    /// by walking code points of its line and counting UTF-8 bytes or UTF-16 units, and fails the test on a position
+    /// that does not land on a character boundary.
+    /// </summary>
+    private static string ApplyReference(string text, JsonElement contentChanges, bool utf8)
+    {
+        foreach (var change in contentChanges.EnumerateArray())
+        {
+            var inserted = change.GetProperty("text").GetString()!;
+            if (!change.TryGetProperty("range", out var range))
+            {
+                text = inserted;
+                continue;
+            }
+
+            var start = ReferenceOffset(text, range.GetProperty("start"), utf8);
+            var end = ReferenceOffset(text, range.GetProperty("end"), utf8);
+            text = text[..start] + inserted + text[end..];
+        }
+
+        return text;
+    }
+
+    private static int ReferenceOffset(string text, JsonElement position, bool utf8)
+    {
+        var line = position.GetProperty("line").GetInt32();
+        var character = position.GetProperty("character").GetInt32();
+        var lineStarts = new List<int> { 0 };
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\r')
+            {
+                if (i + 1 < text.Length && text[i + 1] == '\n')
+                {
+                    i++;
+                }
+
+                lineStarts.Add(i + 1);
+            }
+            else if (text[i] == '\n')
+            {
+                lineStarts.Add(i + 1);
+            }
+        }
+
+        Assert.IsTrue(line < lineStarts.Count, "line is past the end of the document");
+        var offset = lineStarts[line];
+        var units = 0;
+        while (units < character)
+        {
+            Assert.IsTrue(offset < text.Length && text[offset] is not ('\r' or '\n'), "character is past the end of the line");
+            var width = char.IsHighSurrogate(text[offset]) && offset + 1 < text.Length && char.IsLowSurrogate(text[offset + 1]) ? 2 : 1;
+            units += utf8 ? Encoding.UTF8.GetByteCount(text.AsSpan(offset, width)) : width;
+            offset += width;
+        }
+
+        Assert.AreEqual(character, units, "position splits a character");
+        return offset;
+    }
+
+    private static LspDocumentSync NewSync(LspClient client, TempWorkspace workspace, Document document) =>
+        new(client, document, AbsolutePath.FromOs(Path.Combine(workspace.Root, "doc.txt")));
+
     private static Document NewDocument(string text) =>
         new(TextBuffer.FromText(text), DocumentFormat.Default);
 
@@ -149,10 +371,10 @@ public sealed class LspDocumentSyncTests
         new(client, NewDocument("a"), AbsolutePath.FromOs(Path.Combine(workspace.Root, "doc.txt")));
 
     /// <summary>Runs the initialize handshake, answering with <paramref name="textDocumentSyncJson"/> as the server's sync provider.</summary>
-    private static async Task InitializeAsync(LspClient client, FakeLanguageServer server, WorkspaceRoot root, string textDocumentSyncJson)
+    private static async Task InitializeAsync(LspClient client, FakeLanguageServer server, WorkspaceRoot root, string textDocumentSyncJson, string positionEncoding = "utf-16")
     {
         var init = client.InitializeAsync(root);
-        await server.RespondAsync(await server.ReceiveAsync(), $"{{\"capabilities\":{{\"textDocumentSync\":{textDocumentSyncJson}}}}}");
+        await server.RespondAsync(await server.ReceiveAsync(), $"{{\"capabilities\":{{\"positionEncoding\":\"{positionEncoding}\",\"textDocumentSync\":{textDocumentSyncJson}}}}}");
         Assert.IsTrue((await init.WaitAsync(Patience)).IsSuccess);
         _ = await server.ReceiveAsync();
     }
