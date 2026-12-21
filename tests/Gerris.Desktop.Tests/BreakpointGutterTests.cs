@@ -1,7 +1,11 @@
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Gerris.Core.Commands;
 using Gerris.Core.Results;
+using Gerris.Debugging;
+using Gerris.Debugging.Tests;
 using Gerris.Desktop.Debugging;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Shell;
@@ -199,6 +203,32 @@ public sealed class BreakpointGutterTests
 
             Assert.AreEqual(ErrorCodes.InvalidState, result.Error!.Code);
             return Task.CompletedTask;
+        });
+    }
+
+    [TestMethod]
+    public void Gutter_BreakpointTheAdapterLeavesUnverified_ShowsTheUnverifiedLook()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("app.cs", "one\ntwo\nthree");
+        temp.WriteText(DebugTestHarness.LaunchConfigurationFile, DebugTestHarness.LaunchConfigurations);
+        var adapter = new FakeDebugAdapter();
+        DebugTestHarness.WithLiveShell(temp, adapter, adapterConfigured: true, trusted: true, async (shell, engine) =>
+        {
+            var tab = shell.Tabs.Open("app.cs").Value;
+            ShellTesting.Settle(shell);
+            Assert.IsTrue(engine.Breakpoints!.Add(Path(tab), 2).IsSuccess);
+            ShellTesting.Settle(shell);
+
+            using var arguments = JsonDocument.Parse("""{"name":"Launch"}""");
+            var starting = engine.Commands.InvokeAsync(DebugCommands.Start, arguments.RootElement, CommandContext.Desktop, CancellationToken.None).AsTask();
+            await adapter.PlayEngineStartAsync(starting, """{"breakpoints":[{"verified":false,"line":2}]}""");
+            ShellTesting.Settle(shell);
+
+            var look = shell.Editor.Markers.VisibleGlyphs()
+                .Single(glyph => glyph.Kind == MarkerKind.Breakpoint && glyph.Line == 1)
+                .Look;
+            Assert.AreEqual(BreakpointLook.Unverified, look);
         });
     }
 
