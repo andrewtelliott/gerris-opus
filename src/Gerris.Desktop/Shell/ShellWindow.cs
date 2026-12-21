@@ -44,6 +44,7 @@ internal sealed class ShellWindow : Window
     public const string OpenFileCommand = "gerris.file.open";
     public const string SaveFileCommand = "gerris.file.save";
     public const string SaveFileAsCommand = "gerris.file.save-as";
+    public const string QuitCommand = "gerris.app.quit";
 
     /// <summary>The sizes dragging a sash cannot go below.</summary>
     public const double ExplorerMinWidth = 160;
@@ -151,10 +152,18 @@ internal sealed class ShellWindow : Window
         RegisterFileCommand(OpenFileCommand, "Open File...", Files.OpenAsync);
         RegisterFileCommand(SaveFileCommand, "Save File", Files.SaveAsync);
         RegisterFileCommand(SaveFileAsCommand, "Save File As...", Files.SaveAsAsync);
+        // Quit closes the window, so the unsaved-documents prompts and their cancel apply as for the close button.
+        RegisterUiCommand(QuitCommand, "Quit Gerris", "File", () => Succeed(() => Close()));
+
+        MenuEntries = NativeMenuBuilder.Entries(engine.Commands, _shortcuts);
+        NativeMenu.SetMenu(this, NativeMenuBuilder.Build(MenuEntries, RunCommand));
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
         ShowWorkspace();
     }
+
+    /// <summary>The menu bar's items, in display order (see <see cref="NativeMenuBuilder"/>).</summary>
+    internal IReadOnlyList<MenuEntry> MenuEntries { get; }
 
     public Control ExplorerPane { get; }
 
@@ -323,14 +332,14 @@ internal sealed class ShellWindow : Window
         }
 
         e.Handled = true;
-        RunShortcut(commandId);
+        RunCommand(commandId);
     }
 
     /// <summary>
-    /// Runs a shortcut's command. View commands run synchronously on the UI thread, so the layout has changed when the
-    /// key event returns. A failed command opens the palette with its error.
+    /// Runs a command chosen from a shortcut or the menu bar. View commands run synchronously on the UI thread, so the
+    /// layout has changed when the key event returns. A failed command opens the palette with its error.
     /// </summary>
-    private async void RunShortcut(string commandId)
+    private async void RunCommand(string commandId)
     {
         var result = await _engine.Commands.InvokeAsync(commandId, null, CommandContext.Desktop, CancellationToken.None);
         if (!result.IsSuccess)
