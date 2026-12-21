@@ -347,6 +347,108 @@ public sealed class LspDocumentSyncTests
         Assert.AreEqual("not_open", result.Error.Details!["reason"]);
     }
 
+    [TestMethod]
+    public async Task OpenAsync_CancelledWhileQueuedBehindBlockedWrite_StillSendsOpenBeforeChange()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (client, server) = InMemoryTransport.CreatePair();
+        await using var lsp = new LspClient(client.Input, client.Output, _ => { }, _ => { });
+        var fake = new FakeLanguageServer(server);
+        await InitializeAsync(lsp, fake, root, "{\"openClose\":true,\"change\":2}");
+        var document = NewDocument("a");
+        var sync = NewSync(lsp, workspace, document);
+        // The server does not read, so this write blocks the pump before the open is written.
+        var filler = lsp.NotifyAsync("filler", FillerParameters());
+        using var cancellation = new CancellationTokenSource();
+        var open = sync.OpenAsync("plaintext", cancellation.Token);
+        cancellation.Cancel();
+
+        var opened = await open;
+        Assert.AreEqual(ErrorCodes.Cancelled, opened.Error!.Code);
+        Assert.IsTrue(document.ApplyEdits(document.Current.Version, [TextEdit.Insert(1, "bc")]).IsSuccess);
+
+        Assert.AreEqual("filler", (await fake.ReceiveAsync()).Method);
+        Assert.IsTrue((await filler).IsSuccess);
+        var didOpen = await fake.ReceiveAsync();
+        Assert.AreEqual("textDocument/didOpen", didOpen.Method);
+        var serverText = didOpen.Params.GetProperty("textDocument").GetProperty("text").GetString()!;
+        var change = await fake.ReceiveAsync();
+        Assert.AreEqual("textDocument/didChange", change.Method);
+        serverText = ApplyReference(serverText, change.Params.GetProperty("contentChanges"), utf8: false);
+        Assert.AreEqual("abc", serverText);
+        Assert.IsTrue((await sync.CloseAsync()).IsSuccess);
+    }
+
+    [TestMethod]
+    [DataRow("{\"openClose\":true,\"change\":1,\"save\":true}")]
+    [DataRow("{\"openClose\":true,\"change\":2,\"save\":true}")]
+    public async Task OnChanged_ServerNotReading_QueueStaysBoundedAndFinalTextMatches(string textDocumentSyncJson)
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (client, server) = InMemoryTransport.CreatePair();
+        await using var lsp = new LspClient(client.Input, client.Output, _ => { }, _ => { });
+        var fake = new FakeLanguageServer(server);
+        await InitializeAsync(lsp, fake, root, textDocumentSyncJson);
+        var document = NewDocument("start\r\n");
+        var sync = NewSync(lsp, workspace, document);
+        Assert.IsTrue((await sync.OpenAsync("plaintext")).IsSuccess);
+        var filler = lsp.NotifyAsync("filler", FillerParameters());
+        var random = new Random(11);
+
+        for (var step = 0; step < 1000; step++)
+        {
+            var edits = RandomEdits(random, document.Current.Snapshot.GetText());
+            Assert.IsTrue(document.ApplyEdits(document.Current.Version, edits).IsSuccess);
+            Assert.IsTrue(sync.PendingChanges <= LspDocumentSync.MaxPendingChanges, $"step {step}");
+        }
+
+        // The save is queued behind every change, so reading up to didSave reads the whole queue in order. A collapse
+        // may queue a didClose and didOpen resync before it; the model applies them like any other frame.
+        var sentinel = sync.NotifySavedAsync(document.CaptureSavePoint());
+        string? serverText = null;
+        while (true)
+        {
+            var message = await fake.ReceiveAsync();
+            switch (message.Method)
+            {
+                case "filler":
+                    continue;
+                case "textDocument/didOpen":
+                    serverText = message.Params.GetProperty("textDocument").GetProperty("text").GetString();
+                    break;
+                case "textDocument/didChange":
+                    var contentChanges = message.Params.GetProperty("contentChanges");
+                    serverText = contentChanges[0].TryGetProperty("range", out _)
+                        ? ApplyReference(serverText!, contentChanges, utf8: false)
+                        : contentChanges[0].GetProperty("text").GetString();
+                    break;
+                case "textDocument/didSave":
+                    break;
+            }
+
+            if (message.Method == "textDocument/didSave")
+            {
+                break;
+            }
+        }
+
+        Assert.IsTrue((await sentinel).IsSuccess);
+        var closing = sync.CloseAsync();
+        Assert.AreEqual("textDocument/didClose", (await fake.ReceiveAsync()).Method);
+        Assert.IsTrue((await closing).IsSuccess);
+        Assert.IsTrue((await filler).IsSuccess);
+        Assert.AreEqual(document.Current.Snapshot.GetText(), serverText);
+    }
+
+    private static JsonElement FillerParameters()
+    {
+        // Larger than the pipe's 64 KiB writer threshold, so a write blocks until the server reads.
+        using var document = JsonDocument.Parse($"{{\"data\":\"{new string('x', 1 << 18)}\"}}");
+        return document.RootElement.Clone();
+    }
+
     private static IReadOnlyList<TextEdit> RandomEdits(Random random, string text)
     {
         var boundaries = Enumerable.Range(0, text.Length + 1).Where(offset => IsBoundary(text, offset)).ToArray();

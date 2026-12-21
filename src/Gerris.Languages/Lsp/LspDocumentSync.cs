@@ -16,10 +16,19 @@ namespace Gerris.Languages.Lsp;
 /// </summary>
 /// <remarks>
 /// <see cref="Document.Changed"/> is raised under the document lock, so its handler only computes and queues work.
-/// Queued notifications are sent by one pump, in commit order.
+/// Queued notifications are sent by one pump, in commit order. Once queued, a notification is always sent: a caller's
+/// cancellation only ends the caller's wait. When more than <see cref="MaxPendingChanges"/> changes or
+/// <see cref="MaxPendingCharacters"/> characters are queued behind a slow server, the queued changes collapse into one
+/// resynchronization of the newest text, so the queue stays bounded.
 /// </remarks>
 internal sealed class LspDocumentSync
 {
+    /// <summary>The number of changes that may be queued before they collapse into one resynchronization.</summary>
+    internal const int MaxPendingChanges = 256;
+
+    /// <summary>The number of characters that may be queued before the changes collapse into one resynchronization.</summary>
+    internal const int MaxPendingCharacters = 1 << 20;
+
     private const string DidOpen = "textDocument/didOpen";
     private const string DidChange = "textDocument/didChange";
     private const string DidClose = "textDocument/didClose";
@@ -38,6 +47,8 @@ internal sealed class LspDocumentSync
     private PositionEncoding _encoding;
     private (DocumentVersion Version, TextSnapshot Snapshot)? _mirror;
     private Task? _pump;
+    private int _pendingChanges;
+    private long _pendingCharacters;
 
     /// <summary>Synchronizes <paramref name="document"/>, stored at <paramref name="path"/>, with <paramref name="client"/>.</summary>
     /// <param name="onFault">Receives a failure of a change notification, which has no caller to report it to.</param>
@@ -49,9 +60,22 @@ internal sealed class LspDocumentSync
         _onFault = onFault;
     }
 
+    /// <summary>The changes queued and not yet sent. Bounded by <see cref="MaxPendingChanges"/> plus one in flight.</summary>
+    internal int PendingChanges
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _pendingChanges;
+            }
+        }
+    }
+
     /// <summary>
     /// Sends <c>didOpen</c> with the document's text as of now (or as of the newest change seen during the call).
     /// Fails when the client is not initialized, the server's <c>textDocumentSync</c> is invalid, or the document was already opened or closed.
+    /// A cancelled <paramref name="cancellationToken"/> stops the wait only; the open is still sent.
     /// </summary>
     public async Task<OperationResult<Unit>> OpenAsync(string languageId, CancellationToken cancellationToken = default)
     {
@@ -92,7 +116,7 @@ internal sealed class LspDocumentSync
             _state = SyncState.Open;
             if (_sync.OpenClose)
             {
-                Enqueue(new Outgoing(Kind.Open, version.Value, languageId, snapshot.GetText(), null, cancellationToken, done));
+                Enqueue(new Outgoing(Kind.Open, version.Value, languageId, snapshot.GetText(), null, done));
             }
             else
             {
@@ -100,7 +124,7 @@ internal sealed class LspDocumentSync
             }
         }
 
-        return await done.Task.ConfigureAwait(false);
+        return await AwaitCaller(done, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -125,11 +149,11 @@ internal sealed class LspDocumentSync
             else
             {
                 var text = _sync.IncludeText ? savePoint.Snapshot.GetText() : null;
-                Enqueue(new Outgoing(Kind.Save, savePoint.Version.Value, null, text, null, cancellationToken, done));
+                Enqueue(new Outgoing(Kind.Save, savePoint.Version.Value, null, text, null, done));
             }
         }
 
-        return await done.Task.ConfigureAwait(false);
+        return await AwaitCaller(done, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Sends <c>didClose</c> once and stops synchronizing. Fails when the document is not open.</summary>
@@ -146,7 +170,7 @@ internal sealed class LspDocumentSync
             _state = SyncState.Closed;
             if (_sync.OpenClose)
             {
-                Enqueue(new Outgoing(Kind.Close, 0, null, null, null, cancellationToken, done));
+                Enqueue(new Outgoing(Kind.Close, 0, null, null, null, done));
             }
             else
             {
@@ -157,7 +181,7 @@ internal sealed class LspDocumentSync
         }
 
         _document.Changed -= OnChanged;
-        return await done.Task.ConfigureAwait(false);
+        return await AwaitCaller(done, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -184,17 +208,22 @@ internal sealed class LspDocumentSync
 
             if (_sync.Change == SyncKind.Full)
             {
-                Enqueue(new Outgoing(Kind.Change, next.Version.Value, null, next.Snapshot.GetText(), null, CancellationToken.None, null));
+                Enqueue(new Outgoing(Kind.Change, next.Version.Value, null, next.Snapshot.GetText(), null, null));
             }
             else if (IncrementalChanges(previous!.Value.Snapshot, change.Edits) is { } changes)
             {
-                Enqueue(new Outgoing(Kind.Change, next.Version.Value, null, null, changes, CancellationToken.None, null));
+                Enqueue(new Outgoing(Kind.Change, next.Version.Value, null, null, changes, null));
             }
             else
             {
                 // A position that cannot be expressed in the negotiated encoding: resend the whole document.
-                Enqueue(new Outgoing(Kind.Close, 0, null, null, null, CancellationToken.None, null));
-                Enqueue(new Outgoing(Kind.Open, next.Version.Value, _languageId, next.Snapshot.GetText(), null, CancellationToken.None, null));
+                Enqueue(new Outgoing(Kind.Close, 0, null, null, null, null));
+                Enqueue(new Outgoing(Kind.Open, next.Version.Value, _languageId, next.Snapshot.GetText(), null, null));
+            }
+
+            if (_pendingChanges > MaxPendingChanges || _pendingCharacters > MaxPendingCharacters)
+            {
+                Collapse();
             }
         }
     }
@@ -222,17 +251,107 @@ internal sealed class LspDocumentSync
         return changes;
     }
 
-    /// <summary>Requires <see cref="_gate"/>. Starts the pump on first use.</summary>
+    /// <summary>Requires <see cref="_gate"/>. Queues a message and starts the pump on first use.</summary>
     private void Enqueue(Outgoing message)
     {
         _pump ??= Task.Run(PumpAsync);
+        if (message.Kind == Kind.Change)
+        {
+            _pendingChanges++;
+            _pendingCharacters += Characters(message);
+        }
+
         _outbox.Writer.TryWrite(message);
+    }
+
+    /// <summary>
+    /// Requires <see cref="_gate"/>. Replaces the queued changes with one resynchronization of the newest text, placed at
+    /// the position of the last queued change so that messages queued after it (a save, a close) keep their order.
+    /// Full sync sends one whole-text change; incremental sync sends a close and an open. Versions only increase.
+    /// </summary>
+    private void Collapse()
+    {
+        var drained = new List<Outgoing>();
+        while (_outbox.Reader.TryRead(out var message))
+        {
+            drained.Add(message);
+        }
+
+        var last = drained.FindLastIndex(message => message.Kind == Kind.Change);
+        var rebuilt = new List<Outgoing>(drained.Count + 2);
+        for (var i = 0; i < drained.Count; i++)
+        {
+            var message = drained[i];
+            if (message.Kind != Kind.Change)
+            {
+                rebuilt.Add(message);
+                continue;
+            }
+
+            _pendingChanges--;
+            _pendingCharacters -= Characters(message);
+            if (i == last)
+            {
+                AddResynchronization(rebuilt);
+            }
+        }
+
+        foreach (var message in rebuilt)
+        {
+            _outbox.Writer.TryWrite(message);
+        }
+    }
+
+    /// <summary>Requires <see cref="_gate"/>. Adds the messages that resend the newest mirror to <paramref name="into"/>.</summary>
+    private void AddResynchronization(List<Outgoing> into)
+    {
+        var (version, snapshot) = _mirror!.Value;
+        var text = snapshot.GetText();
+        if (_sync.Change == SyncKind.Full)
+        {
+            into.Add(new Outgoing(Kind.Change, version.Value, null, text, null, null));
+            _pendingChanges++;
+            _pendingCharacters += text.Length;
+        }
+        else
+        {
+            into.Add(new Outgoing(Kind.Close, 0, null, null, null, null));
+            into.Add(new Outgoing(Kind.Open, version.Value, _languageId, text, null, null));
+        }
+    }
+
+    private static long Characters(Outgoing message) =>
+        message.Changes is { } changes ? changes.Sum(change => (long)change.Text.Length) : message.Text!.Length;
+
+    /// <summary>
+    /// Waits for the queued message's result. A cancelled wait returns <see cref="ErrorCodes.Cancelled"/>, but the message
+    /// stays queued and is still sent, so the server's view keeps the order of the document's commits.
+    /// </summary>
+    private static async Task<OperationResult<Unit>> AwaitCaller(TaskCompletionSource<OperationResult<Unit>> done, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await done.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return OperationResult<Unit>.Failure(ErrorCodes.Cancelled, "The wait was cancelled; the notification is still sent in order.");
+        }
     }
 
     private async Task PumpAsync()
     {
         await foreach (var message in _outbox.Reader.ReadAllAsync().ConfigureAwait(false))
         {
+            if (message.Kind == Kind.Change)
+            {
+                lock (_gate)
+                {
+                    _pendingChanges--;
+                    _pendingCharacters -= Characters(message);
+                }
+            }
+
             var (method, parameters) = message.Kind switch
             {
                 Kind.Open => (DidOpen, OpenParameters(message)),
@@ -240,7 +359,7 @@ internal sealed class LspDocumentSync
                 Kind.Save => (DidSave, SaveParameters(message)),
                 _ => (DidChange, ChangeParameters(message)),
             };
-            var result = await _client.NotifyAsync(method, parameters, message.Cancellation).ConfigureAwait(false);
+            var result = await _client.NotifyAsync(method, parameters).ConfigureAwait(false);
             if (message.Done is { } done)
             {
                 done.TrySetResult(result);
@@ -414,5 +533,5 @@ internal sealed class LspDocumentSync
     private readonly record struct ContentChange(LinePosition Start, LinePosition End, string Text);
 
     /// <summary>A queued notification. <see cref="Changes"/> is set for incremental changes; <see cref="Text"/> for full ones and opens.</summary>
-    private readonly record struct Outgoing(Kind Kind, long Version, string? LanguageId, string? Text, List<ContentChange>? Changes, CancellationToken Cancellation, TaskCompletionSource<OperationResult<Unit>>? Done);
+    private readonly record struct Outgoing(Kind Kind, long Version, string? LanguageId, string? Text, List<ContentChange>? Changes, TaskCompletionSource<OperationResult<Unit>>? Done);
 }
