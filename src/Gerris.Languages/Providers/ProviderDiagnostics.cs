@@ -1,0 +1,132 @@
+using Gerris.Core.Results;
+using Gerris.Languages.Definitions;
+using Gerris.Platform.Native;
+
+namespace Gerris.Languages.Providers;
+
+/// <summary>What a prerequisite is.</summary>
+public enum PrerequisiteKind
+{
+    LanguageServer,
+    DebugAdapter,
+    Grammar,
+}
+
+/// <summary>
+/// The state of a prerequisite on this machine. <see cref="NotConfigured"/> means the definition declares none;
+/// <see cref="Missing"/> means it declares one that is not installed; <see cref="Refused"/> means Gerris will not run it
+/// under the current trust.
+/// </summary>
+public enum PrerequisiteState
+{
+    Ready,
+    NotConfigured,
+    Missing,
+    Refused,
+}
+
+/// <summary>One prerequisite of a language. <see cref="Name"/> is the exact command or library asked for.</summary>
+/// <param name="Kind">Which kind of prerequisite this is.</param>
+/// <param name="State">Whether Gerris can use it right now.</param>
+/// <param name="Name">The configured command, or <c>tree-sitter-&lt;grammar&gt;</c> for a grammar; empty when not configured.</param>
+/// <param name="ResolvedPath">The absolute executable or library path when <see cref="State"/> is Ready; otherwise null.</param>
+/// <param name="Reason">The machine-readable reason from the refusal or failure, such as <c>not_found</c>; otherwise null.</param>
+/// <param name="Message">A sentence a person can act on.</param>
+public sealed record ProviderPrerequisite(
+    PrerequisiteKind Kind,
+    PrerequisiteState State,
+    string Name,
+    string? ResolvedPath,
+    string? Reason,
+    string Message);
+
+/// <summary>The prerequisites of one language, in server, debug adapter, grammar order.</summary>
+public sealed record LanguageProviderReport(string LanguageId, string Name, IReadOnlyList<ProviderPrerequisite> Prerequisites);
+
+/// <summary>
+/// Reports what each language definition needs and whether this machine has it (G-156). One report shape serves the
+/// UI and MCP. It only probes: it resolves executables through <see cref="ProviderExecutableResolver"/> and checks
+/// grammar libraries by path. It never launches a process, loads a grammar, or downloads anything, and nothing about a
+/// language is hard-coded here: the definitions carry the commands.
+/// </summary>
+public static class ProviderDiagnostics
+{
+    /// <summary>Reports every language in <paramref name="registry"/>, in its order.</summary>
+    public static IReadOnlyList<LanguageProviderReport> DescribeAll(
+        LanguageRegistry registry,
+        NativeLibraryLocator libraries,
+        ProviderWorkspace? workspace = null,
+        string? searchPath = null)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(libraries);
+        return [.. registry.Languages.Select(language => Describe(language, libraries, workspace, searchPath))];
+    }
+
+    /// <summary>Reports one language. <paramref name="workspace"/> null means no workspace is open.</summary>
+    /// <param name="searchPath">The PATH to search for bare command names; null uses the process PATH.</param>
+    public static LanguageProviderReport Describe(
+        LanguageDefinition language,
+        NativeLibraryLocator libraries,
+        ProviderWorkspace? workspace = null,
+        string? searchPath = null)
+    {
+        ArgumentNullException.ThrowIfNull(language);
+        ArgumentNullException.ThrowIfNull(libraries);
+        return new LanguageProviderReport(language.Id, language.DisplayName, [
+            Command(PrerequisiteKind.LanguageServer, language.LanguageServer, language.Origin, workspace, searchPath),
+            Command(PrerequisiteKind.DebugAdapter, language.DebugAdapter, language.Origin, workspace, searchPath),
+            Grammar(language.Grammar, libraries),
+        ]);
+    }
+
+    private static ProviderPrerequisite Command(
+        PrerequisiteKind kind,
+        ProviderCommand? command,
+        DefinitionOrigin origin,
+        ProviderWorkspace? workspace,
+        string? searchPath)
+    {
+        if (command is null)
+        {
+            return new ProviderPrerequisite(kind, PrerequisiteState.NotConfigured, string.Empty, null, null,
+                $"No {Describe(kind)} is configured for this language.");
+        }
+
+        var resolved = ProviderExecutableResolver.Resolve(command, origin, workspace, searchPath);
+        if (resolved.IsSuccess)
+        {
+            return new ProviderPrerequisite(kind, PrerequisiteState.Ready, command.Command, resolved.Value.Executable, null,
+                $"{Describe(kind)} '{command.Command}' is available at '{resolved.Value.Executable}'.");
+        }
+
+        var error = resolved.Error!;
+        var reason = error.Details?.GetValueOrDefault("reason");
+        var state = error.Code == ErrorCodes.PermissionDenied ? PrerequisiteState.Refused : PrerequisiteState.Missing;
+        return new ProviderPrerequisite(kind, state, command.Command, null, reason, error.Message);
+    }
+
+    private static ProviderPrerequisite Grammar(string? grammarId, NativeLibraryLocator libraries)
+    {
+        if (grammarId is null)
+        {
+            return new ProviderPrerequisite(PrerequisiteKind.Grammar, PrerequisiteState.NotConfigured, string.Empty, null, null,
+                "No Tree-sitter grammar is configured for this language; TextMate highlighting applies if it has one.");
+        }
+
+        var name = "tree-sitter-" + grammarId;
+        var located = libraries.Resolve(name);
+        return located.IsSuccess
+            ? new ProviderPrerequisite(PrerequisiteKind.Grammar, PrerequisiteState.Ready, name, located.Value, null,
+                $"Grammar library '{name}' is available at '{located.Value}'.")
+            : new ProviderPrerequisite(PrerequisiteKind.Grammar, PrerequisiteState.Missing, name, null, ErrorCodes.NotFound,
+                $"Grammar library '{name}' is not usable: {located.Error!.Message}");
+    }
+
+    private static string Describe(PrerequisiteKind kind) => kind switch
+    {
+        PrerequisiteKind.LanguageServer => "language server",
+        PrerequisiteKind.DebugAdapter => "debug adapter",
+        _ => "grammar",
+    };
+}

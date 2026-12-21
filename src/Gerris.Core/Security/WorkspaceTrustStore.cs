@@ -43,7 +43,7 @@ public sealed class WorkspaceTrustStore
     public bool IsTrusted(WorkspaceRoot root)
     {
         ArgumentNullException.ThrowIfNull(root);
-        if (LocatedInside(root, FilePath))
+        if (root.Contains(FilePath))
         {
             return false;
         }
@@ -53,15 +53,31 @@ public sealed class WorkspaceTrustStore
     }
 
     /// <summary>Persists a grant for <paramref name="root"/>; granting an already trusted workspace changes nothing.</summary>
-    public OperationResult<Unit> Grant(WorkspaceRoot root) => Change(root, grant: true);
+    public OperationResult<Unit> Grant(WorkspaceRoot root) => Notify(root, Change(root, grant: true));
 
     /// <summary>Persists the removal of a grant; revoking an untrusted workspace changes nothing.</summary>
-    public OperationResult<Unit> Revoke(WorkspaceRoot root) => Change(root, grant: false);
+    public OperationResult<Unit> Revoke(WorkspaceRoot root) => Notify(root, Change(root, grant: false));
+
+    /// <summary>
+    /// Raised after a grant or revoke for a root succeeds, once the store's lock is released, so a handler may read the
+    /// store. Raised even when nothing changed; handlers check <see cref="IsTrusted"/>.
+    /// </summary>
+    public event Action<WorkspaceRoot>? Changed;
+
+    private OperationResult<Unit> Notify(WorkspaceRoot root, OperationResult<Unit> result)
+    {
+        if (result.IsSuccess)
+        {
+            Changed?.Invoke(root);
+        }
+
+        return result;
+    }
 
     private OperationResult<Unit> Change(WorkspaceRoot root, bool grant)
     {
         ArgumentNullException.ThrowIfNull(root);
-        if (LocatedInside(root, FilePath))
+        if (root.Contains(FilePath))
         {
             return OperationResult<Unit>.Failure(ErrorCodes.InvalidArgument, $"The trust store '{FilePath}' lies inside the workspace, so workspace files cannot grant trust.");
         }
@@ -131,21 +147,6 @@ public sealed class WorkspaceTrustStore
     private static bool SameRoot(WorkspaceRoot root, string entry) =>
         AbsolutePath.TryParse(entry, root.Path.Style, out var stored, out _)
         && string.Equals(root.Rules.Key(stored), root.Rules.Key(root.Path), StringComparison.Ordinal);
-
-    /// <summary>
-    /// True when the path lies inside the workspace lexically or once its links are followed. A resolution failure
-    /// other than "outside" counts as inside: the store is never trusted to be elsewhere when that cannot be shown.
-    /// </summary>
-    private static bool LocatedInside(WorkspaceRoot root, string path)
-    {
-        if (AbsolutePath.TryParse(path, root.Path.Style, out var lexical, out _) && lexical.TryGetRelativeTo(root.Path, root.Rules, out _))
-        {
-            return true;
-        }
-
-        var resolved = root.Resolve(path);
-        return resolved.IsSuccess || resolved.Error.Code != ErrorCodes.OutsideWorkspace;
-    }
 
     /// <summary>Reads the grant list. Missing or corrupt content is an empty list; an unreadable file is a failure.</summary>
     private OperationResult<List<string>> Load()

@@ -54,11 +54,11 @@ internal static class TransactionTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("begin_transaction", BeginSchema, McpToolAdapters.Sync(BeginTransaction)),
-        new("preview_transaction", PreviewSchema, McpToolAdapters.Sync(PreviewTransaction)),
-        new("commit_transaction", TransactionIdSchema, McpToolAdapters.Sync(CommitTransaction)),
-        new("rollback_transaction", TransactionIdSchema, McpToolAdapters.Sync(RollbackTransaction)),
-        new("get_transaction_status", TransactionIdSchema, McpToolAdapters.Sync(GetTransactionStatus)),
+        new("begin_transaction", BeginSchema, McpToolAdapters.Sync(BeginTransaction), TransactionJsonContext.Default.TransactionStarted),
+        new("preview_transaction", PreviewSchema, McpToolAdapters.Sync(PreviewTransaction), TransactionJsonContext.Default.TransactionPreview),
+        new("commit_transaction", TransactionIdSchema, McpToolAdapters.Sync(CommitTransaction), TransactionJsonContext.Default.TransactionCommitted),
+        new("rollback_transaction", TransactionIdSchema, McpToolAdapters.Sync(RollbackTransaction), TransactionJsonContext.Default.TransactionState),
+        new("get_transaction_status", TransactionIdSchema, McpToolAdapters.Sync(GetTransactionStatus), TransactionJsonContext.Default.TransactionStatus),
     ];
 
     private static CallToolResult BeginTransaction(McpToolCall call) =>
@@ -430,7 +430,9 @@ internal sealed record TransactionStatus(string TransactionId, string State, IRe
 /// <summary>The transaction tools' JSON contract (NativeAOT-safe, same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(BeginTransactionArgs))]
 [JsonSerializable(typeof(TransactionIdArgs))]
 [JsonSerializable(typeof(TransactionPreviewArgs))]

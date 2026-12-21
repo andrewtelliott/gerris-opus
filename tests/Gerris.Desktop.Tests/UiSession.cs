@@ -14,6 +14,7 @@ namespace Gerris.Desktop.Tests;
 public static class UiSession
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
+
     private static readonly Lazy<HeadlessUnitTestSession> Session = new(() => HeadlessUnitTestSession.StartNew(typeof(UiSession)));
 
     /// <summary>The real application class on the headless platform (found by <see cref="HeadlessUnitTestSession"/> by name).</summary>

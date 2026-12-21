@@ -67,6 +67,13 @@ public sealed class SecretRedactor
     [return: NotNullIfNotNull(nameof(text))]
     public string? Redact(string? text) => text is null || _pattern is null ? text : _pattern.Replace(text, Marker);
 
+    /// <summary>
+    /// Returns <paramref name="text"/> with every secret replaced by <c>*</c> repeated to the secret's UTF-16 length, so
+    /// every offset in the returned text matches the original. Use this where callers index into the text they receive.
+    /// </summary>
+    [return: NotNullIfNotNull(nameof(text))]
+    public string? Mask(string? text) => text is null || _pattern is null ? text : _pattern.Replace(text, static match => new string('*', match.Length));
+
     /// <summary>Redacts the message and every detail key and value; the code is not secret and is kept.</summary>
     public OperationError Redact(OperationError error)
     {

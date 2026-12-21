@@ -52,6 +52,35 @@ public sealed class McpReplaceToolsTests
     }
 
     [TestMethod]
+    public async Task ReplaceInDocument_NoMatches_LeavesTextAndVersionUnchanged()
+    {
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "dog\n"));
+        var version = await fixture.VersionOfAsync("a.txt");
+
+        var result = await fixture.CallAsync(
+            "replace_in_document",
+            ("path", "a.txt"), ("expectedVersion", version), ("pattern", "cat"), ("replacement", "bird"));
+
+        Assert.IsFalse(result.IsError ?? false);
+        Assert.AreEqual(version, McpToolFixture.Structured(result).GetProperty("version").GetInt64());
+        Assert.AreEqual("dog\n", fixture.TextOf("a.txt"));
+    }
+
+    [TestMethod]
+    public async Task ReplaceInWorkspace_NoMatches_ChangesNothing()
+    {
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "dog\n"));
+
+        var result = await fixture.CallAsync(
+            "replace_in_workspace",
+            ("pattern", "cat"), ("replacement", "bird"), ("expected", new List<object?>()));
+
+        Assert.IsFalse(result.IsError ?? false);
+        Assert.AreEqual(0, McpToolFixture.Structured(result).GetProperty("totalReplacements").GetInt32());
+        Assert.AreEqual("dog\n", fixture.TextOf("a.txt"));
+    }
+
+    [TestMethod]
     public async Task ReplaceInDocument_StaleExpectedVersion_ReturnsStaleVersionAndLeavesTextUnchanged()
     {
         await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "cat dog\n"));

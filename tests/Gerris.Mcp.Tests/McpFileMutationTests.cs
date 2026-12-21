@@ -151,6 +151,80 @@ public sealed class McpFileMutationTests
     }
 
     [TestMethod]
+    public async Task DeletePath_RecursiveDirectoryContainingGit_PermissionDeniedAndTreeKept()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("dir/sub/.git/HEAD", "ref: refs/heads/main");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        engine.Workspaces.Open(temp.Root, watch: false);
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Programmer));
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var refused = await client.CallToolAsync("delete_path", new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = "dir", ["recursive"] = true }, cancellationToken: cts.Token);
+
+        Assert.AreEqual(ErrorCodes.PermissionDenied, McpTestHost.CodeOf(refused));
+        Assert.IsTrue(File.Exists(temp.PathOf("dir/sub/.git/HEAD")));
+    }
+
+    [TestMethod]
+    public async Task DeletePath_WorkspaceRoot_PermissionDeniedAndWorkspaceKept()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "A");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        engine.Workspaces.Open(temp.Root, watch: false);
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Programmer));
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var refused = await client.CallToolAsync("delete_path", new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = ".", ["recursive"] = true }, cancellationToken: cts.Token);
+
+        Assert.AreEqual(ErrorCodes.PermissionDenied, McpTestHost.CodeOf(refused));
+        Assert.IsTrue(File.Exists(temp.PathOf("a.txt")));
+    }
+
+    [TestMethod]
+    public async Task MovePath_DirectoryContainingGit_PermissionDeniedAndSourceKept()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("repo/.git/HEAD", "ref: refs/heads/main");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        engine.Workspaces.Open(temp.Root, watch: false);
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Programmer));
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var refused = await client.CallToolAsync("move_path", new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["source"] = "repo", ["destination"] = "moved" }, cancellationToken: cts.Token);
+
+        Assert.AreEqual(ErrorCodes.PermissionDenied, McpTestHost.CodeOf(refused));
+        Assert.IsTrue(File.Exists(temp.PathOf("repo/.git/HEAD")));
+        Assert.IsFalse(Directory.Exists(temp.PathOf("moved")));
+    }
+
+    [TestMethod]
+    public async Task RenamePath_DirectoryContainingGit_PermissionDeniedAndSourceKept()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("repo/.git/HEAD", "ref: refs/heads/main");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        engine.Workspaces.Open(temp.Root, watch: false);
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Programmer));
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var refused = await client.CallToolAsync("rename_path", new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = "repo", ["newName"] = "renamed" }, cancellationToken: cts.Token);
+
+        Assert.AreEqual(ErrorCodes.PermissionDenied, McpTestHost.CodeOf(refused));
+        Assert.IsTrue(File.Exists(temp.PathOf("repo/.git/HEAD")));
+        Assert.IsFalse(Directory.Exists(temp.PathOf("renamed")));
+    }
+
+    [TestMethod]
     public async Task DeletePath_DirtyOpenDocument_UnsavedChangesAndFileKept()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));

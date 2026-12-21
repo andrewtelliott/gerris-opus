@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using ModelContextProtocol.Protocol;
 
@@ -13,19 +14,23 @@ internal static class FileMutationTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("rename_path", RenamePathArguments, McpToolAdapters.Sync(RenamePath)),
-        new("move_path", MovePathArguments, McpToolAdapters.Sync(MovePath)),
-        new("copy_path", MovePathArguments, McpToolAdapters.Sync(CopyPath)),
-        new("delete_path", DeletePathArguments, McpToolAdapters.Sync(DeletePath)),
+        new("rename_path", RenamePathArguments, McpToolAdapters.Sync(RenamePath), FileMutationToolsJson.Default.FileEntryInfo),
+        new("move_path", MovePathArguments, McpToolAdapters.Sync(MovePath), FileMutationToolsJson.Default.FileEntryInfo),
+        new("copy_path", MovePathArguments, McpToolAdapters.Sync(CopyPath), FileMutationToolsJson.Default.FileEntryInfo),
+        new("delete_path", DeletePathArguments, McpToolAdapters.Sync(DeletePath), McpJsonContext.Default.Unit),
     ];
 
     private static CallToolResult RenamePath(McpToolCall call) =>
         call.WithWorkspace(FileMutationToolsJson.Default.RenamePathArgs, (args, workspace) =>
-            McpResults.From(FileEntryInfo.FromResult(workspace.Operations.Rename(args.Path, args.NewName)), FileMutationToolsJson.Default.FileEntryInfo));
+            HistoryRefusal(workspace, args.Path) is { } refusal
+                ? McpResults.Failure(refusal)
+                : McpResults.From(FileEntryInfo.FromResult(workspace.Operations.Rename(args.Path, args.NewName)), FileMutationToolsJson.Default.FileEntryInfo));
 
     private static CallToolResult MovePath(McpToolCall call) =>
         call.WithWorkspace(FileMutationToolsJson.Default.MovePathArgs, (args, workspace) =>
-            McpResults.From(FileEntryInfo.FromResult(workspace.Operations.Move(args.Source, args.Destination)), FileMutationToolsJson.Default.FileEntryInfo));
+            HistoryRefusal(workspace, args.Source) is { } refusal
+                ? McpResults.Failure(refusal)
+                : McpResults.From(FileEntryInfo.FromResult(workspace.Operations.Move(args.Source, args.Destination)), FileMutationToolsJson.Default.FileEntryInfo));
 
     private static CallToolResult CopyPath(McpToolCall call) =>
         call.WithWorkspace(FileMutationToolsJson.Default.MovePathArgs, (args, workspace) =>
@@ -33,7 +38,27 @@ internal static class FileMutationTools
 
     private static CallToolResult DeletePath(McpToolCall call) =>
         call.WithWorkspace(FileMutationToolsJson.Default.DeletePathArgs, (args, workspace) =>
-            McpResults.From(workspace.Operations.Delete(args.Path, args.Recursive ?? false)));
+            (args.Recursive ?? false) && HistoryRefusal(workspace, args.Path) is { } refusal
+                ? McpResults.Failure(refusal)
+                : McpResults.From(workspace.Operations.Delete(args.Path, args.Recursive ?? false)));
+
+    /// <summary>
+    /// Refusal for an MCP removal or move that would take repository history with it: the workspace root, or a
+    /// directory whose subtree holds a <c>.git</c> directory. The desktop may still do it after its confirmation.
+    /// </summary>
+    private static OperationError? HistoryRefusal(Workspace workspace, string path)
+    {
+        var holds = workspace.Operations.HoldsRepositoryHistory(path);
+        if (!holds.IsSuccess)
+        {
+            return holds.Error;
+        }
+
+        return holds.Value
+            ? new OperationError(ErrorCodes.PermissionDenied, $"'{path}' holds repository history (a .git directory or the workspace root); MCP cannot remove or move it.",
+                new Dictionary<string, string> { ["reason"] = "git_metadata" })
+            : null;
+    }
 }
 
 /// <summary>Arguments of <c>rename_path</c>: <c>newName</c> is one name in the same folder, never a path.</summary>
@@ -63,7 +88,9 @@ internal sealed record DeletePathArgs : IWorkspaceArguments
 /// <summary>Source-generated JSON contract for the file mutation tools (NativeAOT-safe; same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(RenamePathArgs))]
 [JsonSerializable(typeof(MovePathArgs))]
 [JsonSerializable(typeof(DeletePathArgs))]

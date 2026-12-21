@@ -1,5 +1,6 @@
 {
   "id": "css",
+  "languageServer": { "command": "vscode-css-language-server", "args": ["--stdio"] },
   "name": "CSS",
   "extensions": [".css"],
   "grammar": "css",

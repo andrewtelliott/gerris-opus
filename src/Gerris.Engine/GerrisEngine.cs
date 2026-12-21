@@ -2,6 +2,7 @@ using Gerris.Core.Commands;
 using Gerris.Core.Documents;
 using Gerris.Core.Events;
 using Gerris.Core.Paths;
+using Gerris.Core.Recovery;
 using Gerris.Core.Results;
 using Gerris.Core.Security;
 using Gerris.Core.Settings;
@@ -11,6 +12,7 @@ using Gerris.Debugging.Breakpoints;
 using Gerris.Languages.Definitions;
 using Gerris.Languages.Lsp;
 using Gerris.Languages.Providers;
+using Gerris.Platform.Processes;
 using Gerris.Tools.Execution;
 using Gerris.Tools.Git;
 using Gerris.Tools.Terminals;
@@ -34,7 +36,14 @@ public sealed record EngineOptions(
     int EventCapacity = 4096,
     TimeProvider? Time = null,
     string? DataDirectory = null,
-    IReadOnlyDictionary<string, ProviderCommand>? DebugAdapters = null);
+    IReadOnlyDictionary<string, ProviderCommand>? DebugAdapters = null)
+{
+    /// <summary>
+    /// Test seam: replaces only the process start of a debug adapter. The workspace-trust and adapter-configured gates
+    /// still run first, so a seam never bypasses them. Null (the default) starts the real process.
+    /// </summary>
+    internal Func<ProcessSpec, OperationResult<DebugAdapterConnection>>? AdapterProcessStarter { get; init; }
+}
 
 /// <summary>An engine-level event delivered through <see cref="GerrisEngine.Events"/>.</summary>
 public sealed record EngineEvent(string Kind, string? Subject = null);
@@ -53,6 +62,7 @@ public sealed class GerrisEngine : IDisposable
     private static readonly TimeSpan WorkspaceCloseTimeout = TimeSpan.FromSeconds(5);
 
     private readonly IReadOnlyDictionary<string, ProviderCommand> _debugAdapters;
+    private readonly Func<ProcessSpec, OperationResult<DebugAdapterConnection>> _startAdapterProcess;
     private WorkspaceRoot? _openRoot;
     private int _disposed;
 
@@ -62,6 +72,7 @@ public sealed class GerrisEngine : IDisposable
         Time = options.Time ?? TimeProvider.System;
         PathRules = PathRules.Default;
         _debugAdapters = options.DebugAdapters ?? new Dictionary<string, ProviderCommand>(StringComparer.Ordinal);
+        _startAdapterProcess = options.AdapterProcessStarter ?? DebugAdapterConnection.StartProcess;
         Commands = new CommandRegistry();
         Events = new EventStream<EngineEvent>(options.EventCapacity, Time);
         if (options.DataDirectory is { } dataDirectory)
@@ -69,11 +80,22 @@ public sealed class GerrisEngine : IDisposable
             Trust = new WorkspaceTrustStore(System.IO.Path.Combine(dataDirectory, "trust.json"));
             StartupProjects = new StartupProjectStore(System.IO.Path.Combine(dataDirectory, "startup-projects.json"));
             Settings = new SettingsStore(System.IO.Path.Combine(dataDirectory, "settings.json"));
+            var journal = RecoveryJournal.Open(System.IO.Path.Combine(dataDirectory, "recovery"), time: Time);
+            if (journal.IsSuccess)
+            {
+                Recovery = journal.Value;
+            }
+            else
+            {
+                RecoveryError = journal.Error;
+            }
         }
 
         Workspaces = new WorkspaceService();
         Workspaces.CurrentChanged += OnWorkspaceChanged;
-        Languages = LanguageRegistry.Load(LanguageRegistry.BuiltInDirectory);
+        Languages = options.DataDirectory is null
+            ? LanguageRegistry.Load(LanguageRegistry.BuiltInDirectory)
+            : LanguageRegistry.Load(LanguageRegistry.BuiltInDirectory, LanguageRegistry.UserDirectoryIn(options.DataDirectory));
         Terminals = new TerminalService(defaultWorkingDirectory: () => Workspaces.Current?.Root.Path.Value);
         Syntax = new SyntaxService(Languages, PathOfOpenDocument);
         Debugging = new DebugSessionManager(StartDebugAdapterAsync);
@@ -81,6 +103,10 @@ public sealed class GerrisEngine : IDisposable
             () => Workspaces.Current,
             new DebugAdapterCatalog(_debugAdapters.Keys.Select(type => new DebugAdapterDefinition(type, type, [], []))));
         LanguageServers = new LanguageServerHost();
+        // Read once at construction: a changed languageServer.idleTimeoutMinutes applies from the next engine start.
+        var idleMinutes = Settings?.Load().Settings.LanguageServerIdleTimeoutMinutes ?? EditorSettings.DefaultLanguageServerIdleTimeoutMinutes;
+        LanguageSessions = new LanguageSessions(Languages, LanguageServers, Trust, idleMinutes == 0 ? null : TimeSpan.FromMinutes(idleMinutes), Time);
+        LanguageSessions.Faulted += error => Events.Publish(new EngineEvent("language_session_failed", error.Message));
         Git = new GitCli();
     }
 
@@ -121,6 +147,16 @@ public sealed class GerrisEngine : IDisposable
     /// <summary>Persisted user settings, one store per engine. Null without a data directory, like <see cref="Trust"/>.</summary>
     public SettingsStore? Settings { get; }
 
+    /// <summary>
+    /// Unsaved text of open documents, kept under the data directory so a crash does not lose it. Null without a data
+    /// directory, or when <see cref="RecoveryError"/> says the directory is in use by another running session (that
+    /// session owns the journal; this engine must not claim its entries as a crash).
+    /// </summary>
+    public RecoveryJournal? Recovery { get; }
+
+    /// <summary>Why <see cref="Recovery"/> is null although a data directory was given; null otherwise.</summary>
+    public OperationError? RecoveryError { get; }
+
     /// <summary>The open workspace's command runner; created when the workspace opens and killed when it closes. Null with no workspace.</summary>
     public ExecutionService? Execution { get; private set; }
 
@@ -135,6 +171,12 @@ public sealed class GerrisEngine : IDisposable
 
     /// <summary>Language server processes, shared by every workspace; nothing starts until a server is acquired.</summary>
     public LanguageServerHost LanguageServers { get; }
+
+    /// <summary>
+    /// Language-server sessions shared by UI and MCP: one per workspace root and language, closed with the workspace and
+    /// refused for an untrusted root. Built on <see cref="LanguageServers"/>.
+    /// </summary>
+    public LanguageSessions LanguageSessions { get; }
 
     /// <summary>Git command runner; no git process runs until one is requested.</summary>
     public GitCli Git { get; }
@@ -162,8 +204,16 @@ public sealed class GerrisEngine : IDisposable
         {
             Terminals.Dispose();
             Debugging.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            LanguageSessions.DisposeAsync().AsTask().GetAwaiter().GetResult();
             LanguageServers.Dispose();
             Syntax.Dispose();
+            // Ends the session before the workspace closes, so the discarded documents are not written to the journal again.
+            if (Recovery?.EndSession() is { IsSuccess: false } ended)
+            {
+                Events.Publish(new EngineEvent("recovery.end_session_failed", ended.Error.Message));
+            }
+
+            Recovery?.Dispose();
             Workspaces.Close(DirtyClosePolicy.Discard);
         }
     }
@@ -211,6 +261,9 @@ public sealed class GerrisEngine : IDisposable
             services.Add(Describe(nameof(Breakpoints), Breakpoints));
         }
 
+        // Always listed: whether a journal is open depends on the data directory and on other sessions, not on the host.
+        services.Add(new ServiceDescription(nameof(Recovery), typeof(RecoveryJournal).FullName!));
+
         return services;
     }
 
@@ -232,17 +285,31 @@ public sealed class GerrisEngine : IDisposable
         _openRoot = workspace.Root;
         Execution = workspace.Own(new ExecutionService(workspace.Root, IsTrusted));
         Breakpoints = new BreakpointStore(PathRules);
-        workspace.Documents.Closed += closed => Syntax.Release(closed.Document);
+        workspace.Documents.Closed += closed =>
+        {
+            Syntax.Release(closed.Document);
+            LanguageSessions.DocumentClosed(workspace.Root, closed.Location.Absolute);
+        };
+        if (Recovery is { } journal)
+        {
+            workspace.Documents.Opened += journal.Track;
+            workspace.Documents.Closed += journal.Untrack;
+        }
     }
 
     /// <summary>
-    /// Ends the closed workspace's language servers and the debug sessions the engine can list, then returns. Waits at
-    /// most <see cref="WorkspaceCloseTimeout"/>; a process still stopping then keeps stopping in the background.
+    /// Ends the closed workspace's language servers and every debug session, including those still starting, then
+    /// returns. Waits at most <see cref="WorkspaceCloseTimeout"/>; a process still stopping then keeps stopping in the
+    /// background.
     /// </summary>
     private void EndWorkspaceProcesses(WorkspaceRoot root)
     {
-        var pending = new List<Task> { LanguageServers.CloseWorkspaceAsync(root) };
-        pending.AddRange(Debugging.List().Select(session => Debugging.TerminateAsync(session.Id)));
+        var pending = new List<Task>
+        {
+            LanguageSessions.CloseWorkspaceAsync(root),
+            LanguageServers.CloseWorkspaceAsync(root),
+            Debugging.TerminateAllAsync(),
+        };
         Task.WhenAny(Task.WhenAll(pending), Task.Delay(WorkspaceCloseTimeout)).GetAwaiter().GetResult();
     }
 
@@ -277,7 +344,7 @@ public sealed class GerrisEngine : IDisposable
             return ValueTask.FromResult(OperationResult<DebugAdapterConnection>.Failure(spec.Error));
         }
 
-        return ValueTask.FromResult(DebugAdapterConnection.StartProcess(spec.Value));
+        return ValueTask.FromResult(_startAdapterProcess(spec.Value));
     }
 
     private static ServiceDescription Describe(string name, object service) => new(name, service.GetType().FullName!);

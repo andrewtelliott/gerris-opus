@@ -5,8 +5,11 @@ using System.Text.Json;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Platform.Processes;
+using Gerris.Platform.Terminals;
 using Gerris.TestKit;
 using Gerris.Tools.Execution;
+using Gerris.Tools.Terminals;
+using Gerris.Tools.Tests.Terminals;
 
 namespace Gerris.Tools.Tests.Execution;
 
@@ -302,6 +305,150 @@ public sealed class ExecutionServiceTests
         Assert.AreEqual(ErrorCodes.PermissionDenied, service.Start(Fixture("run", ["out:a"])).Error?.Code);
         trusted = true;
         Assert.IsTrue(service.Start(Fixture("run", ["out:b"])).IsSuccess);
+    }
+
+    [TestMethod]
+    public void StartInTerminal_ArgumentsAndEnvironment_LaunchedAsVectorWithoutShell()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var service = NewService(workspace);
+        ProcessSpec? launched = null;
+        using var terminals = new TerminalService((spec, _) =>
+        {
+            launched = spec;
+            return OperationResult.Success<IPseudoTerminal>(new FakePseudoTerminal());
+        });
+        var command = Fixture("console", ["one two", "$HOME; rm -rf x"]) with
+        {
+            Console = ExecutionConsole.IntegratedTerminal,
+            Environment = new Dictionary<string, string> { ["GERRIS_CONSOLE"] = "1" },
+        };
+
+        var session = service.StartInTerminal(command, terminals).Value;
+
+        Assert.IsNotNull(launched);
+        Assert.AreEqual(FakeProcess.ExecutablePath, launched.Executable);
+        CollectionAssert.AreEqual(new[] { "one two", "$HOME; rm -rf x" }, launched.Arguments.ToArray());
+        Assert.AreEqual("1", launched.Environment!["GERRIS_CONSOLE"]);
+        Assert.AreEqual(TerminalState.Running, session.State);
+    }
+
+    [TestMethod]
+    public void StartInTerminal_Untrusted_FailsWithPermissionDeniedAndLaunchesNothing()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var service = new ExecutionService(WorkspaceRoot.Open(workspace.Root).Value, _ => false);
+        var launches = 0;
+        using var terminals = new TerminalService((_, _) =>
+        {
+            launches++;
+            return OperationResult.Success<IPseudoTerminal>(new FakePseudoTerminal());
+        });
+        var command = Fixture("console") with { Console = ExecutionConsole.IntegratedTerminal };
+
+        var result = service.StartInTerminal(command, terminals);
+
+        Assert.IsFalse(result.IsSuccess);
+        Assert.AreEqual(ErrorCodes.PermissionDenied, result.Error?.Code);
+        Assert.AreEqual(0, launches);
+    }
+
+    [TestMethod]
+    public void StartInTerminal_CapturedCommand_FailsWithInvalidArgumentAndLaunchesNothing()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var service = NewService(workspace);
+        var launches = 0;
+        using var terminals = new TerminalService((_, _) =>
+        {
+            launches++;
+            return OperationResult.Success<IPseudoTerminal>(new FakePseudoTerminal());
+        });
+
+        var result = service.StartInTerminal(Fixture("console"), terminals);
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, result.Error?.Code);
+        Assert.AreEqual(0, launches);
+    }
+
+    [TestMethod]
+    public void StartInTerminal_WorkingDirectoryOutsideWorkspace_FailsWithOutsideWorkspace()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var service = NewService(workspace);
+        var launches = 0;
+        using var terminals = new TerminalService((_, _) =>
+        {
+            launches++;
+            return OperationResult.Success<IPseudoTerminal>(new FakePseudoTerminal());
+        });
+        var command = Fixture("console") with
+        {
+            Console = ExecutionConsole.IntegratedTerminal,
+            WorkingDirectory = "../outside",
+        };
+
+        var result = service.StartInTerminal(command, terminals);
+
+        Assert.AreEqual(ErrorCodes.OutsideWorkspace, result.Error?.Code);
+        Assert.AreEqual(0, launches);
+    }
+
+    [TestMethod]
+    public void Start_IntegratedTerminalCommand_FailsWithInvalidArgumentAndRunsNothing()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var service = NewService(workspace);
+
+        var result = service.Start(Fixture("console") with { Console = ExecutionConsole.IntegratedTerminal });
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, result.Error?.Code);
+        Assert.IsEmpty(service.List());
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task StartInTerminal_ReadlineFixture_ReceivesTypedInputAndObservableExitCode()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var service = NewService(workspace);
+        using var terminals = new TerminalService();
+        var command = Fixture("console", ["readline", "exit:7"]) with { Console = ExecutionConsole.IntegratedTerminal };
+
+        var session = service.StartInTerminal(command, terminals).Value;
+        Assert.IsTrue(session.Write("typed\n").IsSuccess);
+        await WaitForExitAsync(session);
+
+        Assert.AreEqual(7, session.ExitCode);
+        Assert.AreEqual(TerminalState.Exited, session.State);
+        var page = session.ReadOutput().Value;
+        StringAssert.Contains(string.Concat(page.Lines.Select(line => line.Text)), "got:typed");
+    }
+
+    private static async Task WaitForExitAsync(TerminalSession session)
+    {
+        using var timeout = new CancellationTokenSource(Limit);
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnChanged(TerminalSession _)
+        {
+            if (session.ExitCode is not null)
+            {
+                exited.TrySetResult();
+            }
+        }
+
+        session.Changed += OnChanged;
+        try
+        {
+            if (session.ExitCode is null)
+            {
+                await exited.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            session.Changed -= OnChanged;
+        }
     }
 
     private static ExecutionService NewService(TempWorkspace workspace) =>

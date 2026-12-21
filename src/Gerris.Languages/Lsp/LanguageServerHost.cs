@@ -47,6 +47,18 @@ public sealed class LanguageServerLease : IDisposable
             _host.Release(run);
         }
     }
+
+    /// <summary>
+    /// Gives the lease back once the server has been told to shut down. The server is stopped: no later acquire is handed
+    /// this process, and its exit is expected, so it does not count as a crash. The next acquire starts a fresh process.
+    /// </summary>
+    public void Retire()
+    {
+        if (Interlocked.Exchange(ref _run, null) is { } run)
+        {
+            _host.Release(run, retire: true);
+        }
+    }
 }
 
 /// <summary>
@@ -184,16 +196,59 @@ public sealed class LanguageServerHost : IAsyncDisposable, IDisposable
         }
     }
 
+    /// <summary>
+    /// Stops the server <paramref name="command"/> resolves to in <paramref name="workspace"/> and forgets its crash history,
+    /// so the next <see cref="AcquireAsync"/> starts a fresh process even when the server was refused as a crash loop.
+    /// Leases on the stopped process see it exit. Returns once the old process has exited, or at once when none ran.
+    /// </summary>
+    public async Task<OperationResult<Unit>> RestartAsync(ProviderCommand command, DefinitionOrigin origin, ProviderWorkspace workspace)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        var resolved = ProviderExecutableResolver.Resolve(command, origin, workspace);
+        if (!resolved.IsSuccess)
+        {
+            return OperationResult<Unit>.Failure(resolved.Error);
+        }
+
+        var key = ServerKey(RootKey(workspace.Root), resolved.Value);
+        Task? stopping = null;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return OperationResult<Unit>.Failure(ErrorCodes.InvalidState, "The language server host is closed.", new Dictionary<string, string> { ["reason"] = "disposed" });
+            }
+
+            if (_servers.Remove(key, out var server) && server.Run is { } run)
+            {
+                Detach(run);
+                stopping = run.Stopping;
+            }
+        }
+
+        if (stopping is not null)
+        {
+            await stopping.ConfigureAwait(false);
+        }
+
+        return OperationResult.Success(Unit.Value);
+    }
+
     public ValueTask DisposeAsync() => new(Shutdown());
 
     /// <summary>Blocks until every process tree has exited.</summary>
     public void Dispose() => Shutdown().GetAwaiter().GetResult();
 
-    internal void Release(Run run)
+    internal void Release(Run run, bool retire = false)
     {
         LanguageServerProcess? finished;
         lock (_gate)
         {
+            if (retire && run.Server.Run == run)
+            {
+                Detach(run);
+            }
+
             if (--run.Leases > 0)
             {
                 return;

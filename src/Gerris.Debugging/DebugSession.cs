@@ -20,6 +20,12 @@ public sealed record DebugSessionOptions
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// Starts an adapter's <c>runInTerminal</c> request; its result is the launched process id, or a refusal the
+    /// adapter receives as a DAP error. Null (the default) leaves the request unsupported and does not announce it.
+    /// </summary>
+    public Func<RunInTerminalRequest, OperationResult<int>>? RunInTerminal { get; init; }
+
+    /// <summary>
     /// How long <see cref="DebugSession.StartAsync"/> waits, after <c>initialize</c> is answered, for the adapter to
     /// accept configuration and answer <c>launch</c>/<c>attach</c>.
     /// </summary>
@@ -60,7 +66,7 @@ public sealed partial class DebugSession : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(configuration);
         Configuration = configuration;
         _options = options ?? new DebugSessionOptions();
-        _connection = new DapConnection(fromAdapter, toAdapter, OnEvent, OnClosed, _options.Time);
+        _connection = new DapConnection(fromAdapter, toAdapter, OnEvent, OnClosed, _options.Time, runInTerminal: _options.RunInTerminal);
     }
 
     public DebugConfiguration Configuration { get; }
@@ -147,6 +153,7 @@ public sealed partial class DebugSession : IAsyncDisposable
             PathFormat = "path",
             SupportsVariableType = true,
             SupportsVariablePaging = true,
+            SupportsRunInTerminalRequest = _options.RunInTerminal is null ? null : true,
         };
         var response = await _connection.RequestAsync(
             DapCommands.Initialize, arguments, DapJsonContext.Default.InitializeRequestArguments, _options.RequestTimeout, cancellationToken, OnInitializeResponse).ConfigureAwait(false);

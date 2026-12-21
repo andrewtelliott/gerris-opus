@@ -116,7 +116,9 @@ internal sealed record DocumentDiffResult(string Path, long Version, int Changed
 /// <summary>The source-generated JSON contracts of the document tool groups (same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(DocumentPathArgs))]
 [JsonSerializable(typeof(CloseDocumentArgs))]
 [JsonSerializable(typeof(PageArgs))]

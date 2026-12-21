@@ -23,13 +23,24 @@ public static class GitWorkspaceView
     /// <summary>Detail <c>reason</c> of an <see cref="ErrorCodes.InvalidState"/> failure: the index holds staged paths outside the workspace.</summary>
     public const string StagedOutsideReason = "staged_outside_workspace";
 
-    /// <summary>Status of the workspace at <paramref name="workTree"/>; <paramref name="prefix"/> is <see cref="GitRepository.WorkspacePrefix"/>.</summary>
+    /// <summary>
+    /// Status of the workspace at <paramref name="workTree"/>; <paramref name="prefix"/> is <see cref="GitRepository.WorkspacePrefix"/>.
+    /// Status runs the clean filters of the work tree, so an untrusted workspace with repository-defined filters is refused
+    /// with <see cref="ErrorCodes.PermissionDenied"/> (see <see cref="GitHooks.RequireTrustAsync"/>).
+    /// </summary>
     public static async Task<OperationResult<GitWorkspaceStatus>> StatusAsync(
         GitCli git,
         string workTree,
         string? prefix,
+        bool trusted,
         CancellationToken cancellationToken = default)
     {
+        var gate = await GitHooks.RequireTrustAsync(git, workTree, trusted, GitTrustedOperation.WorkingTree, cancellationToken).ConfigureAwait(false);
+        if (!gate.IsSuccess)
+        {
+            return OperationResult<GitWorkspaceStatus>.Failure(gate.Error);
+        }
+
         var status = await ReadStatusAsync(git, workTree, cancellationToken).ConfigureAwait(false);
         if (!status.IsSuccess)
         {
@@ -51,7 +62,9 @@ public static class GitWorkspaceView
 
     /// <summary>
     /// Patch of the workspace (<paramref name="paths"/> are workspace-relative pathspecs; the whole workspace when null).
-    /// Fails with <see cref="ErrorCodes.LimitExceeded"/> when the patch exceeds Git output limits.
+    /// The unstaged scope compares the work tree and so runs its clean filters: an untrusted workspace is refused for it
+    /// with <see cref="ErrorCodes.PermissionDenied"/>. Fails with <see cref="ErrorCodes.LimitExceeded"/> when the patch
+    /// exceeds Git output limits.
     /// </summary>
     public static async Task<OperationResult<GitPatch>> PatchAsync(
         GitCli git,
@@ -59,8 +72,18 @@ public static class GitWorkspaceView
         GitDiffScope scope,
         string? revision,
         IReadOnlyList<string>? paths,
+        bool trusted,
         CancellationToken cancellationToken = default)
     {
+        if (scope == GitDiffScope.Unstaged)
+        {
+            var gate = await GitHooks.RequireTrustAsync(git, workTree, trusted, GitTrustedOperation.WorkingTree, cancellationToken).ConfigureAwait(false);
+            if (!gate.IsSuccess)
+            {
+                return OperationResult<GitPatch>.Failure(gate.Error);
+            }
+        }
+
         var patch = await GitDiff.PatchAsync(git, workTree, scope, revision, paths ?? ["."], cancellationToken: cancellationToken).ConfigureAwait(false);
         if (!patch.IsSuccess)
         {
@@ -77,8 +100,18 @@ public static class GitWorkspaceView
         string? prefix,
         GitDiffScope scope,
         string? revision,
+        bool trusted,
         CancellationToken cancellationToken = default)
     {
+        if (scope == GitDiffScope.Unstaged)
+        {
+            var gate = await GitHooks.RequireTrustAsync(git, workTree, trusted, GitTrustedOperation.WorkingTree, cancellationToken).ConfigureAwait(false);
+            if (!gate.IsSuccess)
+            {
+                return OperationResult<GitWorkspaceChangedFiles>.Failure(gate.Error);
+            }
+        }
+
         var changed = await GitDiff.ChangedFilesAsync(git, workTree, scope, revision, ["."], cancellationToken: cancellationToken).ConfigureAwait(false);
         if (!changed.IsSuccess)
         {
@@ -113,8 +146,15 @@ public static class GitWorkspaceView
         string workTree,
         string? prefix,
         string message,
+        bool trusted,
         CancellationToken cancellationToken = default)
     {
+        var gate = await GitHooks.RequireTrustAsync(git, workTree, trusted, GitTrustedOperation.Commit, cancellationToken).ConfigureAwait(false);
+        if (!gate.IsSuccess)
+        {
+            return OperationResult<string>.Failure(gate.Error);
+        }
+
         var status = await ReadStatusAsync(git, workTree, cancellationToken).ConfigureAwait(false);
         if (!status.IsSuccess)
         {
@@ -160,7 +200,8 @@ public static class GitWorkspaceView
 
     private static async Task<OperationResult<GitStatus>> ReadStatusAsync(GitCli git, string workTree, CancellationToken cancellationToken)
     {
-        var output = await git.RunAsync(GitStatusParser.StatusArguments, workTree, cancellationToken: cancellationToken).ConfigureAwait(false);
+        // Status must not refresh .git/index: the Git panel watches that file, so a rewrite would refresh it again.
+        var output = await git.RunAsync(["--no-optional-locks", .. GitStatusParser.StatusArguments], workTree, cancellationToken: cancellationToken).ConfigureAwait(false);
         if (!output.IsSuccess)
         {
             return OperationResult<GitStatus>.Failure(output.Error);

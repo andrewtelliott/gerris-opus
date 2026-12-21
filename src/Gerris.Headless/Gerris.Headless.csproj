@@ -8,4 +8,8 @@
     <ProjectReference Include="..\Gerris.Engine\Gerris.Engine.csproj" />
     <ProjectReference Include="..\Gerris.Mcp\Gerris.Mcp.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Streamable HTTP endpoint for the local host (G-239); version pinned in Directory.Packages.props. -->
+    <!-- none: the HTTP host lives in Gerris.Mcp -->
+  </ItemGroup>
 </Project>
