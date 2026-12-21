@@ -99,7 +99,12 @@ public sealed class McpNavigationToolsTests
     }
 
     [TestMethod]
-    public async Task FindDefinition_ServerTarget_ReturnsWorkspaceLocation()
+    [DataRow("find_definition")]
+    [DataRow("find_declaration")]
+    [DataRow("find_implementation")]
+    [DataRow("get_type_definition")]
+    [DataRow("find_references")]
+    public async Task FindLocations_ServerTarget_ReturnsWorkspaceLocation(string tool)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var temp = TempWorkspace.Create();
@@ -114,7 +119,7 @@ public sealed class McpNavigationToolsTests
         await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = await WorkspaceIdAsync(client, cts.Token);
 
-        var result = await client.CallToolAsync("find_definition", Args(workspaceId, "a.demo", ("position", 0)), cancellationToken: cts.Token);
+        var result = await client.CallToolAsync(tool, Args(workspaceId, "a.demo", ("position", 0)), cancellationToken: cts.Token);
 
         Assert.IsFalse(result.IsError == true);
         var item = Structured(result).GetProperty("items")[0];
