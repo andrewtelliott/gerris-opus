@@ -52,7 +52,29 @@ public sealed class GitCli
     /// <summary>Detail <c>reason</c> of <see cref="GitOutput.ToError"/>.</summary>
     public const string GitFailedReason = "git_failed";
 
-    private static readonly string[] GlobalArguments = ["-c", "core.quotepath=false"];
+    // Command-line -c outranks every user, system and repository setting, so these hold whatever the user configured.
+    // Each one either changes the text Gerris parses or runs a user program (fsmonitor, gpg) or prompts.
+    private static readonly string[] GlobalArguments =
+    [
+        "-c", "core.quotepath=false",
+        "-c", "i18n.logOutputEncoding=UTF-8",
+        "-c", "color.ui=never",
+        "-c", "color.diff=never",
+        "-c", "color.status=never",
+        "-c", "color.branch=never",
+        "-c", "diff.noprefix=false",
+        "-c", "diff.mnemonicPrefix=false",
+        "-c", "diff.relative=false",
+        "-c", "log.showSignature=false",
+        "-c", "log.mailmap=false",
+        "-c", "log.decorate=no",
+        "-c", "log.date=iso-strict",
+        "-c", "status.relativePaths=false",
+        "-c", "status.submoduleSummary=false",
+        "-c", "status.showStash=false",
+        "-c", "core.fsmonitor=false",
+        "-c", "commit.gpgSign=false",
+    ];
 
     private readonly string _executable;
     private readonly Dictionary<string, string?> _environment = new(StringComparer.Ordinal)

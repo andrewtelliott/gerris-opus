@@ -39,7 +39,8 @@ public sealed record GitChangedFiles(IReadOnlyList<GitChangedFile> Files, bool T
 /// Diff and changed-file queries over one Git repository. Every query runs with external diff drivers, textconv and
 /// colour disabled, renames detected, and <c>--literal-pathspecs</c> so that user paths only ever name paths, never
 /// patterns. Paths are pathspecs relative to <c>workingDirectory</c>; the output paths are relative to the repository
-/// root, as in <see cref="GitStatusEntry"/>.
+/// root, as in <see cref="GitStatusEntry"/>. A revision must name exactly one commit: ranges and exclusions are
+/// rejected (see <see cref="GitRevisions.ResolveCommitAsync"/>).
 /// </summary>
 public static class GitDiff
 {
@@ -65,7 +66,13 @@ public static class GitDiff
         ArgumentNullException.ThrowIfNull(git);
         ArgumentException.ThrowIfNullOrEmpty(workingDirectory);
 
-        var arguments = BuildArguments(scope, revision, paths, ["-p"]);
+        var commit = await ResolveRevisionAsync(git, workingDirectory, scope, revision, cancellationToken).ConfigureAwait(false);
+        if (!commit.IsSuccess)
+        {
+            return OperationResult<GitPatch>.Failure(commit.Error);
+        }
+
+        var arguments = BuildArguments(scope, commit.Value, paths, ["-p"]);
         if (!arguments.IsSuccess)
         {
             return OperationResult<GitPatch>.Failure(arguments.Error);
@@ -102,7 +109,13 @@ public static class GitDiff
         ArgumentNullException.ThrowIfNull(git);
         ArgumentException.ThrowIfNullOrEmpty(workingDirectory);
 
-        var arguments = BuildArguments(scope, revision, paths, ["--name-status", "-z"]);
+        var commit = await ResolveRevisionAsync(git, workingDirectory, scope, revision, cancellationToken).ConfigureAwait(false);
+        if (!commit.IsSuccess)
+        {
+            return OperationResult<GitChangedFiles>.Failure(commit.Error);
+        }
+
+        var arguments = BuildArguments(scope, commit.Value, paths, ["--name-status", "-z"]);
         if (!arguments.IsSuccess)
         {
             return OperationResult<GitChangedFiles>.Failure(arguments.Error);
@@ -122,25 +135,39 @@ public static class GitDiff
         return ParseNameStatus(run.Value.StandardOutput, run.Value.OutputTruncated);
     }
 
-    private static OperationResult<IReadOnlyList<string>> BuildArguments(GitDiffScope scope, string? revision, IReadOnlyList<string>? paths, string[] format)
+    private static async Task<OperationResult<string?>> ResolveRevisionAsync(
+        GitCli git,
+        string workingDirectory,
+        GitDiffScope scope,
+        string? revision,
+        CancellationToken cancellationToken)
     {
         if (scope == GitDiffScope.Commit)
         {
             if (revision is null)
             {
-                return Invalid("A commit diff needs a revision.");
+                return OperationResult<string?>.Failure(ErrorCodes.InvalidArgument, "A commit diff needs a revision.");
             }
         }
         else if (revision is not null)
         {
-            return Invalid("Only a commit diff takes a revision.");
+            return OperationResult<string?>.Failure(ErrorCodes.InvalidArgument, "Only a commit diff takes a revision.");
         }
 
-        if (revision is not null && (revision.Length == 0 || revision[0] == '-' || revision.Contains('\0')))
+        if (revision is null)
         {
-            return Invalid("The revision must not be empty, start with '-' or contain NUL.");
+            return OperationResult.Success<string?>(null);
         }
 
+        var commit = await GitRevisions.ResolveCommitAsync(git, workingDirectory, revision, cancellationToken).ConfigureAwait(false);
+        return commit.IsSuccess
+            ? OperationResult.Success<string?>(commit.Value)
+            : OperationResult<string?>.Failure(commit.Error);
+    }
+
+    /// <param name="commit">The resolved full hash of the commit for <see cref="GitDiffScope.Commit"/>; null otherwise.</param>
+    private static OperationResult<IReadOnlyList<string>> BuildArguments(GitDiffScope scope, string? commit, IReadOnlyList<string>? paths, string[] format)
+    {
         if (paths is not null && paths.Any(path => path.Length == 0 || path.Contains('\0')))
         {
             return Invalid("A path must not be empty or contain NUL.");
@@ -150,7 +177,7 @@ public static class GitDiff
         if (scope == GitDiffScope.Commit)
         {
             // show --first-parent compares a merge with its first parent and a root commit with the empty tree.
-            arguments.AddRange(["show", "--format=", "--first-parent", "--no-notes", $"{revision}^{{commit}}"]);
+            arguments.AddRange(["show", "--format=", "--first-parent", "--no-notes", commit!]);
         }
         else
         {

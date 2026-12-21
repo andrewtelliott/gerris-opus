@@ -29,7 +29,7 @@ public static class GitHistory
     public const int MaxPageSize = 200;
 
     /// <summary>Detail <c>reason</c> of an <see cref="ErrorCodes.NotFound"/> failure for an unknown revision.</summary>
-    public const string InvalidRevisionReason = "invalid_revision";
+    public const string InvalidRevisionReason = GitRevisions.UnknownRevisionReason;
 
     // One NUL after each field; with -z git also ends every commit with a NUL, so each commit is exactly FieldCount tokens.
     private const string Format = "%H%x00%P%x00%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%s%x00%B";
@@ -67,20 +67,19 @@ public static class GitHistory
             return OperationResult<GitHistoryPage>.Failure(ErrorCodes.InvalidArgument, $"The page size must be between 1 and {MaxPageSize}.");
         }
 
+        string target;
         if (revision is not null)
         {
-            if (revision.Length == 0 || revision.Contains('\0'))
+            // A range would list several commits' history under one revision name; only one commit is accepted.
+            var commit = await GitRevisions.ResolveCommitAsync(git, workTree, revision, cancellationToken).ConfigureAwait(false);
+            if (!commit.IsSuccess)
             {
-                return OperationResult<GitHistoryPage>.Failure(ErrorCodes.InvalidArgument, "The revision must be non-empty and must not contain NUL.");
+                return OperationResult<GitHistoryPage>.Failure(commit.Error);
             }
 
-            if (revision.StartsWith('-'))
-            {
-                return OperationResult<GitHistoryPage>.Failure(ErrorCodes.InvalidArgument, "A revision must not start with '-'.");
-            }
+            target = commit.Value;
         }
-
-        if (revision is null)
+        else
         {
             // Before the first commit HEAD names nothing, and git log would fail; that is an empty history, not an error.
             var head = await git.RunAsync(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], workTree, cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -93,6 +92,8 @@ public static class GitHistory
             {
                 return OperationResult.Success(new GitHistoryPage([], false));
             }
+
+            target = "HEAD";
         }
 
         // limit + 1 commits tell us whether another page exists without a second run.
@@ -103,7 +104,7 @@ public static class GitHistory
             "--format=" + Format,
             "--skip=" + skip.ToString(CultureInfo.InvariantCulture),
             "--max-count=" + (limit + 1).ToString(CultureInfo.InvariantCulture),
-            revision ?? "HEAD",
+            target,
             "--",
         };
         var output = await git.RunAsync(arguments, workTree, maxOutputChars, cancellationToken).ConfigureAwait(false);
@@ -114,14 +115,7 @@ public static class GitHistory
 
         if (output.Value.ExitCode != 0)
         {
-            return output.Value.StandardError.Contains("bad revision", StringComparison.Ordinal)
-                || output.Value.StandardError.Contains("unknown revision", StringComparison.Ordinal)
-                || output.Value.StandardError.Contains("ambiguous argument", StringComparison.Ordinal)
-                ? OperationResult<GitHistoryPage>.Failure(
-                    ErrorCodes.NotFound,
-                    $"'{revision}' is not a known revision.",
-                    new Dictionary<string, string> { ["reason"] = InvalidRevisionReason })
-                : OperationResult<GitHistoryPage>.Failure(output.Value.ToError());
+            return OperationResult<GitHistoryPage>.Failure(output.Value.ToError());
         }
 
         if (output.Value.OutputTruncated)
