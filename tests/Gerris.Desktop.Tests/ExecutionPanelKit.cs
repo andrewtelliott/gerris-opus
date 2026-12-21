@@ -11,12 +11,12 @@ namespace Gerris.Desktop.Tests;
 
 /// <summary>
 /// Shared setup for the build and test panel tests: an engine on a temp workspace whose <c>.gerris/execution.json</c>
-/// declares the given commands, panels hosted in a window, and bounded waits. Commands run the in-repo fake process.
+/// declares the given commands. Each test calls <see cref="Show{T}"/> inside one <see cref="UiSession.RunAsync"/> body, so
+/// the panel's dispatcher and its posted work stay on the same headless app, and calls <see cref="CloseWindows"/> at the end
+/// of that body. Commands run the in-repo fake process.
 /// </summary>
 internal sealed class ExecutionPanelKit : IDisposable
 {
-    internal static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
-
     private readonly TempWorkspace _temp = TempWorkspace.Create();
     private readonly List<Window> _windows = [];
 
@@ -45,45 +45,25 @@ internal sealed class ExecutionPanelKit : IDisposable
 
     internal static string Json(string text) => JsonSerializer.Serialize(text);
 
-    /// <summary>Creates the panel on the UI thread and shows it in a window that the kit closes on dispose.</summary>
+    /// <summary>Creates the panel and shows it in a window. Call only on the UI thread, inside a <see cref="UiSession.RunAsync"/> body.</summary>
     internal T Show<T>(Func<T> create) where T : Control
     {
-        T? panel = null;
-        UiSession.Run(() =>
-        {
-            panel = create();
-            var window = new Window { Width = 640, Height = 320, Content = panel };
-            window.Show();
-            _windows.Add(window);
-            UiSession.Pump();
-        });
-        return panel!;
+        var panel = create();
+        var window = new Window { Width = 640, Height = 320, Content = panel };
+        window.Show();
+        _windows.Add(window);
+        return panel;
     }
 
-    /// <summary>Polls on the UI thread until the condition holds. Used where the panel completes work on a background task that has no handle.</summary>
-    internal static void WaitUntil(Func<bool> condition, string because)
+    /// <summary>Closes the windows shown so far. Call on the UI thread at the end of the test body.</summary>
+    internal void CloseWindows()
     {
-        var deadline = DateTime.UtcNow + Limit;
-        while (true)
+        foreach (var window in _windows)
         {
-            var met = false;
-            UiSession.Run(() =>
-            {
-                UiSession.Pump();
-                met = condition();
-            });
-            if (met)
-            {
-                return;
-            }
-
-            if (DateTime.UtcNow > deadline)
-            {
-                Assert.Fail(because);
-            }
-
-            Thread.Sleep(5);
+            window.Close();
         }
+
+        _windows.Clear();
     }
 
     internal static T Named<T>(Control root, string name) where T : Control =>
@@ -93,11 +73,6 @@ internal sealed class ExecutionPanelKit : IDisposable
 
     public void Dispose()
     {
-        foreach (var window in _windows)
-        {
-            UiSession.Run(window.Close);
-        }
-
         Engine.Dispose();
         _temp.Dispose();
     }

@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Gerris.Core.Paths;
 using Gerris.Core.Workspaces;
+using Gerris.Desktop.Git;
 using Gerris.Engine;
 using Gerris.Tools.Execution;
 
@@ -137,18 +138,26 @@ internal sealed class BuildPanel : Grid
         _operation = null;
     }
 
+    // Reads the configuration and the trust store off the UI thread. A failure is shown, never thrown out of this async void.
     private async void LoadAsync(WorkspaceRoot root, int generation)
     {
-        var (ids, trusted) = await Task.Run(() => (BuildCommands.BuildCommandIds(root), _engine.IsTrusted(root)));
-        if (generation != _generation)
+        try
         {
-            return;
-        }
+            var (ids, trusted) = await Task.Run(() => (BuildCommands.BuildCommandIds(root), _engine.IsTrusted(root)));
+            if (generation != _generation)
+            {
+                return;
+            }
 
-        _buildIds = ids;
-        _trusted = trusted;
-        _trust.IsVisible = !trusted;
-        Refresh();
+            _buildIds = ids;
+            _trusted = trusted;
+            _trust.IsVisible = !trusted;
+            Refresh();
+        }
+        catch (Exception ex) when (generation == _generation)
+        {
+            _status.Text = $"Could not read the build configuration: {ex.Message}";
+        }
     }
 
     private void Refresh()
@@ -205,13 +214,20 @@ internal sealed class BuildPanel : Grid
 
     private async void ParseAsync(string text, int generation)
     {
-        var diagnostics = await Task.Run(() => BuildOutputParser.Parse(text));
-        if (generation != _generation)
+        try
         {
-            return;
-        }
+            var diagnostics = await Task.Run(() => BuildOutputParser.Parse(text));
+            if (generation != _generation)
+            {
+                return;
+            }
 
-        ShowDiagnostics(diagnostics);
+            ShowDiagnostics(diagnostics);
+        }
+        catch (Exception ex) when (generation == _generation)
+        {
+            _status.Text = $"Could not read the build output: {ex.Message}";
+        }
     }
 
     private void ShowDiagnostics(IReadOnlyList<BuildDiagnostic> diagnostics)
@@ -246,28 +262,38 @@ internal sealed class BuildPanel : Grid
 
     private async void Invoke(string commandId)
     {
-        var error = await PanelCommands.InvokeAsync(_engine, commandId);
-        if (error is not null)
+        try
         {
-            _status.Text = error;
+            var error = await PanelCommands.InvokeAsync(_engine, commandId);
+            if (error is not null)
+            {
+                _status.Text = error;
+            }
+        }
+        catch (Exception ex)
+        {
+            _status.Text = ex.Message;
         }
     }
 
+    // The same UI-only command the Git panel and the debug toolbar use, so every "Trust this folder" button agrees.
     private async void GrantTrust()
     {
-        if (_engine.Workspaces.Current is not { } workspace)
+        try
         {
-            return;
-        }
+            var error = await PanelCommands.InvokeAsync(_engine, GitPanel.TrustFolderCommand);
+            if (error is not null)
+            {
+                _status.Text = error;
+                return;
+            }
 
-        var error = await PanelCommands.GrantTrustAsync(_engine, workspace.Root);
-        if (error is not null)
+            Rebind();
+        }
+        catch (Exception ex)
         {
-            _status.Text = error;
-            return;
+            _status.Text = ex.Message;
         }
-
-        Rebind();
     }
 
     private static string Describe(ExecutionSnapshot snapshot) => snapshot.State switch

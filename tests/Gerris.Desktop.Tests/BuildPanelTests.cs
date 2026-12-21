@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Gerris.Core.Commands;
 using Gerris.Desktop.Build;
 using Gerris.Engine;
 using Gerris.TestKit;
@@ -17,81 +18,107 @@ public sealed class BuildPanelTests
     public void StartButton_DeclaredBuild_ShowsSucceededAndOutput()
     {
         using var kit = new ExecutionPanelKit(ExecutionPanelKit.Command("build", "build", "out:compiled ok"));
-        var panel = kit.Show(() => new BuildPanel(kit.Engine, (_, _, _) => { }));
+        UiSession.RunAsync(async () =>
+        {
+            var panel = kit.Show(() => new BuildPanel(kit.Engine, (_, _, _) => { }));
 
-        UiSession.Run(() => ExecutionPanelKit.Click(ExecutionPanelKit.Named<Button>(panel, "BuildStart")));
+            ExecutionPanelKit.Click(ExecutionPanelKit.Named<Button>(panel, "BuildStart"));
 
-        ExecutionPanelKit.WaitUntil(() => Status(panel) == "Build succeeded.", "The build did not report success.");
-        UiSession.Run(() => Assert.IsTrue((ExecutionPanelKit.Named<TextBox>(panel, "BuildOutput").Text ?? string.Empty).Contains("compiled ok", StringComparison.Ordinal)));
+            await UiSession.WaitUntilAsync(() => Status(panel) == "Build succeeded.");
+            Assert.AreEqual("Build succeeded.", Status(panel));
+            Assert.IsTrue((ExecutionPanelKit.Named<TextBox>(panel, "BuildOutput").Text ?? string.Empty).Contains("compiled ok", StringComparison.Ordinal));
+            kit.CloseWindows();
+        });
     }
 
     [TestMethod]
     public void CancelButton_RunningBuild_EnabledOnlyWhileRunningAndStopsIt()
     {
         using var kit = new ExecutionPanelKit(ExecutionPanelKit.Command("build", "build", "sleep-forever"));
-        var panel = kit.Show(() => new BuildPanel(kit.Engine, (_, _, _) => { }));
-        var cancel = ExecutionPanelKit.Named<Button>(panel, "BuildCancel");
-        UiSession.Run(() => Assert.IsFalse(cancel.IsEnabled, "Cancel was enabled before any build ran."));
+        UiSession.RunAsync(async () =>
+        {
+            var panel = kit.Show(() => new BuildPanel(kit.Engine, (_, _, _) => { }));
+            var cancel = ExecutionPanelKit.Named<Button>(panel, "BuildCancel");
+            Assert.IsFalse(cancel.IsEnabled, "Cancel was enabled before any build ran.");
 
-        UiSession.Run(() => ExecutionPanelKit.Click(ExecutionPanelKit.Named<Button>(panel, "BuildStart")));
+            ExecutionPanelKit.Click(ExecutionPanelKit.Named<Button>(panel, "BuildStart"));
 
-        ExecutionPanelKit.WaitUntil(() => cancel.IsEnabled && Status(panel) == "Building...", "The running build did not enable Cancel.");
-        UiSession.Run(() => ExecutionPanelKit.Click(cancel));
-        ExecutionPanelKit.WaitUntil(() => Status(panel) == "Build cancelled.", "Cancel did not stop the build.");
-        UiSession.Run(() => Assert.IsFalse(cancel.IsEnabled, "Cancel stayed enabled after the build stopped."));
+            await UiSession.WaitUntilAsync(() => cancel.IsEnabled && Status(panel) == "Building...");
+            ExecutionPanelKit.Click(cancel);
+            await UiSession.WaitUntilAsync(() => Status(panel) == "Build cancelled.");
+            Assert.IsFalse(cancel.IsEnabled, "Cancel stayed enabled after the build stopped.");
+            kit.CloseWindows();
+        });
     }
 
     [TestMethod]
     public void DiagnosticSelection_FailedBuild_OpensFileLineAndColumn()
     {
         using var kit = new ExecutionPanelKit(ExecutionPanelKit.Command("build", "build", "out:Program.cs(3,5): error CS1002: ; expected", "exit:1"));
-        var opened = new List<(string File, int Line, int Column)>();
-        var panel = kit.Show(() => new BuildPanel(kit.Engine, (file, line, column) => opened.Add((file, line, column))));
-        UiSession.Run(() => ExecutionPanelKit.Click(ExecutionPanelKit.Named<Button>(panel, "BuildStart")));
-        var diagnostics = ExecutionPanelKit.Named<ListBox>(panel, "BuildDiagnostics");
+        UiSession.RunAsync(async () =>
+        {
+            var opened = new List<(string File, int Line, int Column)>();
+            var panel = kit.Show(() => new BuildPanel(kit.Engine, (file, line, column) => opened.Add((file, line, column))));
+            var diagnostics = ExecutionPanelKit.Named<ListBox>(panel, "BuildDiagnostics");
 
-        ExecutionPanelKit.WaitUntil(() => diagnostics.Items.Count == 1, "The diagnostic did not appear in the list.");
-        UiSession.Run(() => diagnostics.SelectedIndex = 0);
+            ExecutionPanelKit.Click(ExecutionPanelKit.Named<Button>(panel, "BuildStart"));
 
-        UiSession.Run(() => Assert.HasCount(1, opened));
-        Assert.AreEqual(("Program.cs", 3, 5), opened[0]);
+            await UiSession.WaitUntilAsync(() => diagnostics.Items.Count == 1);
+            diagnostics.SelectedIndex = 0;
+
+            Assert.HasCount(1, opened);
+            Assert.AreEqual(("Program.cs", 3, 5), opened[0]);
+            kit.CloseWindows();
+        });
     }
 
     [TestMethod]
     public void McpStartedBuild_SameEngine_AppearsInPanel()
     {
         using var kit = new ExecutionPanelKit(ExecutionPanelKit.Command("build", "build", "out:from mcp"));
-        var panel = kit.Show(() => new BuildPanel(kit.Engine, (_, _, _) => { }));
+        UiSession.RunAsync(async () =>
+        {
+            var panel = kit.Show(() => new BuildPanel(kit.Engine, (_, _, _) => { }));
 
-        var started = kit.Engine.Commands.InvokeAsync(BuildCommands.StartId, null, new Gerris.Core.Commands.CommandContext("mcp"), CancellationToken.None).AsTask().GetAwaiter().GetResult();
+            var started = await kit.Engine.Commands.InvokeAsync(BuildCommands.StartId, null, new CommandContext("mcp"), CancellationToken.None);
 
-        Assert.IsTrue(started.IsSuccess, started.Error?.Message);
-        ExecutionPanelKit.WaitUntil(() => Status(panel) == "Build succeeded.", "The panel did not show the MCP-started build.");
+            Assert.IsTrue(started.IsSuccess, started.Error?.Message);
+            await UiSession.WaitUntilAsync(() => Status(panel) == "Build succeeded.");
+            Assert.AreEqual("Build succeeded.", Status(panel));
+            kit.CloseWindows();
+        });
     }
 
     [TestMethod]
     public void PanelOpenedLater_RunningBuild_ShownOnceAndCancellable()
     {
         using var kit = new ExecutionPanelKit(ExecutionPanelKit.Command("build", "build", "sleep-forever"));
-        Assert.IsTrue(kit.Engine.Execution!.StartDeclared("build").IsSuccess);
-        var panel = kit.Show(() => new BuildPanel(kit.Engine, (_, _, _) => { }));
-        var cancel = ExecutionPanelKit.Named<Button>(panel, "BuildCancel");
+        UiSession.RunAsync(async () =>
+        {
+            Assert.IsTrue(kit.Engine.Execution!.StartDeclared("build").IsSuccess);
+            var panel = kit.Show(() => new BuildPanel(kit.Engine, (_, _, _) => { }));
+            var cancel = ExecutionPanelKit.Named<Button>(panel, "BuildCancel");
 
-        ExecutionPanelKit.WaitUntil(() => cancel.IsEnabled && Status(panel) == "Building...", "The panel did not show the running build.");
-        Assert.HasCount(1, kit.Engine.Execution.List());
-        UiSession.Run(() => ExecutionPanelKit.Click(cancel));
-        ExecutionPanelKit.WaitUntil(() => Status(panel) == "Build cancelled.", "Cancel did not stop the build.");
+            await UiSession.WaitUntilAsync(() => cancel.IsEnabled && Status(panel) == "Building...");
+            Assert.HasCount(1, kit.Engine.Execution.List());
+            ExecutionPanelKit.Click(cancel);
+            await UiSession.WaitUntilAsync(() => Status(panel) == "Build cancelled.");
+            kit.CloseWindows();
+        });
     }
 
     [TestMethod]
     public void UntrustedFolder_ShowsReasonAndTrustButton()
     {
         using var kit = new ExecutionPanelKit(ExecutionPanelKit.Command("build", "build", "out:x"), trusted: false);
+        UiSession.RunAsync(async () =>
+        {
+            var panel = kit.Show(() => new BuildPanel(kit.Engine, (_, _, _) => { }));
 
-        var panel = kit.Show(() => new BuildPanel(kit.Engine, (_, _, _) => { }));
-
-        ExecutionPanelKit.WaitUntil(() => Status(panel).Contains("not trusted", StringComparison.Ordinal), "The untrusted reason was not shown.");
-        UiSession.Run(() => Assert.IsTrue(ExecutionPanelKit.Named<Button>(panel, "BuildTrust").IsVisible));
+            await UiSession.WaitUntilAsync(() => Status(panel).Contains("not trusted", StringComparison.Ordinal));
+            Assert.IsTrue(ExecutionPanelKit.Named<Button>(panel, "BuildTrust").IsVisible);
+            kit.CloseWindows();
+        });
     }
 
     [TestMethod]
@@ -99,16 +126,21 @@ public sealed class BuildPanelTests
     {
         // 10,000,000 bytes with a line feed every 100 characters is exactly 100,000 lines.
         using var kit = new ExecutionPanelKit(ExecutionPanelKit.Command("build", "build", "flood:10000000:out"));
-        var panel = kit.Show(() => new BuildPanel(kit.Engine, (_, _, _) => { }));
+        UiSession.RunAsync(async () =>
+        {
+            var panel = kit.Show(() => new BuildPanel(kit.Engine, (_, _, _) => { }));
 
-        UiSession.Run(() => ExecutionPanelKit.Click(ExecutionPanelKit.Named<Button>(panel, "BuildStart")));
+            ExecutionPanelKit.Click(ExecutionPanelKit.Named<Button>(panel, "BuildStart"));
 
-        ExecutionPanelKit.WaitUntil(() => Status(panel) == "Build succeeded.", "The 100,000-line build did not finish.");
-        // The panel keeps at most this many characters of output (its private tail cap).
-        const int OutputTailChars = 16_384;
-        UiSession.Run(() => Assert.IsTrue((ExecutionPanelKit.Named<TextBox>(panel, "BuildOutput").Text ?? string.Empty).Length <= OutputTailChars));
+            await UiSession.WaitUntilAsync(() => Status(panel) == "Build succeeded.");
+            Assert.AreEqual("Build succeeded.", Status(panel));
+            // The panel keeps at most this many characters of output (its private tail cap).
+            const int OutputTailChars = 16_384;
+            Assert.IsTrue((ExecutionPanelKit.Named<TextBox>(panel, "BuildOutput").Text ?? string.Empty).Length <= OutputTailChars);
+            kit.CloseWindows();
+        });
     }
 
-    /// <summary>The status text. Call only from a condition that runs on the UI thread.</summary>
+    /// <summary>The status text. Call only on the UI thread.</summary>
     private static string Status(Control panel) => ExecutionPanelKit.Named<TextBlock>(panel, "BuildStatus").Text ?? string.Empty;
 }

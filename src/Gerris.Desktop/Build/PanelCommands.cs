@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Gerris.Core.Commands;
 using Gerris.Core.Results;
-using Gerris.Core.Paths;
 using Gerris.Engine;
 
 namespace Gerris.Desktop.Build;
@@ -20,10 +19,4 @@ internal static class PanelCommands
 
     public static async Task<OperationResult<JsonElement?>> InvokeResultAsync(GerrisEngine engine, string commandId) =>
         await Task.Run(async () => await engine.Commands.InvokeAsync(commandId, null, new CommandContext("desktop"), CancellationToken.None));
-
-    public static async Task<string?> GrantTrustAsync(GerrisEngine engine, WorkspaceRoot root)
-    {
-        var granted = await Task.Run(() => engine.Trust?.Grant(root));
-        return granted?.Error?.Message;
-    }
 }

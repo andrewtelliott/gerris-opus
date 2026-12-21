@@ -23,8 +23,8 @@ internal static class BuildCommands
 
     public static void Register(GerrisEngine engine)
     {
-        engine.Commands.Register(new CommandDescriptor(StartId, "Build: Start", "Build", RequiredScope: Scope), (_, _, _) => StartAsync(engine));
-        engine.Commands.Register(new CommandDescriptor(CancelId, "Build: Cancel", "Build", RequiredScope: Scope), (_, _, _) => CancelAsync(engine));
+        engine.Commands.Register(new CommandDescriptor(StartId, "Build: Start", "Build", [Scope]), (_, _, _) => StartAsync(engine));
+        engine.Commands.Register(new CommandDescriptor(CancelId, "Build: Cancel", "Build", [Scope]), (_, _, _) => CancelAsync(engine));
     }
 
     /// <summary>The ids of the declared commands of kind Build. Reads the workspace configuration, so call off the UI thread.</summary>
