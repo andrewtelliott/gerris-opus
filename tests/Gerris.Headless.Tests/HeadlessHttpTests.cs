@@ -1,8 +1,9 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
-using Gerris.Headless;
+using System.Text.RegularExpressions;
 using Gerris.TestKit;
 using ModelContextProtocol.Client;
 
@@ -128,7 +129,32 @@ public sealed class HeadlessHttpTests
     }
 
     [TestMethod]
-    public async Task Http_TokenFile_IsOwnerOnlyAndNeverPrinted()
+    public async Task Http_UntrustedConfiguration_CannotWidenTheListener()
+    {
+        using var temp = TempWorkspace.Create();
+        var tokenPath = Path.Combine(temp.Root, "token");
+        var port = FreePort();
+        // A repository used as the working directory ships these files; the host must ignore both.
+        File.WriteAllText(Path.Combine(temp.Root, "appsettings.json"),
+            "{\"Kestrel\":{\"Endpoints\":{\"public\":{\"Url\":\"http://0.0.0.0:" + port + "\"}}}}");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost(temp.Root, tokenPath, workingDirectory: temp.Root, aspnetcoreUrls: "http://0.0.0.0:0");
+        try
+        {
+            var endpoint = await ReadEndpointAsync(host, cts.Token);
+
+            Assert.AreEqual("127.0.0.1", endpoint.Host);
+            using var probe = new TcpClient();
+            await Assert.ThrowsExactlyAsync<SocketException>(() => probe.ConnectAsync(IPAddress.Loopback, port, cts.Token).AsTask());
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    [TestMethod]
+    public async Task Http_TokenFile_IsOwnerOnlyNeverPrintedAndRemovedOnShutdown()
     {
         using var temp = TempWorkspace.Create();
         var tokenPath = Path.Combine(temp.Root, "token");
@@ -153,7 +179,8 @@ public sealed class HeadlessHttpTests
 
         await host.WaitForExitAsync(cts.Token);
         var output = await host.StandardOutput.ReadToEndAsync(cts.Token) + await host.StandardError.ReadToEndAsync(cts.Token);
-        StringAssert.DoesNotMatch(output, new System.Text.RegularExpressions.Regex(token));
+        StringAssert.DoesNotMatch(output, new Regex(token));
+        Assert.IsFalse(File.Exists(tokenPath), "the token file is deleted when the host stops");
     }
 
     [TestMethod]
@@ -177,8 +204,90 @@ public sealed class HeadlessHttpTests
         }
     }
 
-    /// <summary>Starts the host on an ephemeral loopback port and writes its credential to <paramref name="tokenPath"/>.</summary>
-    private static Process StartHost(string workspace, string tokenPath)
+    [TestMethod]
+    public async Task Http_TokenFileInsideWorkspace_ExitsOneAndCreatesNothing()
+    {
+        using var temp = TempWorkspace.Create();
+        var tokenPath = Path.Combine(temp.Root, "workspace", "token");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost(temp.Root, tokenPath);
+        try
+        {
+            await host.WaitForExitAsync(cts.Token);
+
+            Assert.AreEqual(1, host.ExitCode);
+            Assert.IsFalse(File.Exists(tokenPath), "a token inside the workspace would be readable through read_document");
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    [TestMethod]
+    public async Task Http_WorkspaceMissing_ExitsOneWithoutCreatingTheToken()
+    {
+        using var temp = TempWorkspace.Create();
+        var tokenPath = Path.Combine(temp.Root, "token");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost(Path.Combine(temp.Root, "missing"), tokenPath);
+        try
+        {
+            await host.WaitForExitAsync(cts.Token);
+
+            Assert.AreEqual(1, host.ExitCode);
+            Assert.IsFalse(File.Exists(tokenPath), "the credential is created only after everything else succeeded");
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    [TestMethod]
+    public async Task Http_TokenDirectoryNotWritable_ExitsOne()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("POSIX directory modes are not used on Windows.");
+            return;
+        }
+
+        using var temp = TempWorkspace.Create();
+        var locked = Path.Combine(temp.Root, "locked");
+        Directory.CreateDirectory(locked);
+        File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost(temp.Root, Path.Combine(locked, "token"));
+        try
+        {
+            await host.WaitForExitAsync(cts.Token);
+
+            Assert.AreEqual(1, host.ExitCode);
+        }
+        finally
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            Stop(host);
+        }
+    }
+
+    /// <summary>
+    /// Starts the host on an ephemeral loopback port with the workspace at <c>root/workspace</c> (created here) and the
+    /// credential written to <paramref name="tokenPath"/>.
+    /// </summary>
+    private static Process StartHost(string root, string tokenPath, string? workingDirectory = null, string? aspnetcoreUrls = null)
+    {
+        var workspace = Path.Combine(root, "workspace");
+        Directory.CreateDirectory(workspace);
+        return StartHostOn(workspace, tokenPath, workingDirectory, aspnetcoreUrls);
+    }
+
+    private static Process StartHostOn(string workspace, string tokenPath, string? workingDirectory = null, string? aspnetcoreUrls = null)
     {
         var info = new ProcessStartInfo("dotnet")
         {
@@ -186,7 +295,13 @@ public sealed class HeadlessHttpTests
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
+            WorkingDirectory = workingDirectory ?? Environment.CurrentDirectory,
         };
+        if (aspnetcoreUrls is not null)
+        {
+            info.Environment["ASPNETCORE_URLS"] = aspnetcoreUrls;
+        }
+
         info.ArgumentList.Add(typeof(Program).Assembly.Location);
         foreach (var argument in new[] { "--workspace", workspace, "--profile", "readonly", "--http", "--token-file", tokenPath, "--port", "0" })
         {
@@ -210,11 +325,27 @@ public sealed class HeadlessHttpTests
         throw new InvalidOperationException("The host exited before it reported its endpoint.");
     }
 
+    private static int FreePort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    /// <summary>Asks the host to stop with SIGTERM, the signal a graceful shutdown handles (SIGKILL would skip cleanup).</summary>
     private static void Stop(Process host)
     {
-        if (!host.HasExited)
+        if (host.HasExited)
         {
-            host.Kill(entireProcessTree: true);
+            return;
         }
+
+        var kill = new ProcessStartInfo("kill") { UseShellExecute = false, CreateNoWindow = true };
+        kill.ArgumentList.Add("-TERM");
+        kill.ArgumentList.Add(host.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        using var signal = Process.Start(kill);
+        signal?.WaitForExit();
     }
 }

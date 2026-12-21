@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -79,20 +80,6 @@ public static class Program
         using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, context => RequestStop(context, stop));
         using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context => RequestStop(context, stop));
 
-        string? token = null;
-        if (options.Http)
-        {
-            try
-            {
-                token = OwnerOnlyTokenFile.Create(Path.GetFullPath(options.TokenFile!));
-            }
-            catch (IOException error)
-            {
-                Console.Error.WriteLine($"gerris-headless: cannot create token file '{options.TokenFile}': {error.Message}");
-                return 1;
-            }
-        }
-
         using var engine = HeadlessHost.CreateEngine();
         var opened = engine.Workspaces.Open(Path.GetFullPath(options.Workspace));
         if (!opened.IsSuccess)
@@ -101,18 +88,47 @@ public static class Program
             return 1;
         }
 
-        var session = new Gerris.Mcp.McpSession(engine, new McpSessionOptions(opened.Value.Root.Path.Value, options.Profile));
+        var root = opened.Value.Root;
+        var tokenPath = options.Http ? Path.GetFullPath(options.TokenFile!) : null;
+        if (tokenPath is not null && root.Contains(tokenPath))
+        {
+            Console.Error.WriteLine("gerris-headless: the token file must lie outside the workspace");
+            return 1;
+        }
+
+        string? token = null;
+        if (tokenPath is not null)
+        {
+            try
+            {
+                token = OwnerOnlyTokenFile.Create(tokenPath);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"gerris-headless: cannot create token file '{options.TokenFile}': {error.Message}");
+                return 1;
+            }
+        }
+
         using var operations = new McpOperations(TimeProvider.System, CompletedOperationRetention);
         var registry = McpToolTable.CreateRegistry(new SecretRedactor([], EnvironmentVariables()));
         try
         {
             if (token is null)
             {
-                await ServeStdioAsync(session, registry, stop.Token).ConfigureAwait(false);
+                var session = new Gerris.Mcp.McpSession(engine, new McpSessionOptions(root.Path.Value, options.Profile));
+                try
+                {
+                    await ServeStdioAsync(session, registry, stop.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    session.Close(operations);
+                }
             }
             else
             {
-                await ServeHttpAsync(options.Port, token, session, registry, stop.Token).ConfigureAwait(false);
+                await ServeHttpAsync(options.Port, token, engine, root.Path.Value, options.Profile, registry, operations, stop.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -120,7 +136,10 @@ public static class Program
         }
         finally
         {
-            session.Close(operations);
+            if (tokenPath is not null)
+            {
+                File.Delete(tokenPath);
+            }
         }
 
         return 0;
@@ -136,14 +155,40 @@ public static class Program
     /// Serves Streamable HTTP on the loopback interface only. <see cref="LoopbackHttpGuard"/> admits a request only with a
     /// loopback Host and Origin and the bearer credential. Logs go to stderr so stdout stays free of anything but protocol.
     /// </summary>
-    private static async Task ServeHttpAsync(int port, string token, Gerris.Mcp.McpSession session, McpToolRegistry registry, CancellationToken cancellationToken)
+    private static async Task ServeHttpAsync(int port, string token, GerrisEngine engine, string root, McpProfile profile, McpToolRegistry registry, McpOperations operations, CancellationToken cancellationToken)
     {
         var expected = Encoding.UTF8.GetBytes(token);
-        var builder = WebApplication.CreateBuilder();
-        builder.Logging.ClearProviders();
+        // An empty builder reads no appsettings.json, environment or command-line configuration: a repository used as
+        // the working directory cannot widen the listener. The only endpoint is the loopback port set here.
+        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
         builder.Logging.AddConsole(console => console.LogToStandardErrorThreshold = LogLevel.Trace);
-        builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
-        builder.Services.AddMcpServer(server => McpServerFactory.Configure(server, session, registry)).WithHttpTransport();
+        builder.WebHost.UseKestrelCore().ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port));
+        builder.Services.AddRouting();
+        builder.Services.AddMcpServer().WithHttpTransport(transport =>
+        {
+            // Each MCP session owns its own McpSession, so closing one client's session cancels only its operations.
+            transport.ConfigureSessionOptions = (context, server, _) =>
+            {
+                var session = new Gerris.Mcp.McpSession(engine, new McpSessionOptions(root, profile));
+                context.Items[SessionItem] = session;
+                McpServerFactory.Configure(server, session, registry);
+                return Task.CompletedTask;
+            };
+#pragma warning disable MCPEXP002 // RunSessionHandler is the only hook that observes a session's end; closing it cancels that client's operations.
+            transport.RunSessionHandler = async (context, server, ct) =>
+            {
+                var session = (Gerris.Mcp.McpSession)context.Items[SessionItem]!;
+                try
+                {
+                    await server.RunAsync(ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    session.Close(operations);
+                }
+            };
+#pragma warning restore MCPEXP002
+        });
 
         await using var app = builder.Build();
         app.Use(async (context, next) =>
@@ -165,6 +210,8 @@ public static class Program
         app.Lifetime.ApplicationStarted.Register(() => Console.Error.WriteLine($"gerris-headless: MCP at {app.Urls.First()}/mcp"));
         await ((IHost)app).RunAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    private const string SessionItem = "gerris.headless.session";
 
     private static void RequestStop(PosixSignalContext context, CancellationTokenSource stop)
     {
