@@ -5,6 +5,7 @@ using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Text;
 using Gerris.Languages.Lsp;
+using Gerris.Languages.Lsp.Results;
 using Gerris.TestKit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -440,6 +441,48 @@ public sealed class LspDocumentSyncTests
         Assert.IsTrue((await closing).IsSuccess);
         Assert.IsTrue((await filler).IsSuccess);
         Assert.AreEqual(document.Current.Snapshot.GetText(), serverText);
+    }
+
+    [TestMethod]
+    public async Task OnChanged_EditOnly_ServerSeesDidChangeAndOnlyTheNewVersionsDiagnosticsAreKept()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (client, server) = InMemoryTransport.CreatePair();
+        await using var lsp = new LspClient(client.Input, client.Output, _ => { }, _ => { });
+        var fake = new FakeLanguageServer(server);
+        await InitializeAsync(lsp, fake, root, "{\"openClose\":true,\"change\":2}");
+        var document = NewDocument("a");
+        var path = AbsolutePath.FromOs(Path.Combine(workspace.Root, "doc.txt"));
+        var sync = new LspDocumentSync(lsp, document, path);
+        Assert.IsTrue((await sync.OpenAsync("plaintext")).IsSuccess);
+        _ = await fake.ReceiveAsync();
+
+        // Edit only: nothing calls the sync or a request; the change must still reach the server.
+        Assert.IsTrue(document.ApplyEdits(document.Current.Version, [TextEdit.Insert(1, "bc")]).IsSuccess);
+        var change = await fake.ReceiveAsync();
+        Assert.AreEqual("textDocument/didChange", change.Method);
+        var newVersion = document.Current.Version.Value;
+        Assert.AreEqual(newVersion, change.Params.GetProperty("textDocument").GetProperty("version").GetInt64());
+
+        // The server answers the change with diagnostics; the store keeps the new version and refuses the old one.
+        var uri = LspFileUri.ToUri(path).AbsoluteUri;
+        var documentUri = new LspDocumentUri(LspFileUri.ToUri(path), path);
+        var store = new LspDiagnosticsStore();
+        var stale = DiagnosticResults.Normalize(Publication(uri, newVersion - 1, "stale")).Value!;
+        var fresh = DiagnosticResults.Normalize(Publication(uri, newVersion, "fresh")).Value!;
+
+        Assert.IsFalse(store.Publish(stale, sync.SeenVersion?.Value));
+        Assert.AreEqual(0, store.For(documentUri).Count);
+        Assert.IsTrue(store.Publish(fresh, sync.SeenVersion?.Value));
+        Assert.AreEqual("fresh", store.For(documentUri).Single().Message);
+        Assert.IsTrue((await sync.CloseAsync()).IsSuccess);
+    }
+
+    private static JsonElement Publication(string uri, long version, string message)
+    {
+        using var document = JsonDocument.Parse($$$"""{"uri":"{{{uri}}}","version":{{{version}}},"diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"message":"{{{message}}}"}]}""");
+        return document.RootElement.Clone();
     }
 
     private static JsonElement FillerParameters()
