@@ -37,6 +37,20 @@ public static class TextSearch
 {
     public const int DefaultMaxMatches = 10_000;
 
+    /// <summary>Longest matched text kept in a result's MatchText; a regex match can span megabytes.</summary>
+    public const int MaxMatchTextLength = 256;
+
+    /// <summary>The matched text's first <see cref="MaxMatchTextLength"/> units of <paramref name="range"/>, never ending mid surrogate pair.</summary>
+    public static string BoundedMatchText(TextSnapshot text, TextRange range) =>
+        CutPair(text.GetText(range.Start, Math.Min(range.Length, MaxMatchTextLength)), range.Length);
+
+    /// <summary>The first <see cref="MaxMatchTextLength"/> units of <paramref name="matched"/>, never ending mid surrogate pair.</summary>
+    public static string BoundedMatchText(string matched) =>
+        CutPair(matched.Length <= MaxMatchTextLength ? matched : matched[..MaxMatchTextLength], matched.Length);
+
+    private static string CutPair(string prefix, int fullLength) =>
+        fullLength > prefix.Length && char.IsHighSurrogate(prefix[^1]) ? prefix[..^1] : prefix;
+
     public static OperationResult<SearchResult> FindAll(TextSnapshot text, SearchQuery query, int maxMatches = DefaultMaxMatches, CancellationToken cancellationToken = default, TimeSpan? regexTimeout = null)
     {
         var pattern = SearchPattern.Create(query, regexTimeout);
