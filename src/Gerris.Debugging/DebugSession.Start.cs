@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Gerris.Core.Results;
+using Gerris.Debugging.Breakpoints;
 using Gerris.Debugging.Protocol;
 
 namespace Gerris.Debugging;
@@ -247,6 +248,17 @@ public sealed partial class DebugSession
         if (failure.Task.IsCompleted)
         {
             return await failure.Task.ConfigureAwait(false);
+        }
+
+        BreakpointStore? store;
+        lock (_breakpointGate)
+        {
+            store = _breakpointStore;
+        }
+
+        if (store is not null)
+        {
+            RecordStartBreakpoints(store, results);
         }
 
         return OperationResult.Success(new DebugSessionStart(Capabilities, results));
