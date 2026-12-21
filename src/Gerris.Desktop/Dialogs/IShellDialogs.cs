@@ -19,6 +19,9 @@ internal interface IShellDialogs
     /// <summary>The path to save to, or null when the picker was dismissed.</summary>
     Task<string?> PickFileToSaveAsync(string suggestedName);
 
+    /// <summary>The folder to open, or null when the picker was dismissed.</summary>
+    Task<string?> PickFolderAsync();
+
     /// <summary>What to do with a document that has unsaved changes.</summary>
     Task<CloseDecision> AskCloseAsync(string documentName);
 
@@ -44,6 +47,12 @@ internal sealed class WindowShellDialogs(Window owner) : IShellDialogs
         return file is null ? null : await LocalPathAsync(file);
     }
 
+    public async Task<string?> PickFolderAsync()
+    {
+        var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Open Folder", AllowMultiple = false });
+        return folders.Count == 0 ? null : await LocalPathAsync(folders[0]);
+    }
+
     public async Task<CloseDecision> AskCloseAsync(string documentName) =>
         await ChooseAsync(
             "Unsaved Changes",
@@ -60,9 +69,9 @@ internal sealed class WindowShellDialogs(Window owner) : IShellDialogs
         await ChooseAsync("Gerris", message, ("OK", true));
     }
 
-    private async Task<string?> LocalPathAsync(IStorageFile file)
+    private async Task<string?> LocalPathAsync(IStorageItem item)
     {
-        var path = file.TryGetLocalPath();
+        var path = item.TryGetLocalPath();
         if (path is null)
         {
             await ShowErrorAsync("Only files on this computer can be used.");

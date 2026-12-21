@@ -22,6 +22,21 @@ public sealed class ShortcutMapTests
     }
 
     [TestMethod]
+    public void Defaults_FolderAndSearchGestures_MapToTheirCommands()
+    {
+        var mac = ShortcutMap.Defaults(KeyModifiers.Meta);
+        Assert.AreEqual(ShellWindow.OpenFolderCommand, mac.CommandFor(Key.O, KeyModifiers.Meta | KeyModifiers.Shift));
+        Assert.AreEqual(ShellWindow.NewFileCommand, mac.CommandFor(Key.N, KeyModifiers.Meta));
+        Assert.AreEqual(ShellWindow.FindCommand, mac.CommandFor(Key.F, KeyModifiers.Meta));
+        Assert.AreEqual(ShellWindow.ReplaceCommand, mac.CommandFor(Key.F, KeyModifiers.Meta | KeyModifiers.Alt));
+        Assert.IsNull(mac.CommandFor(Key.H, KeyModifiers.Meta), "Command+H is not Replace on macOS");
+
+        var windows = ShortcutMap.Defaults(KeyModifiers.Control);
+        Assert.AreEqual(ShellWindow.OpenFolderCommand, windows.CommandFor(Key.O, KeyModifiers.Control | KeyModifiers.Shift));
+        Assert.AreEqual(ShellWindow.ReplaceCommand, windows.CommandFor(Key.H, KeyModifiers.Control));
+    }
+
+    [TestMethod]
     public void Defaults_OnWindowsControlKey_MapCommandAndShiftToTheShellCommands()
     {
         var map = ShortcutMap.Defaults(KeyModifiers.Control);
