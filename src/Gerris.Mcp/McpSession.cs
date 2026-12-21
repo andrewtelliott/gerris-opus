@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
@@ -125,6 +126,57 @@ public sealed class McpSession
             }
 
             return IsAuthorized(live) ? OperationResult<Workspace>.Success(live) : Forbidden<Workspace>(live);
+        }
+    }
+
+    /// <summary>
+    /// Opens the authorized root as the engine's current workspace (the same instance the desktop UI sees), or returns it
+    /// when it is already open. Any other root is <c>permission_denied</c>, before anything is opened.
+    /// </summary>
+    /// <returns>
+    /// <c>invalid_state</c> when a different root is open (close it first); <c>not_found</c> when the root does not exist.
+    /// </returns>
+    public OperationResult<WorkspaceDescription> OpenWorkspace(string root)
+    {
+        var requested = WorkspaceRoot.Open(root);
+        if (!requested.IsSuccess)
+        {
+            return OperationResult<WorkspaceDescription>.Failure(requested.Error);
+        }
+
+        if (_engine.PathRules.Key(requested.Value.Path) != _authorizedKey)
+        {
+            return OperationResult<WorkspaceDescription>.Failure(ErrorCodes.PermissionDenied,
+                "Only this session's authorized root may be opened.",
+                new Dictionary<string, string> { ["root"] = requested.Value.Path.Value });
+        }
+
+        var opened = _engine.Workspaces.Open(requested.Value.Path.Value, watch: true);
+        return opened.IsSuccess ? GetWorkspace() : OperationResult<WorkspaceDescription>.Failure(opened.Error);
+    }
+
+    /// <summary>
+    /// Closes the workspace that <paramref name="workspaceId"/> names. <paramref name="whenDirty"/> decides unsaved
+    /// documents exactly as <see cref="WorkspaceService.Close"/> does (<c>Reject</c> refuses with <c>invalid_state</c>).
+    /// </summary>
+    public OperationResult<Unit> CloseWorkspace(string workspaceId, DirtyClosePolicy whenDirty)
+    {
+        var named = Resolve(workspaceId);
+        if (!named.IsSuccess)
+        {
+            return OperationResult<Unit>.Failure(named.Error);
+        }
+
+        lock (_gate)
+        {
+            // Re-checked under the gate: the id must still name the current workspace when the close happens.
+            if (!ReferenceEquals(_engine.Workspaces.Current, named.Value))
+            {
+                return OperationResult<Unit>.Failure(ErrorCodes.InvalidState, "The workspace changed before it could be closed.",
+                    new Dictionary<string, string> { ["reason"] = "stale_workspace" });
+            }
+
+            return _engine.Workspaces.Close(whenDirty);
         }
     }
 
