@@ -21,7 +21,15 @@ internal static class ShippedHighlight
         foreach (var line in lines)
         {
             var spans = new List<HighlightSpan>();
-            state = Highlighter.TokenizeLine(selection, line.AsMemory(), state, spans);
+            var previous = state;
+            state = Highlighter.TokenizeLine(selection, line.AsMemory(), state, spans, out var complete);
+            if (!complete)
+            {
+                // The time limit cut the line off (loaded machine); a retry runs with the grammar already compiled.
+                state = Highlighter.TokenizeLine(selection, line.AsMemory(), previous, spans, out complete);
+            }
+
+            Assert.IsTrue(complete, $"Tokenizing '{line}' was cut off by the time limit twice.");
             result.Add(spans);
         }
 
