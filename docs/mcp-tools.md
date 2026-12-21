@@ -45,14 +45,14 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_capabilities` | tool | available | Read | - | profile, scopes, tools | ReadOnly, Idempotent | G-278 | Report which features and providers are available. |
 | `get_changed_files` | tool | available | Read | workspaceId | files, nextCursor | ReadOnly, Idempotent | G-273 | List the changed files with their change kinds. |
 | `get_child_nodes` | tool | available | Read | workspaceId, path, nodeId | path, version, nodes, offset, total, nextOffset | ReadOnly, Idempotent | G-256 | Return a syntax node's children, paged. |
-| `get_command_info` | tool | available | Read | commandId | id, title, category, requiredScope | ReadOnly, Idempotent | G-276 | Describe one registered command. |
+| `get_command_info` | tool | available | Read | commandId | id, title, category, requiredScopes | ReadOnly, Idempotent | G-276 | Describe one registered command. |
 | `get_comments` | tool | available | Read | workspaceId, path | path, version, items, truncated, nextCursor | ReadOnly, Idempotent | G-257 | List the comment ranges in a document. |
 | `get_commit` | tool | available | Read | workspaceId, revision | hash, parents, authorName, authorEmail, authorDate, committerName, committerEmail, committerDate, subject, message, nextCursor | ReadOnly, Idempotent | G-273 | Return one commit's metadata. |
 | `get_commit_diff` | tool | available | Read | workspaceId, revision | text, nextCursor | ReadOnly, Idempotent | G-273 | Return the diff a commit introduced, bounded. |
 | `get_commit_history` | tool | available | Read | workspaceId | commits, hasMore | ReadOnly, Idempotent | G-273 | Return commit history, paged. |
 | `get_completions` | tool | available | Read | workspaceId, path, position | path, version, isIncomplete, replaceStart, items, nextCursor | ReadOnly, Idempotent | G-258 | Request completions at a position from the language server. |
 | `get_current_branch` | tool | available | Read | workspaceId | branch, oid | ReadOnly, Idempotent | G-273 | Return the current branch or detached commit. |
-| `get_debug_output` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-264 | Read a debug session's captured output, paged. |
+| `get_debug_output` | tool | available | Read | workspaceId | entries, nextCursor, missedEntries, oldestRetained, latest, truncated | ReadOnly, Idempotent | G-264 | Read a debug session's captured output, paged. |
 | `get_debug_status` | tool | available | Read | workspaceId, sessionId | id, name, type, request, state, active, stopGeneration, stopSequence | ReadOnly, Idempotent | G-261 | Report one debug session's state. |
 | `get_debugger_capabilities` | tool | available | Read | workspaceId, sessionId | items, nextCursor | ReadOnly, Idempotent | G-261 | Report what a debug adapter or session supports. |
 | `get_diagnostics` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-260 | Return current diagnostics for a document or the workspace, paged. |
@@ -164,5 +164,5 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `switch_branch` | tool | available | Edit | workspaceId, name | - | Destructive, Idempotent | G-274 | Switch the working tree to another branch; refused when changes would be lost. |
 | `undo_edit` | tool | available | Edit | workspaceId, path | path, version | Destructive | G-251 | Undo the last edit in a document's shared history. |
 | `unstage_files` | tool | available | Edit | workspaceId, paths | - | Destructive, Idempotent | G-274 | Unstage the selected paths. |
-| `wait_for_debug_event` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-264 | Wait, up to a timeout, for the next debug event after a cursor. |
+| `wait_for_debug_event` | tool | available | Read | workspaceId | events, nextCursor, lost, oldestRetained, latest, timedOut | ReadOnly, Idempotent | G-264 | Wait, up to a timeout, for the next debug event after a cursor. |
 | `write_terminal` | tool | available | Execute | workspaceId, terminalId, text | - | Destructive, OpenWorld | G-275 | Send input to a terminal. |

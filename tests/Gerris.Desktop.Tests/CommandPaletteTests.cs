@@ -87,7 +87,7 @@ public sealed class CommandPaletteTests
         {
             var app = (App)Application.Current!;
             using var engine = app.Engine;
-            engine.Commands.Register(new CommandDescriptor(FailingCommand, "Always Fails", "Test", "Read"),
+            engine.Commands.Register(new CommandDescriptor(FailingCommand, "Always Fails", "Test", ["Read"]),
                 (_, _, _) => ValueTask.FromResult(OperationResult<JsonElement?>.Failure(new OperationError(ErrorCodes.Conflict, "the thing is busy"))));
             var shell = ShellTesting.Launch(app);
 
@@ -108,7 +108,7 @@ public sealed class CommandPaletteTests
         {
             var app = (App)Application.Current!;
             using var engine = app.Engine;
-            engine.Commands.Register(new CommandDescriptor(FailingCommand, "Always Fails", "Test", "Read"),
+            engine.Commands.Register(new CommandDescriptor(FailingCommand, "Always Fails", "Test", ["Read"]),
                 (_, _, _) => ValueTask.FromResult(OperationResult<JsonElement?>.Failure(new OperationError(ErrorCodes.Conflict, "the thing is busy"))));
             var shell = ShellTesting.Launch(app);
 

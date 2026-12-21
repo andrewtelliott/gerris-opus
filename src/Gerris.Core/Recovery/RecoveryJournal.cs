@@ -71,11 +71,12 @@ public sealed record RecoveredDocument(OpenDocument Document, bool ChangedOnDisk
 /// format) into one file of the journal directory, debounced and written atomically on a timer thread; the entry is
 /// removed as soon as the document is saved, undone back to its saved content, closed or untracked.
 /// <para>
-/// A session marker file, held open exclusively while the journal lives, tells a clean shutdown from an
-/// interruption: <see cref="EndSession"/> deletes this session's entries and the marker, whereas <see cref="Dispose"/>
-/// (like a crash) leaves both. The next <see cref="Open"/> that finds the marker lists the entries as
-/// <see cref="Recoverable"/>; they stay listed, across further sessions, until recovered or discarded. A directory
-/// whose marker is held by a running journal cannot be opened a second time.
+/// Every session lives in its own folder below the journal root, named after the session, holding a session marker
+/// that stays open exclusively while the journal lives. Running sessions on one root never see each other's entries.
+/// A clean shutdown (<see cref="EndSession"/>) deletes this session's entries and folder, whereas <see cref="Dispose"/>
+/// (like a crash) leaves both. <see cref="Open"/> adopts the folders whose marker no running journal holds: their valid
+/// entries move into the new session and become <see cref="Recoverable"/>. They stay listed across further sessions
+/// until recovered or discarded; a clean shutdown with entries still listed keeps the marker, so they are offered again.
 /// </para>
 /// <para>
 /// Entries are not flushed to stable storage: the journal protects against the process dying, and a file damaged by
@@ -97,7 +98,7 @@ public sealed class RecoveryJournal : IDisposable
     private readonly RecoveryLimits _limits;
     private readonly TimeProvider _time;
     private readonly ITimer _timer;
-    private readonly string _session = Guid.NewGuid().ToString("N");
+    private readonly string _session;
 
     /// <summary>Guards tracking and scheduling state. Taken inside document locks, so never held across I/O.</summary>
     private readonly Lock _gate = new();
@@ -118,6 +119,7 @@ public sealed class RecoveryJournal : IDisposable
     private RecoveryJournal(string directory, FileStream marker, bool interrupted, List<RecoveryEntry> recoverable, RecoveryLimits limits, TimeProvider time)
     {
         _directory = directory;
+        _session = Path.GetFileName(directory);
         _markerPath = Path.Combine(directory, MarkerName);
         _marker = marker;
         PreviousSessionInterrupted = interrupted;
@@ -158,13 +160,13 @@ public sealed class RecoveryJournal : IDisposable
     }
 
     /// <summary>
-    /// Starts a session on <paramref name="directory"/> (created when missing). Fails with <c>conflict</c> (reason
-    /// <c>journal_in_use</c>) when a running journal holds the directory, and with <c>permission_denied</c> when it
-    /// cannot be written; the host then runs without recovery.
+    /// Starts a session in its own folder below <paramref name="root"/> (created when missing), adopting what abandoned
+    /// sessions left there. Folders held by running journals are left alone. Fails with <c>permission_denied</c> when
+    /// the folder cannot be written; the host then runs without recovery.
     /// </summary>
-    public static OperationResult<RecoveryJournal> Open(string directory, RecoveryLimits? limits = null, TimeProvider? time = null)
+    public static OperationResult<RecoveryJournal> Open(string root, RecoveryLimits? limits = null, TimeProvider? time = null)
     {
-        ArgumentException.ThrowIfNullOrEmpty(directory);
+        ArgumentException.ThrowIfNullOrEmpty(root);
         limits ??= RecoveryLimits.Default;
         ArgumentOutOfRangeException.ThrowIfLessThan(limits.MaxEntries, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(limits.MaxTotalBytes, 1L);
@@ -172,27 +174,17 @@ public sealed class RecoveryJournal : IDisposable
         ArgumentOutOfRangeException.ThrowIfLessThan(limits.QuietPeriod, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThan(limits.MaxDelay, limits.QuietPeriod);
 
-        var full = Path.GetFullPath(directory);
-        var markerPath = Path.Combine(full, MarkerName);
+        var full = Path.GetFullPath(root);
+        var directory = Path.Combine(full, Guid.NewGuid().ToString("N"));
         FileStream? marker = null;
         try
         {
-            Directory.CreateDirectory(full);
+            Directory.CreateDirectory(directory);
             RestrictToOwner(full, PrivateDirectoryMode);
-            var interrupted = File.Exists(markerPath);
-            try
-            {
-                marker = OpenMarker(markerPath);
-            }
-            catch (IOException) when (File.Exists(markerPath))
-            {
-                return OperationResult<RecoveryJournal>.Failure(ErrorCodes.Conflict,
-                    $"The recovery journal '{full}' is in use by another running session.",
-                    new Dictionary<string, string> { ["reason"] = "journal_in_use" });
-            }
-
-            var recoverable = LoadPrevious(full, interrupted, limits);
-            return OperationResult.Success(new RecoveryJournal(full, marker, interrupted, recoverable, limits, time ?? TimeProvider.System));
+            RestrictToOwner(directory, PrivateDirectoryMode);
+            marker = OpenMarker(Path.Combine(directory, MarkerName));
+            var (recoverable, interrupted) = Adopt(full, directory, limits);
+            return OperationResult.Success(new RecoveryJournal(directory, marker, interrupted, recoverable, limits, time ?? TimeProvider.System));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -436,6 +428,7 @@ public sealed class RecoveryJournal : IDisposable
             if (error is null && _recoverable.Count == 0)
             {
                 error = Delete(_markerPath);
+                RemoveIfEmpty(_directory);
             }
 
             return error is null ? OperationResult.Success() : OperationResult<Unit>.Failure(error);
@@ -723,27 +716,69 @@ public sealed class RecoveryJournal : IDisposable
     }
 
     /// <summary>
-    /// Takes stock of what earlier sessions left. Without a marker the last session ended cleanly, so any entry file
-    /// is a leftover and is deleted. With one, valid entries become recoverable (trimmed to the caps, oldest first);
-    /// damaged entries and unfinished temporary files are deleted.
+    /// Takes over what abandoned sessions left under <paramref name="root"/>. A folder whose marker no running journal
+    /// holds is abandoned: its valid entries move into <paramref name="directory"/>, damaged entries and unfinished
+    /// writes are deleted, then its marker and folder go. Folders held by running journals and folders without a marker
+    /// (a session that never started, or a clean leftover) are left alone. The root itself counts as a folder: before
+    /// per-session folders the marker and entries lived directly in it, so an old root marker is adopted the same way,
+    /// and root entries without a marker are clean leftovers. Trimmed to the caps, oldest first.
     /// </summary>
-    private static List<RecoveryEntry> LoadPrevious(string directory, bool interrupted, RecoveryLimits limits)
+    private static (List<RecoveryEntry> Entries, bool Interrupted) Adopt(string root, string directory, RecoveryLimits limits)
     {
-        foreach (var temp in Directory.GetFiles(directory, "*" + EntryExtension + TempExtension))
+        if (!File.Exists(Path.Combine(root, MarkerName)))
         {
-            Delete(temp);
+            foreach (var file in Directory.GetFiles(root, "*" + EntryExtension + "*"))
+            {
+                Delete(file);
+            }
         }
 
         var entries = new List<RecoveryEntry>();
-        foreach (var file in Directory.GetFiles(directory, "*" + EntryExtension))
+        var interrupted = false;
+        foreach (var folder in Directory.GetDirectories(root).Where(f => f != directory).Prepend(root))
         {
-            if (interrupted && TryReadHeader(file) is { } entry)
+            var markerPath = Path.Combine(folder, MarkerName);
+            if (!File.Exists(markerPath))
             {
-                entries.Add(entry);
+                continue;
             }
-            else
+
+            FileStream held;
+            try
             {
-                Delete(file);
+                held = OpenMarker(markerPath);
+            }
+            catch (IOException)
+            {
+                continue;
+            }
+
+            using (held)
+            {
+                interrupted = true;
+                foreach (var temp in Directory.GetFiles(folder, "*" + EntryExtension + TempExtension))
+                {
+                    Delete(temp);
+                }
+
+                foreach (var file in Directory.GetFiles(folder, "*" + EntryExtension))
+                {
+                    if (TryReadHeader(file) is { } entry)
+                    {
+                        File.Move(file, Path.Combine(directory, Path.GetFileName(file)));
+                        entries.Add(entry);
+                    }
+                    else
+                    {
+                        Delete(file);
+                    }
+                }
+            }
+
+            Delete(markerPath);
+            if (folder != root)
+            {
+                RemoveIfEmpty(folder);
             }
         }
 
@@ -758,7 +793,19 @@ public sealed class RecoveryJournal : IDisposable
         }
 
         entries.RemoveRange(0, evicted);
-        return entries;
+        return (entries, interrupted);
+    }
+
+    /// <summary>Removes a folder that is empty; one that still holds anything (foreign files) stays.</summary>
+    private static void RemoveIfEmpty(string folder)
+    {
+        try
+        {
+            Directory.Delete(folder);
+        }
+        catch (IOException)
+        {
+        }
     }
 
     private static RecoveryEntry? TryReadHeader(string file)

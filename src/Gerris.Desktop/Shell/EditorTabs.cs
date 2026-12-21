@@ -160,6 +160,9 @@ internal sealed class EditorTabs : Decorator
     /// <summary>Raised when the user picks another tab in the strip, before the editor switches away from the active one.</summary>
     public event Action? UserActivating;
 
+    /// <summary>Raised after the shown tab changed and the editor shows its document (null when none is shown).</summary>
+    public event Action? ActiveChanged;
+
     /// <summary>The tabs in strip order.</summary>
     public IReadOnlyList<EditorTab> Tabs => _tabs;
 
@@ -364,6 +367,7 @@ internal sealed class EditorTabs : Decorator
         if (tab is null)
         {
             _editor.CloseDocument();
+            ActiveChanged?.Invoke();
             return;
         }
 
@@ -372,6 +376,7 @@ internal sealed class EditorTabs : Decorator
         _editor.Open(tab.Document);
         _editor.Session!.Language = _engine.Languages.Detect(tab.Open.Location.Relative.Value);
         _editor.Session!.Select(tab.Selection);
+        ActiveChanged?.Invoke();
     }
 
     /// <summary>Pointer and keyboard selection in the strip activates the selected tab.</summary>

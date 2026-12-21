@@ -519,33 +519,41 @@ public sealed class RecoveryJournalTests
         }
 
         var valid = sandbox.EntryFiles().Single();
+        var crashedFolder = Path.GetDirectoryName(valid)!;
         var bytes = File.ReadAllBytes(valid);
-        File.WriteAllBytes(Path.Combine(sandbox.JournalDirectory, "truncated.gerris-recovery"), bytes[..^3]);
-        File.WriteAllBytes(Path.Combine(sandbox.JournalDirectory, "garbage.gerris-recovery"), [1, 2, 3]);
-        File.WriteAllBytes(Path.Combine(sandbox.JournalDirectory, "unfinished.gerris-recovery.tmp"), bytes[..10]);
+        File.WriteAllBytes(Path.Combine(crashedFolder, "truncated.gerris-recovery"), bytes[..^3]);
+        File.WriteAllBytes(Path.Combine(crashedFolder, "garbage.gerris-recovery"), [1, 2, 3]);
+        File.WriteAllBytes(Path.Combine(crashedFolder, "unfinished.gerris-recovery.tmp"), bytes[..10]);
 
         using var next = new Session(sandbox);
 
         Assert.AreEqual("unsaved saved\n", next.Journal.ReadText(next.Journal.Recoverable.Single()).Value);
-        Assert.AreEqual(valid, sandbox.EntryFiles().Single());
+        Assert.AreEqual(Path.GetFileName(valid), Path.GetFileName(sandbox.EntryFiles().Single()));
         Assert.HasCount(2, sandbox.JournalFiles(), "Only the valid entry and the session marker remain.");
     }
 
     [TestMethod]
     [TestCategory("Integration")]
-    public void DirectoryOfARunningJournal_CannotBeOpenedASecondTime()
+    public void RunningJournalsOnOneRoot_EachKeepsItsOwnEntries_AndOnlyAbandonedOnesAreAdopted()
     {
         using var sandbox = new Sandbox();
+        sandbox.WriteFile("a.txt", "a");
+        sandbox.WriteFile("b.txt", "b");
+        var crashed = new Session(sandbox);
         using var running = new Session(sandbox);
+        Edit(crashed.OpenTracked("a.txt"), TextEdit.Insert(0, "crashed "));
+        Edit(running.OpenTracked("b.txt"), TextEdit.Insert(0, "running "));
+        crashed.Elapse();
+        running.Elapse();
+        crashed.Journal.Dispose();
 
-        var second = RecoveryJournal.Open(sandbox.JournalDirectory);
+        using var third = new Session(sandbox);
 
-        Assert.IsFalse(second.IsSuccess, "A second session would recover, then delete, the running session's entries.");
-        Assert.AreEqual(ErrorCodes.Conflict, second.Error!.Code);
-
+        Assert.AreEqual("crashed a", third.Journal.ReadText(third.Journal.Recoverable.Single()).Value);
+        Assert.HasCount(2, sandbox.EntryFiles(), "The running session's entry stays with its own folder.");
         Assert.IsTrue(running.Journal.EndSession().IsSuccess);
-        using var afterwards = new Session(sandbox);
-        Assert.IsFalse(afterwards.Journal.PreviousSessionInterrupted);
+        Assert.IsTrue(third.Journal.EndSession().IsSuccess);
+        Assert.HasCount(1, sandbox.EntryFiles(), "Only the abandoned entry remains; the running session dropped its own on a clean exit.");
     }
 
     [TestMethod]
@@ -580,7 +588,8 @@ public sealed class RecoveryJournalTests
         sandbox.WriteFile("a.txt", "base\n");
         using var session = new Session(sandbox);
         var open = session.OpenTracked("a.txt");
-        File.SetUnixFileMode(sandbox.JournalDirectory, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var folder = Directory.GetDirectories(sandbox.JournalDirectory).Single();
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         try
         {
             Edit(open, TextEdit.Insert(0, "one "));
@@ -591,7 +600,7 @@ public sealed class RecoveryJournalTests
         }
         finally
         {
-            File.SetUnixFileMode(sandbox.JournalDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
         Edit(open, TextEdit.Insert(0, "two "));
@@ -691,9 +700,9 @@ public sealed class RecoveryJournalTests
 
         public string WriteBytes(string name, byte[] content) => _temp.WriteBytes("ws/" + name, content);
 
-        public string[] EntryFiles() => Directory.Exists(JournalDirectory) ? Directory.GetFiles(JournalDirectory, "*.gerris-recovery") : [];
+        public string[] EntryFiles() => Directory.Exists(JournalDirectory) ? Directory.GetFiles(JournalDirectory, "*.gerris-recovery", SearchOption.AllDirectories) : [];
 
-        public string[] JournalFiles() => Directory.GetFiles(JournalDirectory);
+        public string[] JournalFiles() => Directory.GetFiles(JournalDirectory, "*", SearchOption.AllDirectories);
 
         public void Dispose() => _temp.Dispose();
     }

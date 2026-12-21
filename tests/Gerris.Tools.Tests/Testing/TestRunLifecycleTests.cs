@@ -22,7 +22,8 @@ public sealed class TestRunLifecycleTests
         using var workspace = TempWorkspace.Create();
         using var service = NewService(workspace);
         var changes = new ConcurrentQueue<ExecutionState>();
-        var operation = service.Start(Fake(["out:passed"])).Value;
+        // The program waits first, so the subscription below is in place before it ends.
+        var operation = service.Start(Fake(["sleep:500", "out:passed"])).Value;
         operation.Changed += () => changes.Enqueue(operation.Snapshot().State);
 
         await operation.Completion.WaitAsync(Limit);
