@@ -1,0 +1,160 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Threading;
+using Gerris.Core.Documents;
+using Gerris.Core.Paths;
+using Gerris.Core.Results;
+using Gerris.Desktop.Editing;
+using Gerris.Desktop.Git;
+using Gerris.Desktop.Shell;
+using Gerris.Engine;
+using Gerris.Languages.Lsp;
+
+namespace Gerris.Desktop.Languages;
+
+/// <summary>
+/// Connects <see cref="LanguageUi"/> to the active document. Its requests go through the engine's language sessions.
+/// Typing starts completion and signature help, and pointer movement starts hover. The status line says why the
+/// document has no language help when its folder is not trusted. A language without a server shows nothing: no
+/// process starts and no popup opens.
+/// </summary>
+internal sealed class LanguageHelp
+{
+    public const string UntrustedMessage = "Language help is off: this folder is not trusted, so its language server does not start.";
+
+    private readonly GerrisEngine _engine;
+    private readonly EditorTabs _tabs;
+    private readonly CodeEditor _editor;
+    private readonly TextBlock _message = new() { VerticalAlignment = VerticalAlignment.Center, Text = UntrustedMessage };
+    private int _hoverOffset = -1;
+
+    /// <summary>Completion, hover and signature help over the editor, and the DIAGNOSTICS panel.</summary>
+    public LanguageUi Ui { get; }
+
+    /// <summary>Shown only while the status applies; its trust button runs <see cref="GitPanel.TrustFolderCommand"/>.</summary>
+    public Control StatusLine { get; }
+
+    internal Button TrustButton { get; }
+
+    /// <summary>The last completion or signature request started by typing; finished when its result is shown.</summary>
+    internal Task LastRequest { get; private set; } = Task.CompletedTask;
+
+    /// <summary>The message on the status line.</summary>
+    internal string Message => _message.Text ?? string.Empty;
+
+    public LanguageHelp(GerrisEngine engine, EditorTabs tabs, CodeEditor editor, Action<string> runCommand)
+    {
+        _engine = engine;
+        _tabs = tabs;
+        _editor = editor;
+        Ui = new LanguageUi(editor, new LanguageUiRequests(CompleteAsync, HoverAsync, SignatureAsync));
+        TrustButton = new Button { Content = "Trust this folder", Margin = new Thickness(8, 0) };
+        TrustButton.Click += (_, _) => runCommand(GitPanel.TrustFolderCommand);
+        StatusLine = new StackPanel
+        {
+            Name = "LanguageStatus",
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(12, 2),
+            IsVisible = false,
+            Children = { _message, TrustButton },
+        };
+        editor.AddHandler(InputElement.TextInputEvent, OnTextInput, RoutingStrategies.Tunnel);
+        editor.TextArea.PointerMoved += OnPointerMoved;
+        tabs.UserActivating += Refresh;
+        engine.Workspaces.CurrentChanged += _ => Dispatcher.UIThread.Post(Refresh);
+        if (engine.Trust is { } trust)
+        {
+            trust.Changed += _ => Dispatcher.UIThread.Post(Refresh);
+        }
+    }
+
+    /// <summary>Shows the status line when the active document's language has a server but its folder is not trusted.</summary>
+    internal void Refresh() => StatusLine.IsVisible = Untrusted();
+
+    private bool Untrusted()
+    {
+        if (_tabs.Active is not { } tab || _engine.Workspaces.Current is not { } workspace)
+        {
+            return false;
+        }
+
+        return _engine.Languages.Detect(tab.Open.Location.Absolute.Value).LanguageServer is not null
+            && !_engine.IsTrusted(workspace.Root);
+    }
+
+    // Tunnelled, so it sees the input before the editor inserts it; the request is posted to run after the insertion,
+    // when the caret is past the typed character.
+    private void OnTextInput(object? sender, TextInputEventArgs e)
+    {
+        Refresh();
+        if (e.Text is not { Length: 1 } text)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() => StartTypingRequest(text[0]), DispatcherPriority.Input);
+    }
+
+    private void StartTypingRequest(char typed)
+    {
+        if (typed is '(' or ',')
+        {
+            LastRequest = Ui.RequestSignatureAsync(CancellationToken.None);
+        }
+        else if (char.IsLetterOrDigit(typed) || typed is '_' or '.')
+        {
+            LastRequest = Ui.RequestCompletionAsync(CancellationToken.None);
+        }
+    }
+
+    private void OnPointerMoved(object? sender, PointerEventArgs e)
+    {
+        var view = _editor.TextArea.TextView;
+        if (view.GetPositionFloor(e.GetPosition(view)) is not { } position)
+        {
+            return;
+        }
+
+        var offset = _editor.TextArea.Document.GetOffset(position.Location);
+        if (offset == _hoverOffset)
+        {
+            return;
+        }
+
+        _hoverOffset = offset;
+        _ = Ui.RequestHoverAsync(offset, CancellationToken.None);
+    }
+
+    private Task<CompletionList?> CompleteAsync(int offset, CancellationToken cancellationToken) =>
+        WithSessionAsync((session, document, path) => LanguageFeatures.CompleteAsync(session, document, path, offset, cancellationToken));
+
+    private Task<HoverInfo?> HoverAsync(int offset, CancellationToken cancellationToken) =>
+        WithSessionAsync((session, document, path) => LanguageFeatures.HoverAsync(session, document, path, offset, cancellationToken));
+
+    private Task<SignatureInfo?> SignatureAsync(int offset, CancellationToken cancellationToken) =>
+        WithSessionAsync((session, document, path) => LanguageFeatures.SignatureHelpAsync(session, document, path, offset, cancellationToken));
+
+    // Runs a request against the active document's session. Null when nothing is open, the language has no server, the
+    // folder is untrusted, or the active tab changed while the server answered.
+    private async Task<TResult?> WithSessionAsync<TResult>(Func<LanguageServerSession, Document, AbsolutePath, Task<OperationResult<TResult>>> request)
+    {
+        if (_tabs.Active is not { } tab || _engine.Workspaces.Current is not { } workspace)
+        {
+            return default;
+        }
+
+        var path = tab.Open.Location.Absolute;
+        var document = tab.Document;
+        var session = await _engine.LanguageSessions.GetAsync(workspace.Root, path);
+        if (!session.IsSuccess || _tabs.Active != tab)
+        {
+            return default;
+        }
+
+        var result = await request(session.Value, document, path);
+        return result.IsSuccess ? result.Value : default;
+    }
+}

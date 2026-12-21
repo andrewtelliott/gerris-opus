@@ -15,6 +15,7 @@ using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Explorer;
 using Gerris.Desktop.Git;
+using Gerris.Desktop.Languages;
 using Gerris.Desktop.Navigation;
 using Gerris.Desktop.Recovery;
 using Gerris.Desktop.Search;
@@ -70,6 +71,7 @@ internal sealed class ShellWindow : Window
     private readonly EditCommands _edit;
     private readonly BuiltMenu _menu;
     private readonly WorkspaceCommands _folders;
+    private readonly LanguageHelp _language;
     private readonly Button _openFolderButton = new() { Content = "Open Folder", Margin = new Thickness(12, 4) };
     private readonly TextBlock _workspaceLabel = new() { Margin = new Thickness(12, 4), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ColumnDefinition _explorerColumn = new(260, GridUnitType.Pixel) { MinWidth = ExplorerMinWidth };
@@ -82,6 +84,8 @@ internal sealed class ShellWindow : Window
     private bool _closeConfirmed;
     private bool _resolvingClose;
     private SessionState? _closingState;
+
+    internal LanguageHelp Language => _language;
 
     /// <summary>The dialogs are the platform's unless given (tests give fakes).</summary>
     public ShellWindow(GerrisEngine engine, IShellDialogs? dialogs = null)
@@ -107,14 +111,17 @@ internal sealed class ShellWindow : Window
         Files = new FileCommands(engine, Tabs, Editor, _dialogs);
         _folders = new WorkspaceCommands(engine, Tabs, Files, _dialogs);
         Tabs.ConfirmClose = Files.ConfirmCloseAsync;
+        _language = new LanguageHelp(engine, Tabs, Editor, RunCommand);
         Explorer = new ExplorerTree(engine, Tabs, Editor);
         ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel, _openFolderButton));
         _openFolderButton.Click += (_, _) => RunCommand(OpenFolderCommand);
         DockPanel.SetDock(Tabs, Dock.Top);
-        EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
+        DockPanel.SetDock(_language.StatusLine, Dock.Bottom);
+        EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, _language.StatusLine, Editor } };
         var bottom = new BottomTabs { Name = "BottomPanel" };
         Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
         bottom.AddTab("search", "SEARCH", Search);
+        bottom.AddTab("diagnostics", "DIAGNOSTICS", _language.Ui.Diagnostics);
         Git = new GitPanel(engine, Editor);
         bottom.AddTab("git", "GIT", Git);
         // The MCP endpoint is off until started here; the owner watch holds the workspace lock while it is open (G-285, G-286).
