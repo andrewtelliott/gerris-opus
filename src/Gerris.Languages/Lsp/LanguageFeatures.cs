@@ -62,6 +62,19 @@ public sealed record NavigationLocation(string Uri, string? Path, bool IsExterna
 public sealed record NavigationList(long Version, IReadOnlyList<NavigationLocation> Locations, int DroppedItems);
 
 /// <summary>
+/// One symbol of a symbol request. <see cref="Path"/> is the workspace-relative file for a symbol inside the root, null
+/// otherwise; <see cref="IsExternal"/> is set when the location is outside the root or cannot be located. <see cref="Start"/>
+/// and <see cref="End"/> are the raw LSP range, null when the server's form carries none.
+/// </summary>
+public sealed record SymbolItem(string Name, int Kind, string? ContainerName, string? Path, bool IsExternal, int Depth, SourcePosition? Start, SourcePosition? End);
+
+/// <summary>The symbols of one request, at the document's <see cref="Version"/>. <see cref="DroppedItems"/> counts entries the server sent that could not be read.</summary>
+public sealed record SymbolList(long Version, IReadOnlyList<SymbolItem> Items, int DroppedItems);
+
+/// <summary>A diagnostic the server published for a document. <see cref="Start"/> and <see cref="End"/> are the raw LSP range.</summary>
+public sealed record ServerDiagnostic(DiagnosticSeverity Severity, string Message, string? Code, string? Source, SourcePosition Start, SourcePosition End);
+
+/// <summary>
 /// A completion list for the document version it was parsed for. <see cref="Entries"/>[i] is the item that
 /// <see cref="LanguageFeatures.ApplyCompletion"/> applies for index i. It applies only while the document is still at
 /// <see cref="Version"/>.
@@ -205,6 +218,95 @@ public static class LanguageFeatures
             item.IsExternal,
             new SourcePosition(range.Start.Line, range.Start.Character),
             new SourcePosition(range.End.Line, range.End.Character));
+    }
+
+    /// <summary>Requests the symbols of a document from a running session at the document's current version.</summary>
+    public static async Task<OperationResult<SymbolList>> DocumentSymbolsAsync(LanguageServerSession session, Document document, AbsolutePath path, WorkspaceRoot root, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(root);
+        var client = await session.ReadyAsync(document, path, cancellationToken).ConfigureAwait(false);
+        if (!client.IsSuccess)
+        {
+            return client.Error!;
+        }
+
+        var set = await SymbolFeature.DocumentSymbolsAsync(client.Value!, document, path, root, cancellationToken).ConfigureAwait(false);
+        return set.IsSuccess ? OperationResult<SymbolList>.Success(SymbolListOf(set.Value!, document.Version.Value, root, path)) : set.Error!;
+    }
+
+    /// <summary>
+    /// Searches the workspace symbols of a running session for <paramref name="query"/>, at the document's current
+    /// version. The session is the one that serves <paramref name="document"/>; a query over <see cref="SymbolFeature.MaxQueryLength"/> fails before anything is sent.
+    /// </summary>
+    public static async Task<OperationResult<SymbolList>> WorkspaceSymbolsAsync(LanguageServerSession session, Document document, AbsolutePath path, WorkspaceRoot root, string query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(root);
+        var client = await session.ReadyAsync(document, path, cancellationToken).ConfigureAwait(false);
+        if (!client.IsSuccess)
+        {
+            return client.Error!;
+        }
+
+        var set = await SymbolFeature.WorkspaceSymbolsAsync(client.Value!, root, query, cancellationToken).ConfigureAwait(false);
+        return set.IsSuccess ? OperationResult<SymbolList>.Success(SymbolListOf(set.Value!, document.Version.Value, root, null)) : set.Error!;
+    }
+
+    /// <summary>
+    /// The diagnostics the server last published for <paramref name="path"/>. Empty when the session has none, including
+    /// before the server starts; this never starts a server.
+    /// </summary>
+    public static IReadOnlyList<ServerDiagnostic> ServerDiagnosticsOf(LanguageServerSession session, AbsolutePath path)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var published = session.DiagnosticsFor(path);
+        var items = new List<ServerDiagnostic>(published.Count);
+        foreach (var diagnostic in published)
+        {
+            items.Add(new ServerDiagnostic(
+                ToSeverity(diagnostic.Severity),
+                diagnostic.Message,
+                diagnostic.Code,
+                diagnostic.Source,
+                new SourcePosition(diagnostic.Range.Start.Line, diagnostic.Range.Start.Character),
+                new SourcePosition(diagnostic.Range.End.Line, diagnostic.Range.End.Character)));
+        }
+
+        return items;
+    }
+
+    private static SymbolList SymbolListOf(SymbolSet set, long version, WorkspaceRoot root, AbsolutePath? documentPath)
+    {
+        var items = new List<SymbolItem>(set.Items.Count);
+        foreach (var entry in set.Items)
+        {
+            items.Add(SymbolOf(entry, root, documentPath));
+        }
+
+        return new SymbolList(version, items, set.DroppedItems);
+    }
+
+    private static SymbolItem SymbolOf(SymbolEntry entry, WorkspaceRoot root, AbsolutePath? documentPath)
+    {
+        var file = entry.Document?.FilePath ?? documentPath;
+        string? relative = null;
+        if (!entry.IsExternal && file is { } inside && inside.TryGetRelativeTo(root.Path, root.Rules, out var path))
+        {
+            relative = path.Value;
+        }
+
+        SourcePosition? start = null;
+        SourcePosition? end = null;
+        if (entry.Range is { } range)
+        {
+            start = new SourcePosition(range.Start.Line, range.Start.Character);
+            end = new SourcePosition(range.End.Line, range.End.Character);
+        }
+
+        return new SymbolItem(entry.Name, entry.Kind, entry.ContainerName, relative, entry.IsExternal, entry.Depth, start, end);
     }
 
     /// <summary>Requests signature help from a running session at the document's current version.</summary>

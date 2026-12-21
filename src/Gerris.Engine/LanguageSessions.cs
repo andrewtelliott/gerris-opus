@@ -9,6 +9,12 @@ using Gerris.Languages.Providers;
 namespace Gerris.Engine;
 
 /// <summary>
+/// The state of a document's language server as <see cref="LanguageSessions.StatusOf"/> reports it. <see cref="Failure"/>
+/// is the session's last failure, null when none.
+/// </summary>
+public sealed record LanguageServerStatus(string LanguageId, bool HasServer, bool Trusted, bool IsRunning, OperationError? Failure);
+
+/// <summary>
 /// The engine's language-server sessions, shared by every host: one <see cref="LanguageServerSession"/> per
 /// (workspace root, language), so the UI and MCP act on one server and one document state. Creating a session starts
 /// nothing; the server starts on the session's first request. The provider of a document is its language definition's
@@ -104,6 +110,27 @@ public sealed class LanguageSessions : IAsyncDisposable
 
             return Task.FromResult(OperationResult<LanguageServerSession>.Success(session));
         }
+    }
+
+    /// <summary>
+    /// The state of the language server that serves <paramref name="path"/> in <paramref name="root"/>. It never starts a
+    /// server or creates a session: with no session yet, <see cref="LanguageServerStatus.IsRunning"/> is false.
+    /// </summary>
+    public LanguageServerStatus StatusOf(WorkspaceRoot root, AbsolutePath path)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        var language = _languages.Detect(path.Value);
+        var hasServer = language.LanguageServer is not null;
+        var trusted = IsTrusted(root);
+        lock (_gate)
+        {
+            if (_sessions.TryGetValue((root.Path.Value, language.Id), out var session))
+            {
+                return new LanguageServerStatus(language.Id, hasServer, trusted, session.IsRunning, session.Failure);
+            }
+        }
+
+        return new LanguageServerStatus(language.Id, hasServer, trusted, false, null);
     }
 
     /// <summary>
