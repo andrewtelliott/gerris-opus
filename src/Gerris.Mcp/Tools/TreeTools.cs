@@ -33,7 +33,7 @@ internal static class TreeTools
         {
             var limit = PageLimit(args.Limit);
             return limit.IsSuccess
-                ? McpResults.From(EntryPage.From(workspace.Files.TreePage(args.Path ?? ".", args.MaxDepth ?? DefaultDepth, limit.Value, args.Cursor)), TreeToolsJson.Default.EntryPage)
+                ? McpResults.From(Bounded(size => workspace.Files.TreePage(args.Path ?? ".", args.MaxDepth ?? DefaultDepth, size, args.Cursor), limit.Value), TreeToolsJson.Default.EntryPage)
                 : McpResults.From(OperationResult<EntryPage>.Failure(limit.Error), TreeToolsJson.Default.EntryPage);
         });
 
@@ -42,13 +42,36 @@ internal static class TreeTools
         {
             var limit = PageLimit(args.Limit);
             return limit.IsSuccess
-                ? McpResults.From(EntryPage.From(workspace.Files.ListPage(args.Path ?? ".", limit.Value, args.Cursor)), TreeToolsJson.Default.EntryPage)
+                ? McpResults.From(Bounded(size => workspace.Files.ListPage(args.Path ?? ".", size, args.Cursor), limit.Value), TreeToolsJson.Default.EntryPage)
                 : McpResults.From(OperationResult<EntryPage>.Failure(limit.Error), TreeToolsJson.Default.EntryPage);
         });
 
     private static CallToolResult GetFileInfo(McpToolCall call) =>
         call.WithWorkspace(TreeToolsJson.Default.FileInfoArgs, (args, workspace) =>
             McpResults.From(FileEntryInfo.FromResult(workspace.Files.GetMetadata(args.Path)), TreeToolsJson.Default.FileEntryInfo));
+
+    /// <summary>
+    /// The page <paramref name="query"/> returns for <paramref name="limit"/>, cut to the entries that fit one MCP response.
+    /// When entries are cut, the query runs again with the smaller size so the cursor resumes at the first entry not returned.
+    /// </summary>
+    private static OperationResult<EntryPage> Bounded(Func<int, OperationResult<FilePage>> query, int limit)
+    {
+        var page = query(limit);
+        if (!page.IsSuccess)
+        {
+            return EntryPage.From(page);
+        }
+
+        var fitting = McpPaging.Items(page.Value.Entries.Select(FileEntryInfo.From).ToList(), "tree", null, TreeToolsJson.Default.FileEntryInfo);
+        if (!fitting.IsSuccess)
+        {
+            return OperationResult<EntryPage>.Failure(fitting.Error);
+        }
+
+        return fitting.Value.Items.Count == page.Value.Entries.Count
+            ? EntryPage.From(page)
+            : EntryPage.From(query(fitting.Value.Items.Count));
+    }
 
     private static OperationResult<int> PageLimit(int? requested)
     {
@@ -60,13 +83,30 @@ internal static class TreeTools
 }
 
 /// <summary>Arguments of <c>get_workspace_tree</c>: a bounded, depth-limited walk below <c>path</c>.</summary>
-internal sealed record WorkspaceTreeArgs(string WorkspaceId, string? Path, int? MaxDepth, int? Limit, string? Cursor) : IWorkspaceArguments;
+internal sealed record WorkspaceTreeArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+    public string? Path { get; init; }
+    public int? MaxDepth { get; init; }
+    public int? Limit { get; init; }
+    public string? Cursor { get; init; }
+}
 
 /// <summary>Arguments of <c>list_files</c>: one directory level below <c>path</c>.</summary>
-internal sealed record ListFilesArgs(string WorkspaceId, string? Path, int? Limit, string? Cursor) : IWorkspaceArguments;
+internal sealed record ListFilesArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+    public string? Path { get; init; }
+    public int? Limit { get; init; }
+    public string? Cursor { get; init; }
+}
 
 /// <summary>Arguments of <c>get_file_info</c>: metadata of one entry (links described, never followed).</summary>
-internal sealed record FileInfoArgs(string WorkspaceId, string Path) : IWorkspaceArguments;
+internal sealed record FileInfoArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+    public required string Path { get; init; }
+}
 
 /// <summary>One workspace entry as MCP reports it: <c>path</c> is relative to the root, <c>kind</c> is <c>file</c> or <c>directory</c>.</summary>
 /// <param name="Path">Workspace-relative path using forward slashes.</param>
@@ -74,11 +114,12 @@ internal sealed record FileInfoArgs(string WorkspaceId, string Path) : IWorkspac
 /// <param name="Length">Size in bytes (0 for directories and links).</param>
 /// <param name="LastWriteUtc">Last write time of the entry.</param>
 /// <param name="IsLink">The entry itself is a symbolic link.</param>
-internal sealed record FileEntryInfo(string Path, string Kind, long Length, DateTimeOffset LastWriteUtc, bool IsLink)
+/// <param name="Unreadable">A directory whose listing failed; omitted from the JSON unless true.</param>
+internal sealed record FileEntryInfo(string Path, string Kind, long Length, DateTimeOffset LastWriteUtc, bool IsLink, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Unreadable = false)
 {
     /// <summary>Maps a service entry to its MCP shape.</summary>
     public static FileEntryInfo From(FileEntry entry) =>
-        new(entry.Path.Value, entry.Kind == FileEntryKind.Directory ? "directory" : "file", entry.Length, entry.LastWriteUtc, entry.IsLink);
+        new(entry.Path.Value, entry.Kind == FileEntryKind.Directory ? "directory" : "file", entry.Length, entry.LastWriteUtc, entry.IsLink, entry.IsUnreadable);
 
     /// <summary>Maps a service lookup result, keeping its error.</summary>
     public static OperationResult<FileEntryInfo> FromResult(OperationResult<FileEntry> result) =>

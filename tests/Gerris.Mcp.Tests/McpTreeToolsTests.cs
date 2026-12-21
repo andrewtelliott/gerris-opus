@@ -50,6 +50,48 @@ public sealed class McpTreeToolsTests
     }
 
     [TestMethod]
+    public async Task ListFiles_LongNamesOverPageBudget_PagesStayUnderCapAndLoseNothing()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        var expected = new List<string>();
+        for (var i = 0; i < 200; i++)
+        {
+            var name = $"f{i:000}" + new string('x', 236);
+            temp.WriteText(name, "x");
+            expected.Add(name);
+        }
+
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        engine.Workspaces.Open(temp.Root, watch: false);
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Programmer));
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var names = new List<string>();
+        string? cursor = null;
+        var firstPageCount = -1;
+        do
+        {
+            var args = new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["limit"] = 200 };
+            if (cursor is not null)
+            {
+                args["cursor"] = cursor;
+            }
+
+            var page = Structured(await client.CallToolAsync("list_files", args, cancellationToken: cts.Token));
+            var pagePaths = Paths(page);
+            firstPageCount = firstPageCount < 0 ? pagePaths.Length : firstPageCount;
+            names.AddRange(pagePaths);
+            cursor = page.TryGetProperty("nextCursor", out var next) && next.ValueKind == JsonValueKind.String ? next.GetString() : null;
+        }
+        while (cursor is not null);
+
+        Assert.IsLessThan(200, firstPageCount, "A page of long names must be cut by the byte budget.");
+        CollectionAssert.AreEqual(expected, names);
+    }
+
+    [TestMethod]
     public async Task GetWorkspaceTree_ExcludedDirectory_IsNotListedAndDepthLimitsDescent()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));

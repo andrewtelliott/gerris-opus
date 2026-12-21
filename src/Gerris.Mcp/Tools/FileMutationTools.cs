@@ -37,13 +37,28 @@ internal static class FileMutationTools
 }
 
 /// <summary>Arguments of <c>rename_path</c>: <c>newName</c> is one name in the same folder, never a path.</summary>
-internal sealed record RenamePathArgs(string WorkspaceId, string Path, string NewName) : IWorkspaceArguments;
+internal sealed record RenamePathArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+    public required string Path { get; init; }
+    public required string NewName { get; init; }
+}
 
 /// <summary>Arguments of <c>move_path</c> and <c>copy_path</c>: workspace-relative source and destination.</summary>
-internal sealed record MovePathArgs(string WorkspaceId, string Source, string Destination) : IWorkspaceArguments;
+internal sealed record MovePathArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+    public required string Source { get; init; }
+    public required string Destination { get; init; }
+}
 
 /// <summary>Arguments of <c>delete_path</c>: a non-empty directory needs <c>recursive</c>.</summary>
-internal sealed record DeletePathArgs(string WorkspaceId, string Path, bool? Recursive) : IWorkspaceArguments;
+internal sealed record DeletePathArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+    public required string Path { get; init; }
+    public bool? Recursive { get; init; }
+}
 
 /// <summary>Source-generated JSON contract for the file mutation tools (NativeAOT-safe; same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(

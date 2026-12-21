@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
@@ -70,6 +71,80 @@ public sealed class TreePageTests
         using var temp = TempWorkspace.Create();
 
         Assert.AreEqual(ErrorCodes.NotFound, Files(temp).TreePage("nope", 1, 10, null).Error!.Code);
+    }
+
+    [TestMethod]
+    public void TreePage_EntriesAddedOrRemovedBetweenPages_NoLossOrDuplicates()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a1.txt", "1");
+        temp.WriteText("a2.txt", "2");
+        temp.WriteText("a3.txt", "3");
+        temp.WriteText("a4.txt", "4");
+        var files = Files(temp);
+
+        var first = files.TreePage(".", 1, 2, null).Value;
+        File.Delete(temp.PathOf("a1.txt"));
+        temp.WriteText("a0.txt", "0");
+        var second = files.TreePage(".", 1, 10, first.NextCursor).Value;
+
+        CollectionAssert.AreEqual(new[] { "a1.txt", "a2.txt" }, first.Entries.Select(e => e.Path.Value).ToArray());
+        CollectionAssert.AreEqual(new[] { "a3.txt", "a4.txt" }, second.Entries.Select(e => e.Path.Value).ToArray());
+        Assert.IsNull(second.NextCursor);
+    }
+
+    [TestMethod]
+    public void TreePage_SmallPage_ListsOnlyTheDirectoriesItNeeds()
+    {
+        using var temp = TempWorkspace.Create();
+        for (var i = 0; i < 50; i++)
+        {
+            temp.WriteText($"d{i:00}/inner.txt", "x");
+        }
+
+        var listed = 0;
+        var page = Files(temp).TreePage(".", 3, 2, null, () => listed++).Value;
+
+        Assert.AreEqual(2, page.Entries.Count);
+        Assert.IsTrue(listed <= 4, $"Listed {listed} directories for a page of 2 entries; the walk must not scan the whole tree.");
+    }
+
+    [TestMethod]
+    [UnsupportedOSPlatform("windows")]
+    public void TreePage_UnreadableSubdirectory_EntryIsFlaggedAndChildrenOmitted()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Unix file modes are not available on Windows.");
+        }
+
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("locked/secret.txt", "s");
+        temp.WriteText("open.txt", "o");
+        var locked = temp.PathOf("locked");
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            var page = Files(temp).TreePage(".", 2, 10, null).Value;
+
+            CollectionAssert.AreEqual(new[] { "locked", "open.txt" }, page.Entries.Select(e => e.Path.Value).ToArray());
+            Assert.IsTrue(page.Entries[0].IsUnreadable);
+            Assert.IsFalse(page.Entries[1].IsUnreadable);
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [TestMethod]
+    public void TreePage_CursorOutsideStart_InvalidArgument()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("src/a.txt", "a");
+        temp.WriteText("other/b.txt", "b");
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, Files(temp).TreePage("src", 2, 10, "other/b.txt").Error!.Code);
     }
 
     private static WorkspaceFiles Files(TempWorkspace temp, params string[] exclude)

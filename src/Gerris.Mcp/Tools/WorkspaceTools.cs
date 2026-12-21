@@ -55,13 +55,17 @@ internal static class WorkspaceTools
 }
 
 /// <summary>Arguments of <c>open_workspace</c>: the root folder to open (must be the session's authorized root).</summary>
-/// <param name="Root">Workspace root path, absolute or relative to the process directory.</param>
-internal sealed record OpenWorkspaceArgs(string Root);
+internal sealed record OpenWorkspaceArgs
+{
+    public required string Root { get; init; }
+}
 
 /// <summary>Arguments of <c>close_workspace</c>. <c>DiscardUnsaved</c> is the explicit consent to drop unsaved documents; it needs the edit scope.</summary>
-/// <param name="WorkspaceId">The id <c>get_workspace</c> or <c>open_workspace</c> issued.</param>
-/// <param name="DiscardUnsaved">True to close even with unsaved documents (requires the edit scope).</param>
-internal sealed record CloseWorkspaceArgs(string WorkspaceId, bool DiscardUnsaved);
+internal sealed record CloseWorkspaceArgs
+{
+    public required string WorkspaceId { get; init; }
+    public bool DiscardUnsaved { get; init; }
+}
 
 /// <summary>Source-generated JSON contract for the lifecycle tools (NativeAOT-safe; same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(

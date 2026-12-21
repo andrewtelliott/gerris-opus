@@ -2,6 +2,7 @@ using System.IO.Enumeration;
 using System.Text;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
+using Gerris.Core.Search;
 
 namespace Gerris.Core.Workspaces;
 
@@ -13,7 +14,7 @@ public enum FileEntryKind
 
 /// <summary>Metadata of one workspace entry. Producing it never opens the file.</summary>
 /// <param name="IsLink">The entry itself is a symbolic link (its target decides <see cref="Kind"/> and <see cref="Length"/>).</param>
-public sealed record FileEntry(WorkspacePath Path, FileEntryKind Kind, long Length, DateTimeOffset LastWriteUtc, bool IsLink)
+public sealed record FileEntry(WorkspacePath Path, FileEntryKind Kind, long Length, DateTimeOffset LastWriteUtc, bool IsLink, bool IsUnreadable = false)
 {
     public string Name => Path.Name;
 }
@@ -30,9 +31,6 @@ public sealed record FilePage(IReadOnlyList<FileEntry> Entries, string? NextCurs
 public sealed class WorkspaceFiles(WorkspaceRoot root, IgnoreRules exclusions)
 {
     public const int MaxPageSize = 5000;
-
-    /// <summary>Upper bound on the entries one <see cref="TreePage"/> walk may visit before it refuses.</summary>
-    public const int MaxTreeScan = 20000;
 
     private static readonly EnumerationOptions OneLevel = new()
     {
@@ -171,12 +169,14 @@ public sealed class WorkspaceFiles(WorkspaceRoot root, IgnoreRules exclusions)
 
     /// <summary>
     /// Up to <paramref name="limit"/> entries below <paramref name="path"/> (the directory itself excluded), at most
-    /// <paramref name="maxDepth"/> levels deep (1 = direct children), ordered ordinally by workspace path.
-    /// <paramref name="cursor"/> is the last path of the previous page; entries after it are never skipped. Links are
-    /// listed but never descended into; exclusions apply at every level. A walk that visits more than
-    /// <see cref="MaxTreeScan"/> entries fails with <c>limit_exceeded</c>: list a subdirectory or lower the depth.
+    /// <paramref name="maxDepth"/> levels deep (1 = direct children), in pre-order: a directory precedes its children
+    /// and siblings sort by <see cref="WorkspaceWalker.NameOrder"/>. <paramref name="cursor"/> is the last path of the
+    /// previous page; entries after it in that order are never skipped, even when entries were added or removed between
+    /// pages. Links are listed but never descended into; exclusions apply at every level. A subdirectory that cannot be
+    /// listed is returned with <see cref="FileEntry.IsUnreadable"/> set. Work is lazy: only the directories the page
+    /// needs are listed. <paramref name="onDirectoryListed"/> is called before each listing (diagnostics and tests).
     /// </summary>
-    public OperationResult<FilePage> TreePage(string path, int maxDepth, int limit, string? cursor)
+    public OperationResult<FilePage> TreePage(string path, int maxDepth, int limit, string? cursor, Action? onDirectoryListed = null)
     {
         if (limit is < 1 or > MaxPageSize)
         {
@@ -202,66 +202,53 @@ public sealed class WorkspaceFiles(WorkspaceRoot root, IgnoreRules exclusions)
                 : OperationResult<FilePage>.Failure(ErrorCodes.NotFound, $"'{path}' does not exist.");
         }
 
-        var found = new List<FileEntry>();
+        var after = new List<string>();
+        if (cursor is not null)
+        {
+            if (!WorkspacePath.TryParse(cursor, root.Rules, out var last, out _))
+            {
+                return OperationResult<FilePage>.Failure(ErrorCodes.InvalidArgument, "The cursor is not a workspace path.");
+            }
+
+            var prefix = resolved.Value.Relative.IsRoot ? string.Empty : resolved.Value.Relative.Value + "/";
+            if (!last.Value.StartsWith(prefix, StringComparison.Ordinal) || last.Value.Length <= prefix.Length)
+            {
+                return OperationResult<FilePage>.Failure(ErrorCodes.InvalidArgument, $"The cursor is not below '{path}'.");
+            }
+
+            after.AddRange(last.Value[prefix.Length..].Split('/'));
+        }
+
+        var entries = new List<FileEntry>(limit);
+        var hasMore = false;
         try
         {
-            Walk(resolved.Value.Relative, directory, maxDepth, found);
+            foreach (var item in WorkspaceWalker.Tree(root, exclusions, resolved.Value.Relative, directory, maxDepth, after.Count == 0 ? null : after, onDirectoryListed))
+            {
+                if (Describe(item.Path, item.FullPath, item.IsDirectory, item.Unreadable) is not { } entry)
+                {
+                    continue; // vanished since it was listed
+                }
+
+                if (entries.Count == limit)
+                {
+                    hasMore = true; // one entry past the page proves there is more; it belongs to the next page
+                    break;
+                }
+
+                entries.Add(entry);
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return OperationResult<FilePage>.Failure(OperationError.FromException(exception));
         }
 
-        if (found.Count > MaxTreeScan)
-        {
-            return OperationResult<FilePage>.Failure(ErrorCodes.LimitExceeded,
-                $"More than {MaxTreeScan} entries under '{resolved.Value.Relative}' within depth {maxDepth}: list a subdirectory or lower the depth.");
-        }
-
-        found.Sort(static (a, b) => string.CompareOrdinal(a.Path.Value, b.Path.Value));
-        var start = cursor is null ? 0 : found.FindIndex(e => string.CompareOrdinal(e.Path.Value, cursor) > 0);
-        if (start < 0)
-        {
-            start = found.Count;
-        }
-
-        var take = Math.Min(limit, found.Count - start);
-        var page = found.GetRange(start, take);
-        var hasMore = start + take < found.Count;
-        return OperationResult.Success(new FilePage(page, hasMore ? page[^1].Path.Value : null));
+        return OperationResult.Success(new FilePage(entries, hasMore ? entries[^1].Path.Value : null));
     }
 
-    private void Walk(WorkspacePath dir, string fullDir, int depth, List<FileEntry> found)
-    {
-        foreach (var key in new FileSystemEnumerable<Key>(fullDir, (ref FileSystemEntry e) => new Key(e.IsDirectory, e.FileName.ToString()), OneLevel))
-        {
-            if (found.Count > MaxTreeScan)
-            {
-                return;
-            }
-
-            if (!WorkspacePath.TryParse(dir.IsRoot ? key.Name : dir.Value + "/" + key.Name, root.Rules, out var child, out _)
-                || exclusions.IsExcluded(child, key.IsDirectory))
-            {
-                continue;
-            }
-
-            var fullChild = Path.Combine(fullDir, key.Name);
-            if (Describe(child, fullChild, key.IsDirectory) is not { } entry)
-            {
-                continue;
-            }
-
-            found.Add(entry);
-            if (depth > 1 && entry.Kind == FileEntryKind.Directory && !entry.IsLink)
-            {
-                Walk(child, fullChild, depth - 1, found);
-            }
-        }
-    }
-
-    /// <summary>Stats one entry (no content access); null if it vanished meanwhile.</summary>
-    private static FileEntry? Describe(WorkspacePath path, string fullPath, bool isDirectory)
+    /// <summary>Stats one entry (no content access); null if it vanished meanwhile. An unreadable directory keeps its entry.</summary>
+    private static FileEntry? Describe(WorkspacePath path, string fullPath, bool isDirectory, bool unreadable = false)
     {
         FileSystemInfo info = isDirectory ? new DirectoryInfo(fullPath) : new FileInfo(fullPath);
         if (!info.Exists)
@@ -274,7 +261,8 @@ public sealed class WorkspaceFiles(WorkspaceRoot root, IgnoreRules exclusions)
             isDirectory ? FileEntryKind.Directory : FileEntryKind.File,
             info is FileInfo file ? file.Length : 0,
             info.LastWriteTimeUtc,
-            info.Attributes.HasFlag(FileAttributes.ReparsePoint));
+            info.Attributes.HasFlag(FileAttributes.ReparsePoint),
+            unreadable);
     }
 
     private static string EncodeCursor(string directoryKey, Key last) =>

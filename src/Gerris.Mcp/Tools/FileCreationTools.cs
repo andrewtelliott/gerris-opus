@@ -26,10 +26,19 @@ internal static class FileCreationTools
 }
 
 /// <summary>Arguments of <c>create_file</c>: a new file at <c>path</c> with optional initial <c>text</c>.</summary>
-internal sealed record CreateFileArgs(string WorkspaceId, string Path, string? Text) : IWorkspaceArguments;
+internal sealed record CreateFileArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+    public required string Path { get; init; }
+    public string? Text { get; init; }
+}
 
 /// <summary>Arguments of <c>create_directory</c>: a new directory at <c>path</c>.</summary>
-internal sealed record CreateDirectoryArgs(string WorkspaceId, string Path) : IWorkspaceArguments;
+internal sealed record CreateDirectoryArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+    public required string Path { get; init; }
+}
 
 /// <summary>Source-generated JSON contract for the file creation tools (NativeAOT-safe; same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
