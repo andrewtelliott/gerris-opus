@@ -1,8 +1,17 @@
 using Gerris.Core.Commands;
+using Gerris.Core.Documents;
 using Gerris.Core.Events;
 using Gerris.Core.Paths;
+using Gerris.Core.Results;
+using Gerris.Core.Security;
 using Gerris.Core.Workspaces;
+using Gerris.Debugging;
+using Gerris.Debugging.Breakpoints;
 using Gerris.Languages.Definitions;
+using Gerris.Languages.Lsp;
+using Gerris.Languages.Providers;
+using Gerris.Tools.Execution;
+using Gerris.Tools.Git;
 using Gerris.Tools.Terminals;
 
 namespace Gerris.Engine;
@@ -14,7 +23,17 @@ public enum EngineHost
     Headless,
 }
 
-public sealed record EngineOptions(EngineHost Host, int EventCapacity = 4096, TimeProvider? Time = null);
+/// <summary>
+/// Engine construction. <see cref="DataDirectory"/> is host-supplied; null means nothing is persisted, so every
+/// workspace is untrusted and startup projects are not remembered. <see cref="DebugAdapters"/> maps a debug adapter
+/// type (case-sensitive) to the trusted command that runs it; a type missing from it cannot be debugged.
+/// </summary>
+public sealed record EngineOptions(
+    EngineHost Host,
+    int EventCapacity = 4096,
+    TimeProvider? Time = null,
+    string? DataDirectory = null,
+    IReadOnlyDictionary<string, ProviderCommand>? DebugAdapters = null);
 
 /// <summary>An engine-level event delivered through <see cref="GerrisEngine.Events"/>.</summary>
 public sealed record EngineEvent(string Kind, string? Subject = null);
@@ -23,11 +42,13 @@ public sealed record EngineEvent(string Kind, string? Subject = null);
 public sealed record ServiceDescription(string Name, string Implementation);
 
 /// <summary>
-/// The single authoritative engine. Desktop and headless construct exactly one through <see cref="Create"/>
-/// and consume the same service instances; UI and MCP are adapters in front of it.
+/// The single authoritative engine: a composition root that owns one instance of every shared service. Desktop and
+/// headless construct exactly one through <see cref="Create"/> and consume the same service instances; UI and MCP are
+/// adapters in front of it. Nothing starts lazily: no process, watcher or grammar is loaded until a caller asks.
 /// </summary>
 public sealed class GerrisEngine : IDisposable
 {
+    private readonly IReadOnlyDictionary<string, ProviderCommand> _debugAdapters;
     private int _disposed;
 
     private GerrisEngine(EngineOptions options)
@@ -35,11 +56,23 @@ public sealed class GerrisEngine : IDisposable
         Options = options;
         Time = options.Time ?? TimeProvider.System;
         PathRules = PathRules.Default;
+        _debugAdapters = options.DebugAdapters ?? new Dictionary<string, ProviderCommand>(StringComparer.Ordinal);
         Commands = new CommandRegistry();
         Events = new EventStream<EngineEvent>(options.EventCapacity, Time);
+        if (options.DataDirectory is { } dataDirectory)
+        {
+            Trust = new WorkspaceTrustStore(System.IO.Path.Combine(dataDirectory, "trust.json"));
+            StartupProjects = new StartupProjectStore(System.IO.Path.Combine(dataDirectory, "startup-projects.json"));
+        }
+
         Workspaces = new WorkspaceService();
+        Workspaces.CurrentChanged += OnWorkspaceChanged;
         Languages = LanguageRegistry.Load(LanguageRegistry.BuiltInDirectory);
         Terminals = new TerminalService(defaultWorkingDirectory: () => Workspaces.Current?.Root.Path.Value);
+        Syntax = new SyntaxService(Languages, PathOfOpenDocument);
+        Debugging = new DebugSessionManager(StartDebugAdapterAsync);
+        LanguageServers = new LanguageServerHost();
+        Git = new GitCli();
     }
 
     public EngineOptions Options { get; }
@@ -61,6 +94,37 @@ public sealed class GerrisEngine : IDisposable
     /// <summary>Terminal sessions (no shell runs until one is created); new terminals start in the workspace root.</summary>
     public TerminalService Terminals { get; }
 
+    /// <summary>
+    /// Workspace trust grants (<c>trust.json</c> in the data directory); null when no data directory was given, in which
+    /// case no workspace is trusted.
+    /// </summary>
+    public WorkspaceTrustStore? Trust { get; }
+
+    /// <summary>
+    /// Startup project selections (<c>startup-projects.json</c> in the data directory); null when no data directory was
+    /// given.
+    /// </summary>
+    public StartupProjectStore? StartupProjects { get; }
+
+    /// <summary>The open workspace's command runner; created when the workspace opens and killed when it closes. Null with no workspace.</summary>
+    public ExecutionService? Execution { get; private set; }
+
+    /// <summary>The engine's debug sessions, shared by every workspace.</summary>
+    public DebugSessionManager Debugging { get; }
+
+    /// <summary>The open workspace's breakpoints; created when the workspace opens. Null with no workspace.</summary>
+    public BreakpointStore? Breakpoints { get; private set; }
+
+    /// <summary>Syntax trees, grammars and highlighting shared by the UI and MCP.</summary>
+    public SyntaxService Syntax { get; }
+
+    /// <summary>Language server processes, shared by every workspace; nothing starts until a server is acquired.</summary>
+    public LanguageServerHost LanguageServers { get; }
+
+    /// <summary>Git command runner; no git process runs until one is requested.</summary>
+    public GitCli Git { get; }
+
+    /// <summary>Path rules of the engine (the host platform's conventions).</summary>
     public static GerrisEngine Create(EngineOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -68,29 +132,115 @@ public sealed class GerrisEngine : IDisposable
     }
 
     /// <summary>
-    /// Shuts the engine down: every terminal session closes (no shell outlives the engine), the open workspace
-    /// closes, unsaved changes are discarded (hosts prompt before this),
-    /// and everything the workspace owns (watchers, providers) is released. Safe to call repeatedly.
+    /// Trust decision for the workspace root, evaluated on every process start. Always false without a data directory.
+    /// </summary>
+    public bool IsTrusted(WorkspaceRoot root) => Trust?.IsTrusted(root) ?? false;
+
+    /// <summary>
+    /// Shuts the engine down in order: terminal sessions, debug sessions, language servers and syntax sessions (the
+    /// processes and the trees they feed), then the open workspace (unsaved changes are discarded; hosts prompt
+    /// before this), which releases its execution, watchers and documents. Safe to call repeatedly.
     /// </summary>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
             Terminals.Dispose();
-            Workspaces.Close(Core.Documents.DirtyClosePolicy.Discard);
+            Debugging.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            LanguageServers.Dispose();
+            Syntax.Dispose();
+            Workspaces.Close(DirtyClosePolicy.Discard);
         }
     }
 
-    public IReadOnlyList<ServiceDescription> DescribeServices() =>
-    [
-        Describe(nameof(Commands), Commands),
-        Describe(nameof(Events), Events),
-        Describe(nameof(Languages), Languages),
-        Describe(nameof(PathRules), PathRules),
-        Describe(nameof(Terminals), Terminals),
-        Describe(nameof(Time), Time),
-        Describe(nameof(Workspaces), Workspaces),
-    ];
+    public IReadOnlyList<ServiceDescription> DescribeServices()
+    {
+        var services = new List<ServiceDescription>
+        {
+            Describe(nameof(Commands), Commands),
+            Describe(nameof(Debugging), Debugging),
+            Describe(nameof(Events), Events),
+            Describe(nameof(Git), Git),
+            Describe(nameof(Languages), Languages),
+            Describe(nameof(LanguageServers), LanguageServers),
+            Describe(nameof(PathRules), PathRules),
+            Describe(nameof(Syntax), Syntax),
+            Describe(nameof(Syntax.Grammars), Syntax.Grammars),
+            Describe(nameof(Syntax.Highlighter), Syntax.Highlighter),
+            Describe(nameof(Terminals), Terminals),
+            Describe(nameof(Time), Time),
+            Describe(nameof(Workspaces), Workspaces),
+        };
+        if (Trust is not null)
+        {
+            services.Add(Describe(nameof(Trust), Trust));
+        }
+
+        if (StartupProjects is not null)
+        {
+            services.Add(Describe(nameof(StartupProjects), StartupProjects));
+        }
+
+        if (Execution is not null)
+        {
+            services.Add(Describe(nameof(Execution), Execution));
+        }
+
+        if (Breakpoints is not null)
+        {
+            services.Add(Describe(nameof(Breakpoints), Breakpoints));
+        }
+
+        return services;
+    }
+
+    private void OnWorkspaceChanged(Workspace? workspace)
+    {
+        if (workspace is null)
+        {
+            Execution = null;
+            Breakpoints = null;
+            return;
+        }
+
+        Execution = workspace.Own(new ExecutionService(workspace.Root, IsTrusted));
+        Breakpoints = new BreakpointStore(PathRules);
+        workspace.Documents.Closed += closed => Syntax.Release(closed.Document);
+    }
+
+    private string? PathOfOpenDocument(Document document) =>
+        Workspaces.Current?.Documents.OpenDocuments.FirstOrDefault(open => ReferenceEquals(open.Document, document))?.Location.Absolute.Value;
+
+    /// <summary>
+    /// Resolves the adapter command of a debug configuration from the host's trusted <see cref="EngineOptions.DebugAdapters"/>
+    /// and starts it. Launch needs a trusted workspace; an adapter type with no configured command is
+    /// <c>provider_unavailable</c> and names what to configure.
+    /// </summary>
+    private ValueTask<OperationResult<DebugAdapterConnection>> StartDebugAdapterAsync(DebugConfiguration configuration, CancellationToken cancellationToken)
+    {
+        var root = Workspaces.Current?.Root;
+        if (configuration.Request == DebugRequestKind.Launch && (root is null || !IsTrusted(root)))
+        {
+            return ValueTask.FromResult(OperationResult<DebugAdapterConnection>.Failure(ErrorCodes.PermissionDenied,
+                "Launching a debuggee requires a trusted open workspace.",
+                new Dictionary<string, string> { ["reason"] = "workspace_untrusted" }));
+        }
+
+        if (!_debugAdapters.TryGetValue(configuration.Type, out var command))
+        {
+            return ValueTask.FromResult(OperationResult<DebugAdapterConnection>.Failure(ErrorCodes.ProviderUnavailable,
+                $"No debug adapter is configured for type '{configuration.Type}'. Configure its command in EngineOptions.DebugAdapters.",
+                new Dictionary<string, string> { ["reason"] = "adapter_not_configured", ["type"] = configuration.Type }));
+        }
+
+        var spec = ProviderExecutableResolver.Resolve(command, DefinitionOrigin.BuiltIn, root is null ? null : new ProviderWorkspace(root, IsTrusted(root)));
+        if (!spec.IsSuccess)
+        {
+            return ValueTask.FromResult(OperationResult<DebugAdapterConnection>.Failure(spec.Error));
+        }
+
+        return ValueTask.FromResult(DebugAdapterConnection.StartProcess(spec.Value));
+    }
 
     private static ServiceDescription Describe(string name, object service) => new(name, service.GetType().FullName!);
 }
