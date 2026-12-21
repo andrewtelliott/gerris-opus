@@ -71,7 +71,7 @@ public sealed class WorkspaceTrustStoreTests
     }
 
     [TestMethod]
-    [UnsupportedOSPlatform("windows")]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public void Grant_ThroughSymbolicLink_TrustsTheCanonicalRoot()
     {
         using var workspace = TempWorkspace.Create();
@@ -137,7 +137,7 @@ public sealed class WorkspaceTrustStoreTests
     }
 
     [TestMethod]
-    [UnsupportedOSPlatform("windows")]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public void Grant_StoreLinkedIntoTheWorkspace_IsRefused()
     {
         using var workspace = TempWorkspace.Create();
@@ -220,7 +220,7 @@ public sealed class WorkspaceTrustStoreTests
     }
 
     [TestMethod]
-    [UnsupportedOSPlatform("windows")]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public void Grant_OnSave_FileIsOwnerReadWriteOnly()
     {
         using var workspace = TempWorkspace.Create();

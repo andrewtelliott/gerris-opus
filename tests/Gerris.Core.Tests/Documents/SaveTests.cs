@@ -85,7 +85,6 @@ public sealed class SaveTests
     [TestMethod]
     [TestCategory("Integration")]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
-    [UnsupportedOSPlatform("windows")]
     public void Save_DirectoryNotWritable_FailsAndPreservesOriginal()
     {
         using var fixture = Fixture.Create("locked/a.txt", Encoding.UTF8.GetBytes("keep me"));
@@ -109,7 +108,6 @@ public sealed class SaveTests
     [TestMethod]
     [TestCategory("Integration")]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
-    [UnsupportedOSPlatform("windows")]
     public void Save_PreservesUnixPermissionsAndWritesThroughSymlinkToTarget()
     {
         using var fixture = Fixture.Create("real.txt", Encoding.UTF8.GetBytes("v1"));

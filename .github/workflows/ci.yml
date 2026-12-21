@@ -1,0 +1,122 @@
+# Cross-platform build and test. Manual trigger only: CI minutes are spent by an explicit run.
+name: CI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: build-test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: macos-arm64
+            runner: macos-15
+          - arch: windows-x64
+            runner: windows-2025
+          - arch: windows-arm64
+            runner: windows-11-arm
+    env:
+      RESULTS: ${{ runner.temp }}/trx
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # SDK version comes from global.json at the repository root.
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        shell: bash
+        run: dotnet restore Gerris.slnx
+
+      - name: Build (warnings as errors)
+        shell: bash
+        run: dotnet build Gerris.slnx -c Release --no-restore -warnaserror
+
+      - name: Test every test project
+        shell: bash
+        run: |
+          set -uo pipefail
+          failed=()
+          for project in tests/*.Tests/*.csproj; do
+            name="$(basename "$(dirname "$project")")"
+            dotnet test "$project" -c Release --no-build \
+              --logger "trx;LogFileName=$name.trx" --results-directory "$RESULTS" || failed+=("$name")
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "Failed test projects: ${failed[*]}"
+            exit 1
+          fi
+
+      - name: Upload TRX results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: trx-${{ matrix.arch }}
+          path: ${{ env.RESULTS }}
+          if-no-files-found: warn
+
+      # Records this architecture's outcome for the summary job. A leg that never starts writes nothing.
+      - name: Record status
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/status"
+          echo "${{ job.status }}" > "$RUNNER_TEMP/status/result.txt"
+
+      - name: Upload status
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: status-${{ matrix.arch }}
+          path: ${{ runner.temp }}/status/result.txt
+          if-no-files-found: error
+
+  summary:
+    name: architecture summary
+    needs: build-test
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download status
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: status-*
+          path: status
+
+      - name: Report per architecture
+        shell: bash
+        run: |
+          set -uo pipefail
+          required=(macos-arm64 windows-x64 windows-arm64)
+          missing=0
+          {
+            echo "| Architecture | Result |"
+            echo "| --- | --- |"
+          } > "$GITHUB_STEP_SUMMARY"
+          for arch in "${required[@]}"; do
+            file="status/status-$arch/result.txt"
+            if [ ! -f "$file" ]; then
+              result="NOT RUN"
+              missing=1
+            else
+              case "$(tr -d '[:space:]' < "$file")" in
+                success) result="PASSED" ;;
+                *) result="FAILED" ;;
+              esac
+            fi
+            [ "$result" = "PASSED" ] || missing=1
+            echo "$arch: $result"
+            echo "| $arch | $result |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit "$missing"

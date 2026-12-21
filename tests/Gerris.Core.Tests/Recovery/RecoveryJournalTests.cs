@@ -559,7 +559,6 @@ public sealed class RecoveryJournalTests
     [TestMethod]
     [TestCategory("Integration")]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
-    [UnsupportedOSPlatform("windows")]
     public void ReadOnlyDirectory_OpenFailsWithPermissionDenied()
     {
         using var sandbox = new Sandbox();
@@ -581,7 +580,6 @@ public sealed class RecoveryJournalTests
     [TestMethod]
     [TestCategory("Integration")]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
-    [UnsupportedOSPlatform("windows")]
     public void DirectoryTurnsReadOnly_SnapshotIsSkippedWithAReason_AndWrittenOnceWritableAgain()
     {
         using var sandbox = new Sandbox();

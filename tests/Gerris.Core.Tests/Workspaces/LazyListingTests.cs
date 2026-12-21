@@ -32,7 +32,6 @@ public sealed class LazyListingTests
 
     [TestMethod]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
-    [UnsupportedOSPlatform("windows")]
     public void ListDirectory_UnreadableSubdirectoryAndFile_ListedFromParentWithoutTouchingTheirContents()
     {
         using var temp = TempWorkspace.Create();

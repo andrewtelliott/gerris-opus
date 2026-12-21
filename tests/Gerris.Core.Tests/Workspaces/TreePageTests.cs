@@ -110,7 +110,7 @@ public sealed class TreePageTests
     }
 
     [TestMethod]
-    [UnsupportedOSPlatform("windows")]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public void TreePage_UnreadableSubdirectory_EntryIsFlaggedAndChildrenOmitted()
     {
         if (OperatingSystem.IsWindows())

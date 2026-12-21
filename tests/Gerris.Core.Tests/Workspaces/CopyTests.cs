@@ -127,7 +127,6 @@ public sealed class CopyTests
 
     [TestMethod]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
-    [UnsupportedOSPlatform("windows")]
     public void Copy_TreeFailingPartWay_LeavesNoPartialDestination()
     {
         using var fixture = Fixture.Create(("app/a.txt", "a"), ("app/b/unreadable.txt", "secret"), ("app/c.txt", "c"));
