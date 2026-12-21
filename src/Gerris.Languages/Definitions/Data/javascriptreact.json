@@ -1,5 +1,6 @@
 {
   "id": "javascriptreact",
+  "languageServer": { "command": "typescript-language-server", "args": ["--stdio"] },
   "name": "JavaScript JSX",
   "extensions": [".jsx"],
   "grammar": "javascript",

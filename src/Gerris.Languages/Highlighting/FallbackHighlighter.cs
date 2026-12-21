@@ -1,5 +1,6 @@
 using Gerris.Core.Results;
 using Gerris.Languages.Definitions;
+using Gerris.Languages.Providers;
 using Gerris.Languages.Syntax;
 using TextMateSharp.Grammars;
 using TextMateRegistry = TextMateSharp.Registry.Registry;
@@ -128,7 +129,17 @@ public sealed class FallbackHighlighter(GrammarStore grammars)
             reason = lease.Error;
         }
 
-        var textMate = LoadTextMate(TextMateLanguageIds.GetValueOrDefault(language.Id, language.Id), out var failure);
+        var grammarFile = DefinitionGrammarFile(language);
+        if (grammarFile is not null && language.Origin == DefinitionOrigin.Workspace)
+        {
+            // A grammar a workspace ships is configuration from the workspace: honoured only once it is trusted.
+            return new HighlightSelection(language.Id, HighlightEngine.Plain, new OperationError(
+                ErrorCodes.PermissionDenied,
+                $"The TextMate grammar for '{language.Id}' comes from an untrusted workspace.",
+                new Dictionary<string, string> { ["reason"] = ProviderExecutableResolver.WorkspaceUntrusted, ["language"] = language.Id }));
+        }
+
+        var textMate = LoadTextMate(TextMateLanguageIds.GetValueOrDefault(language.Id, language.Id), grammarFile, out var failure);
         if (textMate is not null)
         {
             return new HighlightSelection(language.Id, HighlightEngine.TextMate, reason, textMate);
@@ -200,8 +211,20 @@ public sealed class FallbackHighlighter(GrammarStore grammars)
             : new FallbackLineState(grammar, result.RuleStack);
     }
 
+    /// <summary>The TextMate grammar a definition ships next to its file (<c>demo.json</c> → <c>demo.tmLanguage.json</c>), or null.</summary>
+    private static string? DefinitionGrammarFile(LanguageDefinition language)
+    {
+        if (language.Source is not { } source || !Path.IsPathRooted(source))
+        {
+            return null;
+        }
+
+        var path = Path.ChangeExtension(source, ".tmLanguage.json");
+        return File.Exists(path) ? path : null;
+    }
+
     /// <summary>Null without a failure: no TextMate grammar is bundled for the language.</summary>
-    private IGrammar? LoadTextMate(string languageId, out OperationError? failure)
+    private IGrammar? LoadTextMate(string languageId, string? grammarFile, out OperationError? failure)
     {
         failure = null;
         lock (_gate)
@@ -214,6 +237,11 @@ public sealed class FallbackHighlighter(GrammarStore grammars)
                     var bundled = new GerrisTextMateGrammars();
                     _registry = new TextMateRegistry(bundled);
                     _bundled = bundled;
+                }
+
+                if (grammarFile is not null)
+                {
+                    _bundled!.AddUserGrammar(languageId, grammarFile);
                 }
 
                 var scope = _bundled!.ScopeFor(languageId);
