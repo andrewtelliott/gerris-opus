@@ -5,6 +5,7 @@ using AvaloniaEdit.Editing;
 using Gerris.Core.Workspaces;
 using Gerris.Desktop.Shell;
 using Gerris.TestKit;
+using Gerris.Tools.Execution;
 
 namespace Gerris.Desktop.Tests;
 
@@ -61,14 +62,21 @@ public sealed class ShellWindowTests
             UiSession.Pump();
 
             // Everything a workspace activates (watchers, provider processes, indexes) is handed to Workspace.Own:
-            // an empty workspace holds its file watcher and the monitor listening to it, and nothing else.
+            // an empty workspace holds its file watcher, the monitor listening to it and the idle command runner.
             CollectionAssert.AreEquivalent(
-                new[] { typeof(WorkspaceWatcher), typeof(ExternalChangeMonitor) },
+                new[] { typeof(WorkspaceWatcher), typeof(ExternalChangeMonitor), typeof(ExecutionService) },
                 workspace.OwnedResourceTypes.ToList());
+            Assert.IsEmpty(engine.Execution!.List(), "no command was run");
+            Assert.IsNull(engine.Debugging.Active, "no debug session was started");
+            Assert.IsEmpty(engine.Terminals.List(), "no shell was started");
             Assert.IsEmpty(workspace.Documents.OpenDocuments);
             Assert.IsTrue(engine.Commands.List().All(command => command.UiOnly), "the shell registers its own view commands only");
             Assert.AreEqual(0, engine.Events.Latest, "nothing was published: no provider started, stopped or failed");
-            CollectionAssert.AreEqual(services, engine.DescribeServices().ToList(), "the shell runs on the engine's services and adds none");
+            var perWorkspace = new[] { nameof(engine.Execution), nameof(engine.Breakpoints) };
+            CollectionAssert.AreEqual(
+                services,
+                engine.DescribeServices().Where(service => !perWorkspace.Contains(service.Name)).ToList(),
+                "the shell runs on the engine's services and adds none");
             shell.Close();
         });
     }

@@ -4,6 +4,7 @@ using Gerris.Core.Events;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Security;
+using Gerris.Core.Settings;
 using Gerris.Core.Workspaces;
 using Gerris.Debugging;
 using Gerris.Debugging.Breakpoints;
@@ -48,7 +49,11 @@ public sealed record ServiceDescription(string Name, string Implementation);
 /// </summary>
 public sealed class GerrisEngine : IDisposable
 {
+    /// <summary>Longest a workspace close waits for its processes to end; a stuck process must not hang the closing UI thread.</summary>
+    private static readonly TimeSpan WorkspaceCloseTimeout = TimeSpan.FromSeconds(5);
+
     private readonly IReadOnlyDictionary<string, ProviderCommand> _debugAdapters;
+    private WorkspaceRoot? _openRoot;
     private int _disposed;
 
     private GerrisEngine(EngineOptions options)
@@ -63,6 +68,7 @@ public sealed class GerrisEngine : IDisposable
         {
             Trust = new WorkspaceTrustStore(System.IO.Path.Combine(dataDirectory, "trust.json"));
             StartupProjects = new StartupProjectStore(System.IO.Path.Combine(dataDirectory, "startup-projects.json"));
+            Settings = new SettingsStore(System.IO.Path.Combine(dataDirectory, "settings.json"));
         }
 
         Workspaces = new WorkspaceService();
@@ -71,6 +77,9 @@ public sealed class GerrisEngine : IDisposable
         Terminals = new TerminalService(defaultWorkingDirectory: () => Workspaces.Current?.Root.Path.Value);
         Syntax = new SyntaxService(Languages, PathOfOpenDocument);
         Debugging = new DebugSessionManager(StartDebugAdapterAsync);
+        DebugConfigurations = new DebugConfigurationStore(
+            () => Workspaces.Current,
+            new DebugAdapterCatalog(_debugAdapters.Keys.Select(type => new DebugAdapterDefinition(type, type, [], []))));
         LanguageServers = new LanguageServerHost();
         Git = new GitCli();
     }
@@ -105,6 +114,12 @@ public sealed class GerrisEngine : IDisposable
     /// given.
     /// </summary>
     public StartupProjectStore? StartupProjects { get; }
+
+    /// <summary>Launch and attach configurations and compounds from the open workspace's <c>.gerris/debug.json</c>.</summary>
+    public DebugConfigurationStore DebugConfigurations { get; }
+
+    /// <summary>Persisted user settings, one store per engine. Null without a data directory, like <see cref="Trust"/>.</summary>
+    public SettingsStore? Settings { get; }
 
     /// <summary>The open workspace's command runner; created when the workspace opens and killed when it closes. Null with no workspace.</summary>
     public ExecutionService? Execution { get; private set; }
@@ -176,6 +191,11 @@ public sealed class GerrisEngine : IDisposable
             services.Add(Describe(nameof(Trust), Trust));
         }
 
+        if (Settings is not null)
+        {
+            services.Add(Describe(nameof(Settings), Settings));
+        }
+
         if (StartupProjects is not null)
         {
             services.Add(Describe(nameof(StartupProjects), StartupProjects));
@@ -198,14 +218,32 @@ public sealed class GerrisEngine : IDisposable
     {
         if (workspace is null)
         {
+            if (_openRoot is { } closed)
+            {
+                EndWorkspaceProcesses(closed);
+            }
+
+            _openRoot = null;
             Execution = null;
             Breakpoints = null;
             return;
         }
 
+        _openRoot = workspace.Root;
         Execution = workspace.Own(new ExecutionService(workspace.Root, IsTrusted));
         Breakpoints = new BreakpointStore(PathRules);
         workspace.Documents.Closed += closed => Syntax.Release(closed.Document);
+    }
+
+    /// <summary>
+    /// Ends the closed workspace's language servers and the debug sessions the engine can list, then returns. Waits at
+    /// most <see cref="WorkspaceCloseTimeout"/>; a process still stopping then keeps stopping in the background.
+    /// </summary>
+    private void EndWorkspaceProcesses(WorkspaceRoot root)
+    {
+        var pending = new List<Task> { LanguageServers.CloseWorkspaceAsync(root) };
+        pending.AddRange(Debugging.List().Select(session => Debugging.TerminateAsync(session.Id)));
+        Task.WhenAny(Task.WhenAll(pending), Task.Delay(WorkspaceCloseTimeout)).GetAwaiter().GetResult();
     }
 
     private string? PathOfOpenDocument(Document document) =>

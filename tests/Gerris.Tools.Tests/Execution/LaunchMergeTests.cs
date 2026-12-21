@@ -117,6 +117,27 @@ public sealed class LaunchMergeTests
         Assert.AreEqual(expected, SecretRedactor.IsSecretName(name));
     }
 
+    [TestMethod]
+    public void Merge_ProfileApplicationUrls_SetAspnetcoreUrlsAtProfileLayer()
+    {
+        var profile = new LaunchProfile("Web", [], new Dictionary<string, string>(), ["https://localhost:5001", "http://localhost:5000"]);
+
+        var merged = LaunchMerge.Merge(Env(), profile, null, null);
+
+        Assert.AreEqual("https://localhost:5001;http://localhost:5000", merged.Environment["ASPNETCORE_URLS"]);
+        CollectionAssert.Contains(merged.Overridden.ToList(), "ASPNETCORE_URLS");
+    }
+
+    [TestMethod]
+    public void Merge_ExplicitEnvironmentVariable_OverridesProfileApplicationUrls()
+    {
+        var profile = new LaunchProfile("Web", [], Env(("ASPNETCORE_URLS", "http://localhost:7000")), ["http://localhost:5000"]);
+
+        var merged = LaunchMerge.Merge(Env(), profile, null, null);
+
+        Assert.AreEqual("http://localhost:7000", merged.Environment["ASPNETCORE_URLS"]);
+    }
+
     private static Dictionary<string, string> Env(params (string Name, string Value)[] pairs)
     {
         var env = new Dictionary<string, string>(StringComparer.Ordinal);
