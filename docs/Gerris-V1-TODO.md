@@ -104,20 +104,20 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [~] G-077. Implement go-to-line and column. Validation: Test: valid target selected; out-of-range input handled without exception. — Evidence: `docs/evidence/G-077.md`
 - [~] G-078. Implement tab management and dirty indicator. Validation: Test: open/reopen selects one tab, dirty state follows shared document, close honors policy. — Evidence: `docs/evidence/G-078.md`
 - [ ] G-079. Implement explorer tree bound to lazy workspace listing. Validation: UI integration: expand/collapse and file activation; no eager traversal.
-- [ ] G-080. Implement open/save/save-as and close dialogs. Validation: Test: fake dialog cancel leaves state unchanged; manual native picker smoke.
+- [!] G-080. Implement open/save/save-as and close dialogs. Validation: Test: fake dialog cancel leaves state unchanged; manual native picker smoke. — Evidence: `docs/evidence/G-080.md`
 - [ ] G-081. Implement quick file picker. Validation: Test: incremental query cancellation and selecting result opens correct document.
 - [ ] G-082. Implement navigation history. Validation: Test: backward/forward restores file and position; new navigation clears forward history.
 - [x] G-083. Implement settings persistence with defaults and validation. Validation: Test: invalid values rejected, unknown fields tolerated, atomic save survives simulated failure. — Evidence: `docs/evidence/G-083.md`
-- [ ] G-084. Implement font family selection. Validation: UI test: chosen installed font updates editor and persists; missing font falls back.
-- [ ] G-085. Implement font size selection. Validation: Test/UI: valid range applied, invalid values rejected and persistence verified.
-- [ ] G-086. Implement light/dark theme and configurable syntax palette. Validation: Test: token categories map to selected colors; theme change does not reparse document.
-- [ ] G-087. Implement command palette and keyboard shortcut mapping. Validation: Test: registered commands searchable; collision reported; platform modifiers mapped correctly.
+- [~] G-084. Implement font family selection. Validation: UI test: chosen installed font updates editor and persists; missing font falls back. — Evidence: `docs/evidence/G-084.md`
+- [~] G-085. Implement font size selection. Validation: Test/UI: valid range applied, invalid values rejected and persistence verified. — Evidence: `docs/evidence/G-085.md`
+- [~] G-086. Implement light/dark theme and configurable syntax palette. Validation: Test: token categories map to selected colors; theme change does not reparse document. — Evidence: `docs/evidence/G-086.md`
+- [~] G-087. Implement command palette and keyboard shortcut mapping. Validation: Test: registered commands searchable; collision reported; platform modifiers mapped correctly. — Evidence: `docs/evidence/G-087.md`
 - [!] G-088. Enable library-provided bracket matching. Validation: Test/UI: paired and unmatched brackets render correctly; defer if library lacks feature. — Evidence: `docs/evidence/G-088.md`
 - [~] G-089. Enable library-provided folding and indentation guides. Validation: Test/UI: fold/unfold retains text and position; defer unsupported visual features rather than custom-build. — Evidence: `docs/evidence/G-089.md`
 - [ ] G-090. Implement document and workspace search UI. Validation: Test: results navigate to exact match; cancel stops pending search; replacement requires preview.
 - [~] G-091. Implement line number gutter and diagnostic/breakpoint markers using existing control APIs. Validation: UI test: markers follow edits and visible line positions; no per-line UI objects. — Evidence: `docs/evidence/G-091.md`
 - [~] G-092. Implement responsive pane visibility and resizing. Validation: UI test: collapse/reopen and resize without creating duplicate editor buffers. — Evidence: `docs/evidence/G-092.md`
-- [ ] G-093. Implement session state persistence. Validation: Test: restore workspace, tabs, active file and cursor; missing files handled gracefully.
+- [x] G-093. Implement session state persistence. Validation: Test: restore workspace, tabs, active file and cursor; missing files handled gracefully. — Evidence: `docs/evidence/G-093.md`
 - [~] G-094. Implement bounded crash recovery journal for dirty documents. Validation: Integration: simulate interrupted session and recover unsaved text; cap and cleanup verified. — Evidence: `docs/evidence/G-094.md`
 - [x] G-095. Define language configuration schema with file extensions, grammar, queries, LSP and DAP commands. Validation: Test: valid config round-trips; invalid or duplicate definitions rejected with diagnostics. — Evidence: `docs/evidence/G-095.md`
 - [x] G-096. Implement language registry and file detection. Validation: Test: extension and explicit filename matching; unknown files fall back to plain text. — Evidence: `docs/evidence/G-096.md`
@@ -132,13 +132,13 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-105. Implement syntax error and comment extraction. Validation: Test: malformed code and comment fixture yield expected ranges.
 - [ ] G-106. Implement token highlighting from grammar queries. Validation: Test: keywords, strings and comments map to palette categories and correct spans.
 - [ ] G-107. Implement incremental visible-range highlighting. Validation: Test: edited viewport updates without rebuilding full token list; stale results discarded.
-- [ ] G-108. Implement mixed-language injection ranges. Validation: Test: HTML script/style and Razor embedded spans routed to appropriate grammar without overlap corruption.
-- [ ] G-109. Implement embedded coordinate mapping. Validation: Test: host-to-projected range round trip including Unicode and multiline Razor blocks.
+- [x] G-108. Implement mixed-language injection ranges. Validation: Test: HTML script/style and Razor embedded spans routed to appropriate grammar without overlap corruption. — Evidence: `docs/evidence/G-108.md`
+- [x] G-109. Implement embedded coordinate mapping. Validation: Test: host-to-projected range round trip including Unicode and multiline Razor blocks. — Evidence: `docs/evidence/G-109.md`
 - [~] G-110. Implement fallback syntax coloring for unavailable grammars. Validation: Test: TextMate or plain fallback selected; no crash on missing grammar. — Evidence: `docs/evidence/G-110.md`
 - [x] G-111. Implement language service process lifecycle. Validation: Test: start on demand, share per applicable workspace, stop on idle/close and recover from failure. — Evidence: `docs/evidence/G-111.md`
 - [x] G-112. Implement JSON-RPC message framing. Validation: Test: fragmented and combined Content-Length messages decode; malformed frames rejected. — Evidence: `docs/evidence/G-112.md`
-- [ ] G-113. Implement JSON-RPC correlation and cancellation. Validation: Test: out-of-order responses match IDs; cancellation and timeout resolve pending requests.
-- [ ] G-114. Implement LSP initialization and capability negotiation. Validation: Test: fake server receives initialize/initialized; unsupported capabilities remain unavailable.
+- [x] G-113. Implement JSON-RPC correlation and cancellation. Validation: Test: out-of-order responses match IDs; cancellation and timeout resolve pending requests. — Evidence: `docs/evidence/G-113.md`
+- [x] G-114. Implement LSP initialization and capability negotiation. Validation: Test: fake server receives initialize/initialized; unsupported capabilities remain unavailable. — Evidence: `docs/evidence/G-114.md`
 - [ ] G-115. Implement LSP workspace configuration and root URI. Validation: Test: workspace URI and configuration notifications match fixture.
 - [ ] G-116. Implement LSP document open/close synchronization. Validation: Test: open once, close once, send current unsaved text.
 - [ ] G-117. Implement LSP incremental change synchronization. Validation: Test: changes use negotiated position encoding and ordered versions; full-sync fallback supported.
@@ -170,16 +170,16 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-143. Implement Vue language definition. Validation: Integration: script/template/style coloring and component completion through compatible provider.
 - [ ] G-144. Implement Angular template provider configuration. Validation: Integration: template binding completion and TS navigation; document unsupported capabilities explicitly.
 - [ ] G-145. Implement Python language definition. Validation: Integration: completion, references, syntax and diagnostics using real provider.
-- [ ] G-146. Implement SQL language definition. Validation: Test: SQL highlighting and configured provider capability; no mandatory database connection.
+- [x] G-146. Implement SQL language definition. Validation: Test: SQL highlighting and configured provider capability; no mandatory database connection. — Evidence: `docs/evidence/G-146.md`
 - [ ] G-147. Implement XML and XSLT definitions. Validation: Integration: XML schema completion and XSLT coloring; provider-dependent intelligence explicitly reported.
 - [ ] G-148. Implement JSON and JSONC definitions. Validation: Integration: schema completion and dialect-appropriate comment diagnostics.
 - [ ] G-149. Implement YAML language definition. Validation: Integration: schema completion and invalid indentation diagnostic.
-- [ ] G-150. Implement Markdown language definition. Validation: Test: headings, links and fenced code coloring; provider capabilities exposed.
+- [x] G-150. Implement Markdown language definition. Validation: Test: headings, links and fenced code coloring; provider capabilities exposed. — Evidence: `docs/evidence/G-150.md`
 - [ ] G-151. Implement PowerShell language definition. Validation: Integration: command completion and syntax diagnostics on installed supported runtime.
 - [ ] G-152. Implement Bash/Shell language definition. Validation: Integration: shell coloring and provider-supported completion; platform runtime prerequisite reported.
-- [ ] G-153. Implement MSBuild and solution file definitions. Validation: Test: .csproj/.props/.targets/.sln/.slnx detection and coloring; schema completion where supported.
+- [x] G-153. Implement MSBuild and solution file definitions. Validation: Test: .csproj/.props/.targets/.sln/.slnx detection and coloring; schema completion where supported. — Evidence: `docs/evidence/G-153.md`
 - [ ] G-154. Implement Dockerfile language definition. Validation: Integration: directive completion and syntax coloring.
-- [ ] G-155. Implement TOML, INI, env and plain text definitions. Validation: Test: detection and expected highlighting; plain text does not start language server.
+- [x] G-155. Implement TOML, INI, env and plain text definitions. Validation: Test: detection and expected highlighting; plain text does not start language server. — Evidence: `docs/evidence/G-155.md`
 - [ ] G-156. Implement language provider installation diagnostics. Validation: Test: missing executable/grammar reports exact prerequisite; no implicit download or launch.
 - [x] G-157. Define DAP launch configuration and capability model. Validation: Test: valid launch/attach configurations round-trip; invalid type and required fields rejected. — Evidence: `docs/evidence/G-157.md`
 - [x] G-158. Implement DAP framed message reader/writer. Validation: Test: fragmented packets, multiple packets, invalid length and unexpected EOF handled. — Evidence: `docs/evidence/G-158.md`
@@ -188,7 +188,7 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-161. Implement debugger session state machine. Validation: Test: legal transitions from starting to running/stopped/terminated; illegal operations rejected. — Evidence: `docs/evidence/G-161.md`
 - [x] G-162. Implement launch and configurationDone sequence. Validation: Test: fake adapter verifies initialize, launch, breakpoint setup and configurationDone ordering without deadlock. — Evidence: `docs/evidence/G-162.md`
 - [x] G-163. Implement attach-to-process debugging. Validation: Test: attach request carries selected process ID and capabilities; failed attach leaves no active session. — Evidence: `docs/evidence/G-163.md`
-- [ ] G-164. Implement stop and restart debugging. Validation: Test: disconnect/terminate obey ownership; restart restores configuration and breakpoints.
+- [x] G-164. Implement stop and restart debugging. Validation: Test: disconnect/terminate obey ownership; restart restores configuration and breakpoints. — Evidence: `docs/evidence/G-164.md`
 - [x] G-165. Implement source breakpoint store. Validation: Test: add/remove/enable/disable breakpoints keyed by canonical path and line; no duplicates. — Evidence: `docs/evidence/G-165.md`
 - [x] G-166. Synchronize source breakpoints with DAP. Validation: Test: complete file breakpoint set sent on updates; verified and unverified adapter results retained. — Evidence: `docs/evidence/G-166.md`
 - [x] G-167. Implement conditional breakpoints. Validation: Test: condition forwarded when supported; unsupported condition fails without silently removing it. — Evidence: `docs/evidence/G-167.md`
@@ -219,7 +219,7 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-192. Implement Blazor WebAssembly debug orchestration. Validation: Integration: launch fixture and hit managed WASM breakpoint using validated standalone adapter; fail release gate if unsupported.
 - [ ] G-193. Implement Python debug configuration. Validation: Integration: hit breakpoint, inspect and set variable using actual debugpy provider.
 - [ ] G-194. Implement PowerShell debug configuration. Validation: Integration: hit breakpoint and inspect variable using supported PowerShell adapter on both OSes where provider supports it.
-- [ ] G-195. Implement debugger cleanup and stale reference invalidation. Validation: Test: disconnect and resume invalidate all frame/variable IDs and release owned processes.
+- [x] G-195. Implement debugger cleanup and stale reference invalidation. Validation: Test: disconnect and resume invalidate all frame/variable IDs and release owned processes. — Evidence: `docs/evidence/G-195.md`
 - [x] G-196. Define terminal session contract and bounded scrollback. Validation: Test: append/evict lines and resize metadata; closed session rejects input. — Evidence: `docs/evidence/G-196.md`
 - [x] G-197. Implement macOS PTY adapter. Validation: Integration: interactive shell echoes input, reports terminal size and exits without leaking child process. — Evidence: `docs/evidence/G-197.md`
 - [!] G-198. Implement Windows ConPTY adapter. Validation: Integration: same interactive shell fixture and resize on Windows; handles released after close. — Evidence: `docs/evidence/G-198.md`
@@ -230,7 +230,7 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-203. Implement terminal panel. Validation: UI test: create/select/close session, send input and render output; scrollback remains capped.
 - [x] G-204. Define execution configuration schema for build/run/test commands. Validation: Test: working directory, argument arrays, environment and command identifiers validate and round-trip. — Evidence: `docs/evidence/G-204.md`
 - [x] G-205. Implement solution/project discovery. Validation: Test: nested .sln/.slnx/.csproj and package.json discovered while ignored folders skipped. — Evidence: `docs/evidence/G-205.md`
-- [ ] G-206. Implement startup project selection. Validation: Test: selection persists, deleted project invalidates selection, no solution-wide process launched accidentally.
+- [x] G-206. Implement startup project selection. Validation: Test: selection persists, deleted project invalidates selection, no solution-wide process launched accidentally. — Evidence: `docs/evidence/G-206.md`
 - [ ] G-207. Implement launchSettings.json parsing. Validation: Test: project profiles, arguments, environment and application URLs resolved; unsupported profile types explicitly rejected.
 - [ ] G-208. Implement environment and argument merging. Validation: Test: overrides follow documented precedence, secrets redacted in status/logs.
 - [ ] G-209. Implement configurable build command execution. Validation: Integration: fixture build exits with expected status and streams; cancellation stops process tree.
