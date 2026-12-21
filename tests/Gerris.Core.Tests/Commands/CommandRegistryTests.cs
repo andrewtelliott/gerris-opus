@@ -216,7 +216,7 @@ public sealed class CommandRegistryTests
         Assert.IsTrue(registered.IsSuccess, registered.Error?.ToString());
     }
 
-    private static CommandDescriptor Descriptor(string id) => new(id, "Save", "File", "Read");
+    private static CommandDescriptor Descriptor(string id) => new(id, "Save", "File", ["Read"]);
 
     private static ValueTask<OperationResult<JsonElement?>> Ok(string value) =>
         ValueTask.FromResult(OperationResult.Success<JsonElement?>(JsonSerializer.SerializeToElement(value, TestJsonStrings.Default.String)));

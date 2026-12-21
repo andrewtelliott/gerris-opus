@@ -2024,8 +2024,8 @@
             "nullable": false
           },
           {
-            "name": "requiredScope",
-            "type": "string",
+            "name": "requiredScopes",
+            "type": "array",
             "nullable": true
           }
         ]

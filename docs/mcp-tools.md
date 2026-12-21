@@ -45,7 +45,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_capabilities` | tool | available | Read | - | profile, scopes, tools | ReadOnly, Idempotent | G-278 | Report which features and providers are available. |
 | `get_changed_files` | tool | available | Read | workspaceId | files, nextCursor | ReadOnly, Idempotent | G-273 | List the changed files with their change kinds. |
 | `get_child_nodes` | tool | available | Read | workspaceId, path, nodeId | path, version, nodes, offset, total, nextOffset | ReadOnly, Idempotent | G-256 | Return a syntax node's children, paged. |
-| `get_command_info` | tool | available | Read | commandId | id, title, category, requiredScope | ReadOnly, Idempotent | G-276 | Describe one registered command. |
+| `get_command_info` | tool | available | Read | commandId | id, title, category, requiredScopes | ReadOnly, Idempotent | G-276 | Describe one registered command. |
 | `get_comments` | tool | available | Read | workspaceId, path | path, version, items, truncated, nextCursor | ReadOnly, Idempotent | G-257 | List the comment ranges in a document. |
 | `get_commit` | tool | available | Read | workspaceId, revision | hash, parents, authorName, authorEmail, authorDate, committerName, committerEmail, committerDate, subject, message, nextCursor | ReadOnly, Idempotent | G-273 | Return one commit's metadata. |
 | `get_commit_diff` | tool | available | Read | workspaceId, revision | text, nextCursor | ReadOnly, Idempotent | G-273 | Return the diff a commit introduced, bounded. |

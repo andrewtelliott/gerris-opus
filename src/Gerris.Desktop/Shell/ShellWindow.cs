@@ -103,10 +103,16 @@ internal sealed class ShellWindow : Window
         Tabs.ConfirmClose = Files.ConfirmCloseAsync;
         Explorer = new ExplorerTree(engine, Tabs, Editor);
         ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel));
-        // The debug toolbar shares the tab row, right-aligned, so it adds no height above the editor.
-        var tabRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        // The debug toolbar shares the tab row, so it adds no height above the editor. The tabs get two thirds of the
+        // row; the toolbar scrolls sideways in the rest rather than squeezing the tabs away.
+        var tabRow = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,*") };
         Place(tabRow, Tabs, column: 0, row: 0);
-        Place(tabRow, Toolbar, column: 1, row: 0);
+        Place(tabRow, new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            Content = Toolbar,
+        }, column: 1, row: 0);
         DockPanel.SetDock(tabRow, Dock.Top);
         EditorArea = new DockPanel { Name = "EditorArea", Children = { tabRow, Editor } };
         var bottom = new BottomTabs { Name = "BottomPanel" };
