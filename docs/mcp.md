@@ -72,6 +72,9 @@ Which tool needs which scope is listed per tool in [mcp-tools.md](mcp-tools.md).
 - **Paging.** List and search results return `nextCursor`. Pass it back unchanged to get the next page. A `nextCursor`
   of null means the last page. A page is at most 64 KiB. A cursor from an older version is `stale_version`: start
   again without a cursor.
+- **Positions.** Position inputs are `offset`: a UTF-16 offset from 0 in the document. Result positions are 1-based `line`
+  and `column` with UTF-16 `offset` and `length`; when a column cannot be converted, `column` and `offset` are omitted and
+  `characterUnknown` is true.
 - **Errors.** A failed tool call returns `isError: true` and the structured content `{"code","message","details"}`. The
   codes are the ones in `src/Gerris.Core/Results/OperationError.cs`, for example `invalid_argument`, `not_found`,
   `stale_version`, `permission_denied`, `unsupported`. A call to an unknown tool name, or a malformed call, is a

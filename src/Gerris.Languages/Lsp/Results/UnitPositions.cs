@@ -6,9 +6,10 @@ using Gerris.Languages.Lsp.Features;
 namespace Gerris.Languages.Lsp.Results;
 
 /// <summary>
-/// Converts server ranges to the UTF-16 columns every MCP tool reports. A server answers in the encoding it negotiated
-/// and counts the text it was sent. For the requesting document that is the live snapshot; any other file is read from
-/// disk, at most <see cref="MaxFileReads"/> times per instance and only when it is at most <see cref="MaxFileBytes"/>.
+/// Converts server ranges to the UTF-16 columns and offsets every MCP tool reports. A server answers in the encoding it
+/// negotiated and counts the text it was sent. For the requesting document that is the live snapshot; any other file
+/// comes from the open buffer when <c>openSnapshot</c> returns one, otherwise from disk, at most <see cref="MaxFileReads"/>
+/// times per instance and only when it is at most <see cref="MaxFileBytes"/>.
 /// A position that cannot be converted keeps its line, reports character 0 and sets
 /// <see cref="SourcePosition.CharacterUnknown"/>; it is never reported as a wrong column.
 /// </summary>
@@ -23,14 +24,20 @@ internal sealed class UnitPositions
     private readonly Document _document;
     private readonly string _documentPath;
     private readonly PositionEncoding _encoding;
+    private readonly Func<AbsolutePath, TextSnapshot?>? _openSnapshot;
     private readonly Dictionary<string, TextSnapshot?> _files = new(StringComparer.Ordinal);
 
-    /// <summary>Creates a converter for one request against <paramref name="document"/> at <paramref name="documentPath"/>.</summary>
-    public UnitPositions(Document document, AbsolutePath documentPath, PositionEncoding encoding)
+    /// <summary>
+    /// Creates a converter for one request against <paramref name="document"/> at <paramref name="documentPath"/>.
+    /// <paramref name="openSnapshot"/> returns the live snapshot of another open document, or null when none is open;
+    /// null means every other file is read from disk.
+    /// </summary>
+    public UnitPositions(Document document, AbsolutePath documentPath, PositionEncoding encoding, Func<AbsolutePath, TextSnapshot?>? openSnapshot)
     {
         _document = document;
         _documentPath = documentPath.Value;
         _encoding = encoding;
+        _openSnapshot = openSnapshot;
     }
 
     /// <summary>
@@ -46,8 +53,8 @@ internal sealed class UnitPositions
             TextCoordinates.ToPosition(snapshot, startOffset.Value, PositionEncoding.Utf16) is { IsSuccess: true } start &&
             TextCoordinates.ToPosition(snapshot, endOffset.Value, PositionEncoding.Utf16) is { IsSuccess: true } end)
         {
-            return (new SourcePosition(start.Value.Line, start.Value.Character),
-                new SourcePosition(end.Value.Line, end.Value.Character));
+            return (new SourcePosition(start.Value.Line, start.Value.Character, startOffset.Value),
+                new SourcePosition(end.Value.Line, end.Value.Character, endOffset.Value));
         }
 
         return (new SourcePosition(range.Start.Line, 0, CharacterUnknown: true),
@@ -71,7 +78,7 @@ internal sealed class UnitPositions
             return cached;
         }
 
-        var snapshot = _files.Count < MaxFileReads ? ReadFile(path) : null;
+        var snapshot = _openSnapshot?.Invoke(path) ?? (_files.Count < MaxFileReads ? ReadFile(path) : null);
         _files[path.Value] = snapshot;
         return snapshot;
     }

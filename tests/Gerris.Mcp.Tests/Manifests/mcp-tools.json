@@ -1353,10 +1353,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "position": {
+          "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document."
+            "description": "UTF-16 offset of the caret in the document, from 0."
           },
           "cursor": {
             "type": "string",
@@ -1366,14 +1366,14 @@
         "required": [
           "workspaceId",
           "path",
-          "position"
+          "offset"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "position"
+        "offset"
       ],
       "result": {
         "properties": [
@@ -1429,10 +1429,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "position": {
+          "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document."
+            "description": "UTF-16 offset of the caret in the document, from 0."
           },
           "cursor": {
             "type": "string",
@@ -1442,14 +1442,14 @@
         "required": [
           "workspaceId",
           "path",
-          "position"
+          "offset"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "position"
+        "offset"
       ],
       "result": {
         "properties": [
@@ -1570,10 +1570,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "position": {
+          "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document."
+            "description": "UTF-16 offset of the caret in the document, from 0."
           },
           "cursor": {
             "type": "string",
@@ -1583,14 +1583,14 @@
         "required": [
           "workspaceId",
           "path",
-          "position"
+          "offset"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "position"
+        "offset"
       ],
       "result": {
         "properties": [
@@ -1646,10 +1646,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "position": {
+          "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document."
+            "description": "UTF-16 offset of the caret in the document, from 0."
           },
           "cursor": {
             "type": "string",
@@ -1663,14 +1663,14 @@
         "required": [
           "workspaceId",
           "path",
-          "position"
+          "offset"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "position"
+        "offset"
       ],
       "result": {
         "properties": [
@@ -2414,10 +2414,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "position": {
+          "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document."
+            "description": "UTF-16 offset of the caret in the document, from 0."
           },
           "cursor": {
             "type": "string",
@@ -2427,14 +2427,14 @@
         "required": [
           "workspaceId",
           "path",
-          "position"
+          "offset"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "position"
+        "offset"
       ],
       "result": {
         "properties": [
@@ -2685,10 +2685,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "position": {
+          "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document."
+            "description": "UTF-16 offset of the caret in the document, from 0."
           },
           "cursor": {
             "type": "string",
@@ -2903,10 +2903,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "position": {
+          "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document."
+            "description": "UTF-16 offset of the caret in the document, from 0."
           },
           "cursor": {
             "type": "string",
@@ -3484,10 +3484,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "position": {
+          "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document."
+            "description": "UTF-16 offset of the caret in the document, from 0."
           },
           "cursor": {
             "type": "string",
@@ -3497,14 +3497,14 @@
         "required": [
           "workspaceId",
           "path",
-          "position"
+          "offset"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "position"
+        "offset"
       ],
       "result": {
         "properties": [
@@ -3684,10 +3684,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "position": {
+          "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document."
+            "description": "UTF-16 offset of the caret in the document, from 0."
           }
         },
         "required": [
@@ -4210,23 +4210,23 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "position": {
+          "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document."
+            "description": "UTF-16 offset of the caret in the document, from 0."
           }
         },
         "required": [
           "workspaceId",
           "path",
-          "position"
+          "offset"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "position"
+        "offset"
       ],
       "result": {
         "properties": [
@@ -4917,10 +4917,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "position": {
+          "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document."
+            "description": "UTF-16 offset of the caret in the document, from 0."
           },
           "cursor": {
             "type": "string",
@@ -4930,14 +4930,14 @@
         "required": [
           "workspaceId",
           "path",
-          "position"
+          "offset"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "position"
+        "offset"
       ],
       "result": {
         "properties": [
@@ -7620,10 +7620,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "position": {
+          "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document."
+            "description": "UTF-16 offset of the caret in the document, from 0."
           },
           "query": {
             "type": "string",

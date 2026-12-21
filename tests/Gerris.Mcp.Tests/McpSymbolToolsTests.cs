@@ -41,7 +41,7 @@ public sealed class McpSymbolToolsTests
         Assert.AreEqual("Demo", item.GetProperty("name").GetString());
         Assert.AreEqual(12, item.GetProperty("kind").GetInt32());
         Assert.AreEqual("a.demo", item.GetProperty("path").GetString());
-        Assert.AreEqual(0, item.GetProperty("start").GetProperty("line").GetInt32());
+        Assert.AreEqual(1, item.GetProperty("start").GetProperty("line").GetInt32());
     }
 
     [TestMethod]
@@ -63,9 +63,9 @@ public sealed class McpSymbolToolsTests
 
         Assert.IsFalse(result.IsError == true);
         var item = Structured(result).GetProperty("items")[0];
-        // The server counts UTF-8 bytes: its "x" is at bytes 6 to 7, which is UTF-16 columns 3 to 4 after "é😀".
-        Assert.AreEqual(3, item.GetProperty("start").GetProperty("character").GetInt32());
-        Assert.AreEqual(4, item.GetProperty("end").GetProperty("character").GetInt32());
+        // The server counts UTF-8 bytes: its "x" is at bytes 6 to 7, which is UTF-16 offsets 3 to 4 after "é😀", so 1-based columns 4 to 5.
+        Assert.AreEqual(4, item.GetProperty("start").GetProperty("column").GetInt32());
+        Assert.AreEqual(5, item.GetProperty("end").GetProperty("column").GetInt32());
         Assert.IsFalse(item.GetProperty("start").GetProperty("characterUnknown").GetBoolean());
     }
 
@@ -204,7 +204,7 @@ public sealed class McpSymbolToolsTests
         var item = Structured(result).GetProperty("items")[0];
         Assert.AreEqual("broken", item.GetProperty("message").GetString());
         Assert.AreEqual("demo", item.GetProperty("source").GetString());
-        Assert.AreEqual(3, item.GetProperty("end").GetProperty("character").GetInt32());
+        Assert.AreEqual(4, item.GetProperty("end").GetProperty("column").GetInt32());
     }
 
     [TestMethod]
