@@ -36,7 +36,7 @@ public sealed record WorkspaceDescription(string WorkspaceId, string Root);
 /// forgotten id is <c>not_found</c>.
 /// </para>
 /// </remarks>
-public sealed class McpSession
+public sealed class McpSession : IDisposable
 {
     /// <summary>Upper bound on remembered workspace ids; bounds memory when an agent keeps reopening workspaces.</summary>
     public const int MaxIssuedIds = 64;
@@ -44,6 +44,7 @@ public sealed class McpSession
     private readonly GerrisEngine _engine;
     private readonly string _authorizedKey;
     private readonly Lock _gate = new();
+    private readonly McpTransactions _transactions = new();
     // Ids only: a remembered id names a workspace that may be closed, so it must not keep that workspace alive.
     private readonly HashSet<string> _issued = new(StringComparer.Ordinal);
     private readonly Queue<string> _issueOrder = new();
@@ -73,6 +74,12 @@ public sealed class McpSession
 
     /// <summary>The scopes granted by <see cref="Profile"/>.</summary>
     public McpScopes Scopes { get; }
+
+    /// <summary>The edit transactions this session has open (G-277); released by <see cref="Dispose"/>.</summary>
+    internal McpTransactions Transactions => _transactions;
+
+    /// <summary>Ends the session: every transaction it still holds is rolled back and released.</summary>
+    public void Dispose() => _transactions.Dispose();
 
     /// <summary>Describes the current workspace and issues (or reissues) its id to this session.</summary>
     /// <returns><c>invalid_state</c> when no workspace is open; <c>permission_denied</c> when its root is not authorized.</returns>

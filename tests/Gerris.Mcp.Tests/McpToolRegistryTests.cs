@@ -41,7 +41,13 @@ public sealed class McpToolRegistryTests
 
         var names = McpToolTable.CreateRegistry().ListTools(session).Select(tool => tool.Name).ToArray();
 
-        CollectionAssert.AreEqual(new[] { "get_workspace", "read_document" }, names);
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                "find_files", "get_transaction_status", "get_workspace", "preview_replacement",
+                "preview_transaction", "read_document", "search_document", "search_workspace",
+            },
+            names.Order().ToArray());
     }
 
     [TestMethod]
