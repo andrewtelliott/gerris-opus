@@ -12,6 +12,10 @@ namespace Gerris.Mcp;
 /// running entry is never dropped, so when every entry is running <see cref="Add"/> answers <c>limit_exceeded</c>.</para>
 /// <para>The <c>isFinished</c> predicate decides whether an entry may be dropped. It is read under the registry lock and
 /// must not block.</para>
+/// <para>
+/// The <c>release</c> callback runs once for every entry that leaves the registry: when it is dropped to make room, when
+/// it is <see cref="Remove"/>d, and when its owner ends (<see cref="ReleaseOwnedBy"/>). It runs outside the lock.
+/// </para>
 /// </remarks>
 /// <typeparam name="T">The run value stored per ID, for example a test run wrapper or an execution operation.</typeparam>
 public sealed class McpOwnedRuns<T>
@@ -23,15 +27,18 @@ public sealed class McpOwnedRuns<T>
     private const int IdBytes = 16;
 
     private readonly Func<T, bool> _isFinished;
+    private readonly Action<T>? _release;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private long _sequence;
 
     /// <param name="isFinished">Whether a stored value has finished and may be dropped when the registry is full.</param>
-    public McpOwnedRuns(Func<T, bool> isFinished)
+    /// <param name="release">Frees what a stored value holds (for example its results directory); null when there is nothing to free.</param>
+    public McpOwnedRuns(Func<T, bool> isFinished, Action<T>? release = null)
     {
         ArgumentNullException.ThrowIfNull(isFinished);
         _isFinished = isFinished;
+        _release = release;
     }
 
     /// <summary>Stores <paramref name="value"/> for <paramref name="owner"/> and returns its new ID.</summary>
@@ -41,14 +48,20 @@ public sealed class McpOwnedRuns<T>
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(value);
         var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(IdBytes));
+        T? dropped = null;
         lock (_gate)
         {
-            if (_entries.Count >= MaxRuns && !DropOldestFinished())
+            if (_entries.Count >= MaxRuns && !TryDropOldestFinished(out dropped))
             {
                 return OperationResult<string>.Failure(ErrorCodes.LimitExceeded, $"At most {MaxRuns} runs are kept; wait for one to finish.");
             }
 
             _entries.Add(id, new Entry(owner, value, ++_sequence));
+        }
+
+        if (dropped is not null)
+        {
+            _release?.Invoke(dropped);
         }
 
         return OperationResult.Success(id);
@@ -67,24 +80,51 @@ public sealed class McpOwnedRuns<T>
         }
     }
 
-    /// <summary>Forgets <paramref name="id"/> when <paramref name="owner"/> holds it.</summary>
+    /// <summary>Forgets <paramref name="id"/> when <paramref name="owner"/> holds it, and releases it.</summary>
     /// <returns><c>not_found</c> for an unknown ID or one that belongs to another session.</returns>
     public OperationResult<Unit> Remove(McpSession owner, string id)
     {
         ArgumentNullException.ThrowIfNull(owner);
+        T? removed = null;
         lock (_gate)
         {
             if (_entries.TryGetValue(id, out var entry) && ReferenceEquals(entry.Owner, owner))
             {
                 _entries.Remove(id);
-                return OperationResult.Success();
+                removed = entry.Value;
             }
+        }
 
+        if (removed is null)
+        {
             return OperationResult<Unit>.Failure(ErrorCodes.NotFound, "No run with that ID exists for this caller.");
+        }
+
+        _release?.Invoke(removed);
+        return OperationResult.Success();
+    }
+
+    /// <summary>Forgets and releases every entry <paramref name="owner"/> holds; called when the owning session ends.</summary>
+    public void ReleaseOwnedBy(McpSession owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        List<T> released = [];
+        lock (_gate)
+        {
+            foreach (var id in _entries.Where(e => ReferenceEquals(e.Value.Owner, owner)).Select(e => e.Key).ToList())
+            {
+                released.Add(_entries[id].Value);
+                _entries.Remove(id);
+            }
+        }
+
+        foreach (var value in released)
+        {
+            _release?.Invoke(value);
         }
     }
 
-    private bool DropOldestFinished()
+    private bool TryDropOldestFinished(out T? dropped)
     {
         string? oldestId = null;
         var oldest = long.MaxValue;
@@ -99,9 +139,11 @@ public sealed class McpOwnedRuns<T>
 
         if (oldestId is null)
         {
+            dropped = null;
             return false;
         }
 
+        dropped = _entries[oldestId].Value;
         _entries.Remove(oldestId);
         return true;
     }

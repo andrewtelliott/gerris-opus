@@ -16,6 +16,9 @@ internal static class TestTools
     /// <summary>Longest a discovery run may take before it is stopped; bounds the call.</summary>
     internal static readonly TimeSpan DiscoveryTimeout = TimeSpan.FromMinutes(2);
 
+    /// <summary>Most candidate names an ambiguous <c>run_test</c> lists in its error.</summary>
+    private const int MaxCandidates = 20;
+
     private const string WorkspaceProperty = """"
         "workspaceId":{"type":"string","description":"Id from get_workspace."}
         """";
@@ -37,11 +40,15 @@ internal static class TestTools
         """";
 
     private const string TestNameProperty = """"
-        "testName":{"type":"string","minLength":1,"description":"Exact test name as discover_tests lists it."}
+        "testName":{"type":"string","minLength":1,"description":"A test name as discover_tests lists it, or Class.Method. It must name exactly one listed test."}
+        """";
+
+    private const string DiscoveryIdProperty = """"
+        "discoveryId":{"type":"string","description":"discoveryId of an earlier discover_tests call. With cursor, pages that listing without discovering again; profileId is then not needed."}
         """";
 
     private static readonly string ListConfigurationsSchema = Schema($"{WorkspaceProperty},{CursorProperty}", "workspaceId");
-    private static readonly string DiscoverSchema = Schema($"{WorkspaceProperty},{ProfileProperty},{NoBuildProperty},{CursorProperty}", "workspaceId", "profileId");
+    private static readonly string DiscoverSchema = Schema($"{WorkspaceProperty},{ProfileProperty},{NoBuildProperty},{DiscoveryIdProperty},{CursorProperty}", "workspaceId");
     private static readonly string RunTestsSchema = Schema($"{WorkspaceProperty},{ProfileProperty},{NoBuildProperty}", "workspaceId", "profileId");
     private static readonly string RunTestSchema = Schema($"{WorkspaceProperty},{ProfileProperty},{TestNameProperty},{NoBuildProperty}", "workspaceId", "profileId", "testName");
     private static readonly string DebugTestSchema = Schema($"{WorkspaceProperty},{ProfileProperty},{TestNameProperty}", "workspaceId", "profileId", "testName");
@@ -53,7 +60,7 @@ internal static class TestTools
         new("list_test_configurations", ListConfigurationsSchema, McpToolAdapters.Sync(ListConfigurations)),
         new("discover_tests", DiscoverSchema, (call, cancellationToken) => DiscoverTests(call, cancellationToken)),
         new("run_tests", RunTestsSchema, McpToolAdapters.Sync(RunAll)),
-        new("run_test", RunTestSchema, McpToolAdapters.Sync(RunOne)),
+        new("run_test", RunTestSchema, (call, cancellationToken) => RunOne(call, cancellationToken)),
         new("debug_test", DebugTestSchema, McpToolAdapters.Sync(DebugOne)),
         new("get_test_status", RunSchema, McpToolAdapters.Sync(GetStatus)),
         new("get_test_results", RunPageSchema, McpToolAdapters.Sync(GetResults)),
@@ -84,9 +91,29 @@ internal static class TestTools
             (args, workspace, token) => DiscoverAsync(call.Session, args, workspace, token),
             cancellationToken);
 
+    /// <summary>
+    /// Lists the workspace's tests. A discovery is stored in the session and returned with its <c>discoveryId</c>; pages
+    /// of it are read back from that store, so no later call starts another discovery process.
+    /// </summary>
     private static async ValueTask<CallToolResult> DiscoverAsync(McpSession session, DiscoverTestsArgs args, Workspace workspace, CancellationToken cancellationToken)
     {
-        var profile = SelectProfile(workspace, args.ProfileId);
+        if (args.DiscoveryId is { } discoveryId)
+        {
+            var listed = session.Discoveries.Find(session, discoveryId);
+            return listed.IsSuccess ? PageDiscovery(discoveryId, listed.Value, args.Cursor) : McpResults.Failure(listed.Error);
+        }
+
+        if (args.Cursor is not null)
+        {
+            return Invalid("cursor pages a listing: pass the discoveryId it came with.");
+        }
+
+        if (NonBlank(args.ProfileId) is not { } profileId)
+        {
+            return Invalid("profileId must not be empty.");
+        }
+
+        var profile = SelectProfile(workspace, profileId);
         if (!profile.IsSuccess)
         {
             return McpResults.Failure(profile.Error);
@@ -105,19 +132,93 @@ internal static class TestTools
             return McpResults.Failure(names.Error);
         }
 
-        var page = McpPaging.Items(names.Value, VersionOf(names.Value), args.Cursor, TestToolsJsonContext.Default.String);
-        return McpResults.From(page, TestToolsJsonContext.Default.McpPageString);
+        var id = session.Discoveries.Add(session, names.Value);
+        return id.IsSuccess ? PageDiscovery(id.Value, names.Value, cursor: null) : McpResults.Failure(id.Error);
+    }
+
+    private static CallToolResult PageDiscovery(string discoveryId, IReadOnlyList<string> listed, string? cursor)
+    {
+        var page = McpPaging.Items(listed, discoveryId, cursor, TestToolsJsonContext.Default.String);
+        return page.IsSuccess
+            ? McpResults.Success(new TestDiscoveryPage(discoveryId, page.Value.Items, page.Value.NextCursor), TestToolsJsonContext.Default.TestDiscoveryPage)
+            : McpResults.Failure(page.Error);
     }
 
     private static CallToolResult RunAll(McpToolCall call) =>
         call.WithWorkspace(TestToolsJsonContext.Default.RunTestsArgs, (args, workspace) =>
             StartRun(call.Session, workspace, args.ProfileId, filter: null, args.NoBuild ?? false));
 
-    private static CallToolResult RunOne(McpToolCall call) =>
-        call.WithWorkspace(TestToolsJsonContext.Default.RunTestArgs, (args, workspace) =>
-            NonBlank(args.TestName) is { } name
-                ? StartRun(call.Session, workspace, args.ProfileId, name, args.NoBuild ?? false)
-                : Invalid("testName must not be empty."));
+    private static ValueTask<CallToolResult> RunOne(McpToolCall call, CancellationToken cancellationToken) =>
+        call.WithWorkspaceAsync(
+            TestToolsJsonContext.Default.RunTestArgs,
+            (args, workspace, token) => RunOneAsync(call.Session, args, workspace, token),
+            cancellationToken);
+
+    /// <summary>
+    /// Resolves <c>testName</c> against a fresh listing before starting anything: a name that matches no test, or more
+    /// than one, starts no run.
+    /// </summary>
+    private static async ValueTask<CallToolResult> RunOneAsync(McpSession session, RunTestArgs args, Workspace workspace, CancellationToken cancellationToken)
+    {
+        if (NonBlank(args.TestName) is not { } name)
+        {
+            return Invalid("testName must not be empty.");
+        }
+
+        var profile = SelectProfile(workspace, args.ProfileId);
+        if (!profile.IsSuccess)
+        {
+            return McpResults.Failure(profile.Error);
+        }
+
+        var service = ExecutionOf(session);
+        if (!service.IsSuccess)
+        {
+            return McpResults.Failure(service.Error);
+        }
+
+        var listed = await TestRunner.DiscoverAsync(service.Value, profile.Value, args.NoBuild ?? false, DiscoveryTimeout, cancellationToken)
+            .ConfigureAwait(false);
+        if (!listed.IsSuccess)
+        {
+            return McpResults.Failure(listed.Error);
+        }
+
+        var match = ResolveTest(listed.Value, name);
+        return match.IsSuccess
+            ? StartTestRun(session, service.Value, profile.Value, match.Value.Name, match.Value.FullyQualified, args.NoBuild ?? false)
+            : McpResults.Failure(match.Error);
+    }
+
+    /// <summary>
+    /// The filter that runs the test <paramref name="name"/> names. A listed name is matched exactly. A dotted name the
+    /// listing does not carry (<c>Class.Method</c>: discovery lists display names without their class) is matched as a
+    /// substring of the fully qualified name.
+    /// </summary>
+    /// <returns>
+    /// <c>invalid_argument</c> listing up to <see cref="MaxCandidates"/> names when a listed name is shared by more than one
+    /// test; <c>not_found</c> when neither a listed name nor a dotted name can match.
+    /// </returns>
+    private static OperationResult<TestSelection> ResolveTest(IReadOnlyList<string> listed, string name)
+    {
+        var matches = listed.Where(l => l == name).ToList();
+        if (matches.Count > 1)
+        {
+            var more = matches.Count > MaxCandidates ? $" and {matches.Count - MaxCandidates} more" : string.Empty;
+            return OperationResult<TestSelection>.Failure(
+                ErrorCodes.InvalidArgument,
+                $"testName {name} matches {matches.Count} tests ({string.Join(", ", matches.Take(MaxCandidates))}{more}); name one with its Class.Method.");
+        }
+
+        if (matches.Count == 1)
+        {
+            return OperationResult.Success(new TestSelection(name, FullyQualified: false));
+        }
+
+        return name.Contains('.', StringComparison.Ordinal)
+            ? OperationResult.Success(new TestSelection(name, FullyQualified: true))
+            : OperationResult<TestSelection>.Failure(ErrorCodes.NotFound, $"No test named {name} is listed by discover_tests.");
+    }
 
     /// <summary>
     /// Debugging a test needs a .NET debug adapter; none exists in this environment, so the call names the missing
@@ -186,20 +287,28 @@ internal static class TestTools
             return McpResults.Failure(service.Error);
         }
 
+        return StartTestRun(session, service.Value, profile.Value, filter, fullyQualified: false, noBuild);
+    }
+
+    /// <summary>Starts a run in a fresh results directory, which the run owns until it leaves the session (<see cref="OwnedTestRun"/>).</summary>
+    private static CallToolResult StartTestRun(McpSession session, ExecutionService service, TestRunnerProfile profile, string? filter, bool fullyQualified, bool noBuild)
+    {
         // A fresh directory per run keeps each TRX separate; the run is read back from it when it ends.
         var resultsDirectory = Path.Combine(Path.GetTempPath(), "gerris-tests", Path.GetRandomFileName());
         Directory.CreateDirectory(resultsDirectory);
-        var run = TestRunner.StartRun(service.Value, profile.Value, resultsDirectory, filter, noBuild);
+        var run = TestRunner.StartRun(service, profile, resultsDirectory, filter, noBuild, fullyQualified);
         if (!run.IsSuccess)
         {
+            Directory.Delete(resultsDirectory, recursive: true);
             return McpResults.Failure(run.Error);
         }
 
-        var id = session.TestRuns.Add(session, run.Value);
+        var owned = new OwnedTestRun(run.Value, service, resultsDirectory);
+        var id = session.TestRuns.Add(session, owned);
         if (!id.IsSuccess)
         {
-            // The run has no id to read or cancel by, so it is stopped instead of left running unowned.
-            _ = service.Value.Stop(run.Value.Execution.Id);
+            // The run has no id to read or cancel by, so it is stopped and its directory released instead of left behind.
+            owned.Release();
             return McpResults.Failure(id.Error);
         }
 
@@ -209,7 +318,7 @@ internal static class TestTools
     private static CallToolResult WithRun(McpSession session, string runId, Func<TestRun, CallToolResult> body)
     {
         var run = session.TestRuns.Find(session, runId);
-        return run.IsSuccess ? body(run.Value) : McpResults.Failure(run.Error);
+        return run.IsSuccess ? body(run.Value.Run) : McpResults.Failure(run.Error);
     }
 
     private static OperationResult<TestRunnerProfile> SelectProfile(Workspace workspace, string profileId)
@@ -239,7 +348,7 @@ internal static class TestTools
 
     private static string VersionOf(IEnumerable<string> keys) => string.Join('\n', keys);
 
-    private static string? NonBlank(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    private static string? NonBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     private static CallToolResult Invalid(string message) =>
         McpResults.Failure(new OperationError(ErrorCodes.InvalidArgument, message));
@@ -253,12 +362,14 @@ internal sealed class ListConfigurationsArgs : IWorkspaceArguments
     public string? Cursor { get; init; }
 }
 
-/// <summary>Arguments of <c>discover_tests</c>.</summary>
+/// <summary>Arguments of <c>discover_tests</c>: <c>profileId</c> starts a discovery; <c>discoveryId</c> pages a stored one.</summary>
 internal sealed class DiscoverTestsArgs : IWorkspaceArguments
 {
     public required string WorkspaceId { get; init; }
 
-    public required string ProfileId { get; init; }
+    public string? ProfileId { get; init; }
+
+    public string? DiscoveryId { get; init; }
 
     public bool? NoBuild { get; init; }
 
@@ -321,11 +432,60 @@ internal sealed record TestConfiguration(string Id, string Runner, string Manife
 /// <summary>Result of <c>run_tests</c>, <c>run_test</c>: the id that names the started run.</summary>
 internal sealed record TestRunStarted(string RunId);
 
+/// <summary>One page of <c>discover_tests</c>: <c>discoveryId</c> names the stored listing the page belongs to; pass it with <c>nextCursor</c>.</summary>
+internal sealed record TestDiscoveryPage(string DiscoveryId, IReadOnlyList<string> Items, string? NextCursor);
+
 /// <summary>One test case of <c>get_test_results</c>; <c>outcome</c> is passed, failed or skipped.</summary>
 internal sealed record TestCase(string Name, string Outcome, string? FailureMessage);
 
+/// <summary>A test name resolved against the listing: the filter text and whether it matches the fully qualified name.</summary>
+internal sealed record TestSelection(string Name, bool FullyQualified);
+
 /// <summary>Result of <c>get_test_status</c>: a run read at one point; <c>partial</c> is true while its results are console lines.</summary>
 internal sealed record TestRunState(string Status, int Passed, int Failed, int Skipped, bool Partial, string? Error);
+
+/// <summary>
+/// A started test run and the temporary directory its TRX is written to. The session's registry releases it when the run
+/// leaves the registry or the session ends.
+/// </summary>
+internal sealed class OwnedTestRun(TestRun run, ExecutionService service, string resultsDirectory)
+{
+    /// <summary>The run itself.</summary>
+    public TestRun Run { get; } = run;
+
+    /// <summary>The directory holding this run's TRX; removed by <see cref="Release"/>.</summary>
+    public string ResultsDirectory { get; } = resultsDirectory;
+
+    /// <summary>
+    /// Stops the run if it is still going, then removes its results directory once the runner has exited (at once when it
+    /// already has).
+    /// </summary>
+    public void Release()
+    {
+        if (!Run.IsFinished)
+        {
+            _ = service.Stop(Run.Execution.Id);
+        }
+
+        var completion = Run.Execution.Completion;
+        if (completion.IsCompleted)
+        {
+            Delete();
+        }
+        else
+        {
+            _ = completion.ContinueWith(_ => Delete(), TaskScheduler.Default);
+        }
+    }
+
+    private void Delete()
+    {
+        if (Directory.Exists(ResultsDirectory))
+        {
+            Directory.Delete(ResultsDirectory, recursive: true);
+        }
+    }
+}
 
 /// <summary>The source-generated JSON contract for the test tools (NativeAOT-safe), same options as the other groups.</summary>
 [JsonSourceGenerationOptions(
@@ -340,7 +500,7 @@ internal sealed record TestRunState(string Status, int Passed, int Failed, int S
 [JsonSerializable(typeof(RunPageArgs))]
 [JsonSerializable(typeof(TestConfiguration))]
 [JsonSerializable(typeof(McpPage<TestConfiguration>))]
-[JsonSerializable(typeof(McpPage<string>))]
+[JsonSerializable(typeof(TestDiscoveryPage))]
 [JsonSerializable(typeof(TestRunStarted))]
 [JsonSerializable(typeof(TestRunState))]
 [JsonSerializable(typeof(TestCase))]

@@ -71,8 +71,11 @@ public sealed class McpSession : IDisposable
         _authorizedKey = engine.PathRules.Key(root.Value.Path);
     }
 
-    /// <summary>Test runs this session started, by session-owned id (G-272). Runs of other sessions are not observable here.</summary>
-    internal McpOwnedRuns<TestRun> TestRuns { get; } = new(run => run.IsFinished);
+    /// <summary>Test runs this session started, by session-owned id (G-272). Runs of other sessions are not observable here; a run's results directory is released when it leaves this registry or the session ends.</summary>
+    internal McpOwnedRuns<OwnedTestRun> TestRuns { get; } = new(run => run.Run.IsFinished, run => run.Release());
+
+    /// <summary>Test listings this session discovered (G-272), by session-owned id: <c>discover_tests</c> pages them without discovering again.</summary>
+    internal McpOwnedRuns<IReadOnlyList<string>> Discoveries { get; } = new(_ => true);
 
     /// <summary>The profile this session was opened with.</summary>
     public McpProfile Profile { get; }
@@ -86,8 +89,12 @@ public sealed class McpSession : IDisposable
     /// <summary>The edit transactions this session has open (G-277); released by <see cref="Dispose"/>.</summary>
     internal McpTransactions Transactions => _transactions;
 
-    /// <summary>Ends the session: every transaction it still holds is rolled back and released.</summary>
-    public void Dispose() => _transactions.Dispose();
+    /// <summary>Ends the session: every transaction it still holds is rolled back and released, and every test run it started is stopped and its results directory removed.</summary>
+    public void Dispose()
+    {
+        _transactions.Dispose();
+        TestRuns.ReleaseOwnedBy(this);
+    }
 
     /// <summary>Describes the current workspace and issues (or reissues) its id to this session.</summary>
     /// <returns><c>invalid_state</c> when no workspace is open; <c>permission_denied</c> when its root is not authorized.</returns>

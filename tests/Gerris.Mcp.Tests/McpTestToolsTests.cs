@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Gerris.Core.Paths;
 using Gerris.Engine;
 using Gerris.TestKit;
@@ -41,6 +42,13 @@ public sealed class McpTestToolsTests
 
             [TestMethod]
             public void Fails() => Assert.AreEqual(1, 2);
+        }
+
+        [TestClass]
+        public sealed class OtherTests
+        {
+            [TestMethod]
+            public void Passes() => Assert.AreEqual(3, 1 + 2);
         }
         """;
 
@@ -126,7 +134,7 @@ public sealed class McpTestToolsTests
         var owner = SessionOf(engine, temp, McpProfile.Programmer);
         await using var ownerClient = await McpTestHost.ConnectAsync(owner, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = await WorkspaceIdAsync(ownerClient, cts.Token);
-        var started = await ownerClient.CallToolAsync("run_test", Args(workspaceId, ("profileId", Profile), ("testName", "Passes")), cancellationToken: cts.Token);
+        var started = await ownerClient.CallToolAsync("run_test", Args(workspaceId, ("profileId", Profile), ("testName", "FixtureTests.Passes")), cancellationToken: cts.Token);
         var runId = Structured(started).GetProperty("runId").GetString()!;
 
         var other = SessionOf(engine, temp, McpProfile.Programmer);
@@ -172,15 +180,16 @@ public sealed class McpTestToolsTests
 
         var status = Structured(await client.CallToolAsync("get_test_status", Args(workspaceId, ("runId", runId)), cancellationToken: cts.Token));
         Assert.AreEqual("failed", status.GetProperty("status").GetString());
-        Assert.AreEqual(1, status.GetProperty("passed").GetInt32());
+        Assert.AreEqual(2, status.GetProperty("passed").GetInt32());
         Assert.AreEqual(1, status.GetProperty("failed").GetInt32());
         Assert.IsFalse(status.GetProperty("partial").GetBoolean());
 
         var results = Structured(await client.CallToolAsync("get_test_results", Args(workspaceId, ("runId", runId)), cancellationToken: cts.Token));
         var outcomes = results.GetProperty("items").EnumerateArray()
-            .ToDictionary(item => item.GetProperty("name").GetString()!, item => item.GetProperty("outcome").GetString());
-        Assert.AreEqual("passed", outcomes["Passes"]);
-        Assert.AreEqual("failed", outcomes["Fails"]);
+            .Select(item => (Name: item.GetProperty("name").GetString(), Outcome: item.GetProperty("outcome").GetString()))
+            .ToList();
+        Assert.AreEqual(2, outcomes.Count(o => o.Name == "Passes" && o.Outcome == "passed"));
+        Assert.AreEqual(1, outcomes.Count(o => o.Name == "Fails" && o.Outcome == "failed"));
     }
 
     [TestMethod]
@@ -194,7 +203,7 @@ public sealed class McpTestToolsTests
         await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = await WorkspaceIdAsync(client, cts.Token);
 
-        var started = await client.CallToolAsync("run_test", Args(workspaceId, ("profileId", Profile), ("testName", "Passes")), cancellationToken: cts.Token);
+        var started = await client.CallToolAsync("run_test", Args(workspaceId, ("profileId", Profile), ("testName", "FixtureTests.Passes")), cancellationToken: cts.Token);
         var runId = Structured(started).GetProperty("runId").GetString()!;
         await WaitForRunAsync(session, runId, cts.Token);
 
@@ -236,7 +245,7 @@ public sealed class McpTestToolsTests
         await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = await WorkspaceIdAsync(client, cts.Token);
 
-        var started = await client.CallToolAsync("run_test", Args(workspaceId, ("profileId", Profile), ("testName", "Passes")), cancellationToken: cts.Token);
+        var started = await client.CallToolAsync("run_test", Args(workspaceId, ("profileId", Profile), ("testName", "FixtureTests.Passes")), cancellationToken: cts.Token);
         var runId = Structured(started).GetProperty("runId").GetString()!;
         await WaitForRunAsync(session, runId, cts.Token);
 
@@ -244,6 +253,111 @@ public sealed class McpTestToolsTests
 
         Assert.AreEqual("invalid_argument", McpTestHost.CodeOf(result));
     }
+
+    [TestMethod]
+    public async Task RunTest_SharedBareName_RefusesWithoutStartingRun()
+    {
+        using var cts = new CancellationTokenSource(Limit);
+        using var temp = Fixture();
+        using var data = TempWorkspace.Create();
+        using var engine = Open(temp, data, trusted: true);
+        var session = SessionOf(engine, temp, McpProfile.Programmer);
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+        var processesBefore = engine.Execution!.List().Count;
+
+        var result = await client.CallToolAsync("run_test", Args(workspaceId, ("profileId", Profile), ("testName", "Passes")), cancellationToken: cts.Token);
+
+        Assert.AreEqual("invalid_argument", McpTestHost.CodeOf(result));
+        // The only process started is the discovery that resolved the name; no run was started.
+        Assert.AreEqual(processesBefore + 1, engine.Execution.List().Count);
+    }
+
+    [TestMethod]
+    public async Task RunTest_ClassMethodName_RunsOnlyThatTest()
+    {
+        using var cts = new CancellationTokenSource(Limit);
+        using var temp = Fixture();
+        using var data = TempWorkspace.Create();
+        using var engine = Open(temp, data, trusted: true);
+        var session = SessionOf(engine, temp, McpProfile.Programmer);
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var started = await client.CallToolAsync("run_test", Args(workspaceId, ("profileId", Profile), ("testName", "OtherTests.Passes")), cancellationToken: cts.Token);
+        var runId = Structured(started).GetProperty("runId").GetString()!;
+        await WaitForRunAsync(session, runId, cts.Token);
+
+        var status = Structured(await client.CallToolAsync("get_test_status", Args(workspaceId, ("runId", runId)), cancellationToken: cts.Token));
+        Assert.AreEqual("completed", status.GetProperty("status").GetString());
+        Assert.AreEqual(1, status.GetProperty("passed").GetInt32());
+        Assert.AreEqual(0, status.GetProperty("failed").GetInt32());
+    }
+
+    [TestMethod]
+    public async Task DiscoverTests_PageByDiscoveryId_StartsNoProcess()
+    {
+        using var cts = new CancellationTokenSource(Limit);
+        using var temp = Fixture();
+        using var data = TempWorkspace.Create();
+        using var engine = Open(temp, data, trusted: true);
+        var session = SessionOf(engine, temp, McpProfile.Programmer);
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var first = Structured(await client.CallToolAsync("discover_tests", Args(workspaceId, ("profileId", Profile)), cancellationToken: cts.Token));
+        var discoveryId = first.GetProperty("discoveryId").GetString()!;
+        var processesAfterDiscovery = engine.Execution!.List().Count;
+
+        var paged = Structured(await client.CallToolAsync("discover_tests", Args(workspaceId, ("discoveryId", discoveryId)), cancellationToken: cts.Token));
+
+        Assert.AreEqual(processesAfterDiscovery, engine.Execution.List().Count);
+        CollectionAssert.AreEqual(Names(first), Names(paged));
+        Assert.AreEqual(discoveryId, paged.GetProperty("discoveryId").GetString());
+    }
+
+    [TestMethod]
+    public async Task DiscoverTests_UnknownDiscoveryOrOrphanCursor_ReturnsError()
+    {
+        using var cts = new CancellationTokenSource(Limit);
+        using var temp = Fixture();
+        using var data = TempWorkspace.Create();
+        using var engine = Open(temp, data, trusted: true);
+        var session = SessionOf(engine, temp, McpProfile.Programmer);
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var unknown = await client.CallToolAsync("discover_tests", Args(workspaceId, ("discoveryId", "0123")), cancellationToken: cts.Token);
+        var orphanCursor = await client.CallToolAsync("discover_tests", Args(workspaceId, ("cursor", "0123")), cancellationToken: cts.Token);
+
+        Assert.AreEqual("not_found", McpTestHost.CodeOf(unknown));
+        Assert.AreEqual("invalid_argument", McpTestHost.CodeOf(orphanCursor));
+    }
+
+    [TestMethod]
+    public async Task Dispose_FinishedRun_RemovesResultsDirectory()
+    {
+        using var cts = new CancellationTokenSource(Limit);
+        using var temp = Fixture();
+        using var data = TempWorkspace.Create();
+        using var engine = Open(temp, data, trusted: true);
+        var session = SessionOf(engine, temp, McpProfile.Programmer);
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var started = await client.CallToolAsync("run_test", Args(workspaceId, ("profileId", Profile), ("testName", "FixtureTests.Passes")), cancellationToken: cts.Token);
+        var runId = Structured(started).GetProperty("runId").GetString()!;
+        await WaitForRunAsync(session, runId, cts.Token);
+        var directory = session.TestRuns.Find(session, runId).Value.ResultsDirectory;
+        Assert.IsTrue(Directory.Exists(directory), "The results directory exists while the session lives.");
+
+        session.Dispose();
+
+        Assert.IsFalse(Directory.Exists(directory), "Ending the session removes the run's results directory.");
+    }
+
+    private static List<string> Names(JsonElement page) =>
+        page.GetProperty("items").EnumerateArray().Select(item => item.GetString()!).ToList();
 
     private static TempWorkspace Fixture()
     {
@@ -270,6 +384,6 @@ public sealed class McpTestToolsTests
     {
         var run = session.TestRuns.Find(session, runId);
         Assert.IsTrue(run.IsSuccess, "The session owns the run.");
-        await run.Value.Execution.Completion.WaitAsync(Limit, ct);
+        await run.Value.Run.Execution.Completion.WaitAsync(Limit, ct);
     }
 }
