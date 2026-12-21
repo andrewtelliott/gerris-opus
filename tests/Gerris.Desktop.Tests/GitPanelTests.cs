@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Gerris.Core.Commands;
 using Gerris.Desktop.Git;
 using Gerris.Desktop.Shell;
@@ -466,6 +467,78 @@ public sealed class GitPanelTests
                 File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
         }
+    }
+
+    [TestMethod]
+    [TestCategory("UI")]
+    public void Refresh_ChangesKeepArrivingDuringSlowStatus_StillAppliesAView()
+    {
+        using var temp = TempWorkspace.Create();
+        using var data = TempWorkspace.Create();
+        InitRepo(temp.Root);
+        File.WriteAllText(temp.PathOf(".gitattributes"), "*.txt filter=slow\n");
+        Git(temp.Root, "config", "filter.slow.clean", "sh -c 'sleep 1; cat'");
+        Git(temp.Root, "add", ".gitattributes");
+        Git(temp.Root, "commit", "-q", "-m", "slow filter");
+        // Status re-runs the clean filter only for a file whose stat changed; a newer mtime makes it run.
+        File.SetLastWriteTimeUtc(temp.PathOf("a.txt"), DateTime.UtcNow.AddMinutes(1));
+
+        UiSession.RunAsync(async () =>
+        {
+            using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Desktop, DataDirectory: data.Root));
+            var shell = new ShellWindow(engine, new FakeShellDialogs());
+            shell.Show();
+            ShellTesting.Settle(shell);
+            var git = shell.Git;
+            Assert.IsTrue(engine.Workspaces.Open(temp.Root, watch: false).IsSuccess);
+            await WaitUntilAsync(git, () => git.TrustButton.IsVisible);
+
+            Assert.IsTrue(engine.Trust!.Grant(engine.Workspaces.Current!.Root).IsSuccess);
+            var applied = false;
+            void OnApplied() => applied |= !git.TrustButton.IsVisible;
+            git.Applied += OnApplied;
+            git.RequestRefresh();
+            var stop = DateTime.UtcNow + WaitLimit;
+            while (!applied && DateTime.UtcNow < stop)
+            {
+                // A change arrives on every turn of the UI loop while the slow status runs.
+                git.OnGitMetadataChanged();
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            }
+            git.Applied -= OnApplied;
+
+            Assert.IsTrue(applied, "a status that is still running when more changes arrive was never applied");
+            shell.Close();
+        });
+    }
+
+    [TestMethod]
+    [TestCategory("UI")]
+    public void Command_AfterSecondWindowCloses_StillAnswersForTheFirstWindow()
+    {
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+
+        UiSession.RunAsync(async () =>
+        {
+            using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Desktop));
+            var first = new ShellWindow(engine, new FakeShellDialogs());
+            first.Show();
+            ShellTesting.Settle(first);
+            var second = new ShellWindow(engine, new FakeShellDialogs());
+            second.Show();
+            ShellTesting.Settle(second);
+            Assert.IsTrue(engine.Workspaces.Open(temp.Root, watch: false).IsSuccess);
+            await WaitUntilAsync(first.Git, () => first.Git.StatusLoaded);
+
+            second.Close();
+            var before = first.Git.RefreshCount;
+            var result = await engine.Commands.InvokeAsync(GitPanel.RefreshCommand, null, CommandContext.Desktop, CancellationToken.None);
+
+            Assert.IsTrue(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+            Assert.AreEqual(before + 1, first.Git.RefreshCount);
+            first.Close();
+        });
     }
 
     /// <summary>Creates a repository on <c>main</c> with one commit of <c>a.txt</c> and a local identity.</summary>

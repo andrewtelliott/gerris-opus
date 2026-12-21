@@ -203,7 +203,9 @@ public sealed class DebugConfigurationStore
             return new DebugConfigurationEntry(compound.Value.Name, null, compound.Value);
         }
 
-        var configuration = DebugConfiguration.Parse(element, _catalog);
+        var configuration = IsUnregisteredType(element)
+            ? DebugConfiguration.ParseUnregistered(element)
+            : DebugConfiguration.Parse(element, _catalog);
         if (!configuration.IsSuccess)
         {
             diagnostics.Add(new DebugConfigurationDiagnostic(path, configuration.Error.Message));
@@ -212,6 +214,16 @@ public sealed class DebugConfigurationStore
 
         return new DebugConfigurationEntry(configuration.Value.Name, configuration.Value, null);
     }
+
+    /// <summary>
+    /// True when the entry names a type with no adapter in the catalog. Such an entry is still listed, and starting it
+    /// fails with ProviderUnavailable. A missing or non-string type is left to the full parse to report.
+    /// </summary>
+    private bool IsUnregisteredType(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Object
+        && element.TryGetProperty("type", out var type)
+        && type.ValueKind == JsonValueKind.String
+        && _catalog.Find(type.GetString()!) is null;
 
     private static DebugConfigurationResult Failed(string path, string message) =>
         new([], [new DebugConfigurationDiagnostic(path, message)]);

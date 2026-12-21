@@ -1,4 +1,5 @@
 using Gerris.Desktop.Dialogs;
+using Gerris.Desktop.Recovery;
 using Gerris.Desktop.Shell;
 
 namespace Gerris.Desktop.Tests;
@@ -18,6 +19,8 @@ internal sealed class FakeShellDialogs : IShellDialogs
     public Queue<CloseDecision> CloseAnswers { get; } = new();
 
     public Queue<bool> OverwriteAnswers { get; } = new();
+
+    public Queue<RecoveryDecision> RecoveryAnswers { get; } = new();
 
     /// <summary>"open", "save-as:&lt;name&gt;", "close:&lt;name&gt;", "overwrite", "error:&lt;message&gt;".</summary>
     public List<string> Asked { get; } = [];
@@ -50,6 +53,12 @@ internal sealed class FakeShellDialogs : IShellDialogs
     {
         Asked.Add("overwrite");
         return Task.FromResult(OverwriteAnswers.Count > 0 && OverwriteAnswers.Dequeue());
+    }
+
+    public Task<RecoveryDecision> AskRecoveryAsync(IReadOnlyList<string> files)
+    {
+        Asked.Add($"recovery:{string.Join(",", files)}");
+        return Task.FromResult(RecoveryAnswers.Count > 0 ? RecoveryAnswers.Dequeue() : RecoveryDecision.Later);
     }
 
     public Task ShowErrorAsync(string message)

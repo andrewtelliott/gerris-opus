@@ -26,7 +26,8 @@ public sealed partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var shell = CreateMainWindow();
-            shell.AttachSession(new SessionStore(Path.Combine(UserData.Folder, "session.json")));
+            shell.AttachSession(new SessionStore(Path.Combine(UserDataFolder.Path, "session.json")));
+            shell.Opened += async (_, _) => await shell.OfferRecoveryAsync();
             var appearance = LoadAppearance();
             Appearance = appearance;
             appearance.Attach(shell.Editor);
@@ -41,10 +42,10 @@ public sealed partial class App : Application
     /// <summary>The window of the running app; <paramref name="dialogs"/> null means the real platform dialogs.</summary>
     internal ShellWindow CreateMainWindow(IShellDialogs? dialogs = null) => new(Engine, dialogs);
 
-    /// <summary>Settings are per user, in <c>settings.json</c> under <see cref="UserData.Folder"/>; a missing or invalid file leaves the defaults.</summary>
+    /// <summary>Settings are per user, in <c>settings.json</c> under <see cref="UserDataFolder.Path"/>; a missing or invalid file leaves the defaults.</summary>
     private static EditorAppearanceController LoadAppearance()
     {
-        var store = new SettingsStore(Path.Combine(UserData.Folder, "settings.json"));
+        var store = new SettingsStore(Path.Combine(UserDataFolder.Path, "settings.json"));
         return new EditorAppearanceController(store, store.Load(), SystemIsDark, () => FontManager.Current.SystemFonts.Select(font => font.Name));
     }
 

@@ -139,7 +139,7 @@ internal static class CompletionApplication
     }
 
     /// <summary>The start of the identifier that ends at <paramref name="caret"/>. It is the caret when no identifier precedes it.</summary>
-    private static int WordStart(TextSnapshot snapshot, int caret)
+    internal static int WordStart(TextSnapshot snapshot, int caret)
     {
         int start = caret;
         while (start > 0 && IsWordChar(snapshot[start - 1]))
