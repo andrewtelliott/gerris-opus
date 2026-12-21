@@ -1,9 +1,20 @@
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Gerris.Core.Text;
 using Gerris.Desktop.Editing;
+using Gerris.Languages.Lsp;
 
 namespace Gerris.Desktop.Languages;
+
+/// <summary>
+/// The requests the UI makes. Each takes the caret offset and returns null when the server has nothing; the editor
+/// discards results whose document version has moved on.
+/// </summary>
+internal sealed record LanguageUiRequests(
+    Func<int, CancellationToken, Task<CompletionList?>> Complete,
+    Func<int, CancellationToken, Task<HoverInfo?>> Hover,
+    Func<int, CancellationToken, Task<SignatureInfo?>> Signature);
 
 /// <summary>
 /// The language features' editor surface: completion, hover, signature help and the diagnostics panel, shown over one
@@ -89,7 +100,7 @@ internal sealed class LanguageUi
         {
             if (IsCurrent(version))
             {
-                _hover.Show(info);
+                _hover.Show(info, offset);
             }
         });
     }
@@ -125,18 +136,27 @@ internal sealed class LanguageUi
     public void ShowDiagnostics(IReadOnlyList<DiagnosticEntry> diagnostics)
     {
         ArgumentNullException.ThrowIfNull(diagnostics);
-        Diagnostics.Show(diagnostics);
-        _editor.Markers.Replace(MarkerKind.Error, LinesOf(diagnostics, DiagnosticSeverity.Error));
-        _editor.Markers.Replace(MarkerKind.Warning, LinesOf(diagnostics, DiagnosticSeverity.Warning));
+        if (_editor.Session is not { } session)
+        {
+            return;
+        }
+
+        var snapshot = session.Mirror.Snapshot;
+        Diagnostics.Show(diagnostics, snapshot);
+        _editor.Markers.Replace(MarkerKind.Error, LinesOf(snapshot, diagnostics, DiagnosticSeverity.Error));
+        _editor.Markers.Replace(MarkerKind.Warning, LinesOf(snapshot, diagnostics, DiagnosticSeverity.Warning));
         _editor.Markers.Replace(MarkerKind.Information, diagnostics
             .Where(entry => entry.Severity is DiagnosticSeverity.Information or DiagnosticSeverity.Hint)
-            .Select(entry => entry.StartLine - 1));
+            .Select(entry => LineOf(snapshot, entry)));
     }
 
     private bool IsCurrent(long version) => _editor.Session is { } session && session.Document.Version.Value == version;
 
-    private static IEnumerable<int> LinesOf(IReadOnlyList<DiagnosticEntry> diagnostics, DiagnosticSeverity severity) =>
-        diagnostics.Where(entry => entry.Severity == severity).Select(entry => entry.StartLine - 1);
+    private static IEnumerable<int> LinesOf(TextSnapshot snapshot, IReadOnlyList<DiagnosticEntry> diagnostics, DiagnosticSeverity severity) =>
+        diagnostics.Where(entry => entry.Severity == severity).Select(entry => LineOf(snapshot, entry));
+
+    private static int LineOf(TextSnapshot snapshot, DiagnosticEntry entry) =>
+        snapshot.GetLineIndex(Math.Min(entry.Range.Start, snapshot.Length));
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {

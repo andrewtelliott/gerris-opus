@@ -1,13 +1,15 @@
 using Avalonia.Controls;
 using Gerris.Core.Text;
 using Gerris.Desktop.Editing;
+using Gerris.Languages.Lsp;
 
 namespace Gerris.Desktop.Languages;
 
 /// <summary>
 /// The diagnostics list for the bottom panel. A severity filter chooses which entries are listed: each choice includes
-/// its severity and every more severe one. Selecting an entry selects its exact range in the editor. A range past the
-/// end of the document (a stale result) is clamped to it, so navigation never throws.
+/// its severity and every more severe one. Selecting an entry selects its exact range in the editor. The ranges come
+/// from <see cref="LanguageFeatures"/>, which keeps them on their line; a range past the end of the current document
+/// (the text changed after the list was shown) is clamped to it, so navigation never throws.
 /// </summary>
 internal sealed class DiagnosticsPanel : UserControl
 {
@@ -21,6 +23,7 @@ internal sealed class DiagnosticsPanel : UserControl
     private readonly ListBox _list = new();
     private List<DiagnosticEntry> _all = [];
     private List<DiagnosticEntry> _visible = [];
+    private TextSnapshot? _snapshot;
     private bool _refreshing;
 
     /// <param name="editor">The editor whose selection the entries navigate.</param>
@@ -41,11 +44,16 @@ internal sealed class DiagnosticsPanel : UserControl
     /// <summary>The list; selecting an entry navigates to its range.</summary>
     internal ListBox List => _list;
 
-    /// <summary>Replaces all entries and lists those the filter allows. Replacing the list does not navigate.</summary>
-    public void Show(IReadOnlyList<DiagnosticEntry> diagnostics)
+    /// <summary>
+    /// Replaces all entries and lists those the filter allows. <paramref name="snapshot"/> is the text the ranges were
+    /// parsed against; it gives the line and column the list shows. Replacing the list does not navigate.
+    /// </summary>
+    public void Show(IReadOnlyList<DiagnosticEntry> diagnostics, TextSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(snapshot);
         _all = diagnostics.ToList();
+        _snapshot = snapshot;
         Refresh();
     }
 
@@ -56,7 +64,7 @@ internal sealed class DiagnosticsPanel : UserControl
         try
         {
             _visible = _all.Where(entry => entry.Severity <= threshold).ToList();
-            _list.ItemsSource = _visible.Select(Format).ToList();
+            _list.ItemsSource = _visible.Select(entry => Format(entry, _snapshot!)).ToList();
         }
         finally
         {
@@ -71,19 +79,18 @@ internal sealed class DiagnosticsPanel : UserControl
             return;
         }
 
-        var entry = _visible[_list.SelectedIndex];
         var snapshot = session.Mirror.Snapshot;
-        session.Select(new TextSelection(OffsetOf(snapshot, entry.StartLine, entry.StartColumn), OffsetOf(snapshot, entry.EndLine, entry.EndColumn)));
+        var range = _visible[_list.SelectedIndex].Range;
+        var start = Math.Min(range.Start, snapshot.Length);
+        var end = Math.Min(range.End, snapshot.Length);
+        session.Select(new TextSelection(start, end));
         _editor.TextArea.Caret.BringCaretToView();
     }
 
-    /// <summary>The offset of a 1-based line and column, clamped to the document.</summary>
-    private static int OffsetOf(TextSnapshot snapshot, int line, int column)
+    private static string Format(DiagnosticEntry entry, TextSnapshot snapshot)
     {
-        var lineIndex = Math.Clamp(line - 1, 0, snapshot.LineCount - 1);
-        var lineStart = snapshot.GetLineStart(lineIndex);
-        return Math.Min(lineStart + Math.Max(0, column - 1), snapshot.Length);
+        var line = snapshot.GetLineIndex(Math.Min(entry.Range.Start, snapshot.Length));
+        var column = Math.Min(entry.Range.Start, snapshot.Length) - snapshot.GetLineStart(line) + 1;
+        return $"{entry.Severity}  {line + 1}:{column}  {entry.Message}";
     }
-
-    private static string Format(DiagnosticEntry entry) => $"{entry.Severity}  {entry.StartLine}:{entry.StartColumn}  {entry.Message}";
 }

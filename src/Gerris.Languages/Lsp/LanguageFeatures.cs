@@ -1,0 +1,203 @@
+using System.Text.Json;
+using Gerris.Core.Documents;
+using Gerris.Core.Results;
+using Gerris.Core.Text;
+using Gerris.Languages.Lsp.Features;
+using Gerris.Languages.Lsp.Results;
+
+namespace Gerris.Languages.Lsp;
+
+/// <summary>The severity of a diagnostic. LSP 1 to 4 map to Error, Warning, Information and Hint.</summary>
+public enum DiagnosticSeverity
+{
+    Error,
+    Warning,
+    Information,
+    Hint,
+}
+
+/// <summary>
+/// A diagnostic, in offsets of the document it was parsed for. <see cref="Range"/> is clamped to the document, and the
+/// diagnostics whose range cannot be mapped are left out of the list.
+/// </summary>
+public sealed record DiagnosticEntry(DiagnosticSeverity Severity, string Message, TextRange Range);
+
+/// <summary>Hover text for an offset in the document of <see cref="Version"/>.</summary>
+public sealed record HoverInfo(long Version, string Text, bool IsMarkdown);
+
+/// <summary>
+/// The active signature. <see cref="ActiveParameter"/> is a range in <see cref="Label"/>, and is empty when the server
+/// reports no active parameter.
+/// </summary>
+public sealed record SignatureInfo(long Version, string Label, TextRange ActiveParameter);
+
+/// <summary>One completion item as the editor shows it. <see cref="InsertText"/> is the text before snippet expansion.</summary>
+public sealed record CompletionEntry(string Label, string? Detail, string InsertText, bool IsSnippet, IReadOnlyList<string> CommitCharacters);
+
+/// <summary>The result of applying a completion: the caret and the snippet placeholders in the new text.</summary>
+public sealed record AppliedCompletion(long Version, int CaretOffset, IReadOnlyList<TextRange> Placeholders);
+
+/// <summary>
+/// A completion list for the document version it was parsed for. <see cref="Entries"/>[i] is the item that
+/// <see cref="LanguageFeatures.ApplyCompletion"/> applies for index i. It applies only while the document is still at
+/// <see cref="Version"/>.
+/// </summary>
+public sealed class CompletionList
+{
+    internal CompletionList(CompletionOutcome outcome, int replaceStart, IReadOnlyList<CompletionEntry> entries)
+    {
+        Outcome = outcome;
+        ReplaceStart = replaceStart;
+        Entries = entries;
+    }
+
+    internal CompletionOutcome Outcome { get; }
+
+    /// <summary>The document version the list was computed for.</summary>
+    public long Version => Outcome.Version.Value;
+
+    /// <summary>The offset the list was requested at.</summary>
+    public int CaretOffset => Outcome.CaretOffset;
+
+    /// <summary>The offset where the replaced word begins. The text from here to the caret is the filter.</summary>
+    public int ReplaceStart { get; }
+
+    /// <summary>True when the server asks for a re-request as the user keeps typing.</summary>
+    public bool IsIncomplete => Outcome.Result.IsIncomplete;
+
+    /// <summary>The items, in the order the server sent them.</summary>
+    public IReadOnlyList<CompletionEntry> Entries { get; }
+}
+
+/// <summary>
+/// The language features as the editor and the MCP tools use them. Each <c>Parse</c> method reads the JSON result of
+/// the matching LSP request, normalized against <paramref name="document"/>, and the results carry the version to check
+/// on use. Malformed input fails with <see cref="ErrorCodes.InvalidArgument"/>.
+/// </summary>
+public static class LanguageFeatures
+{
+    /// <summary>
+    /// Parses a <c>textDocument/completion</c> result requested at <paramref name="offset"/>. Applying an entry adds its
+    /// <c>additionalTextEdits</c> to the same batch.
+    /// </summary>
+    public static OperationResult<CompletionList> ParseCompletion(Document document, int offset, PositionEncoding encoding, JsonElement result)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var normalized = CompletionResults.Normalize(result);
+        if (!normalized.IsSuccess)
+        {
+            return normalized.Error!;
+        }
+
+        var outcome = new CompletionOutcome(document.Version, document.Snapshot, offset, encoding, normalized.Value!);
+        var entries = new CompletionEntry[normalized.Value!.Items.Count];
+        for (var i = 0; i < entries.Length; i++)
+        {
+            var item = normalized.Value.Items[i];
+            entries[i] = new CompletionEntry(item.Label, item.Detail, item.InsertText, item.IsSnippet, item.CommitCharacters);
+        }
+
+        var replaceStart = CompletionApplication.WordStart(document.Snapshot, offset);
+        return OperationResult<CompletionList>.Success(new CompletionList(outcome, replaceStart, entries));
+    }
+
+    /// <summary>
+    /// Applies entry <paramref name="index"/> of <paramref name="list"/> to <paramref name="document"/>: the main edit and
+    /// the additional edits form one batch, one version check and one undo step. It fails with
+    /// <see cref="ErrorCodes.StaleVersion"/> when the document has changed since the list was parsed.
+    /// </summary>
+    public static OperationResult<AppliedCompletion> ApplyCompletion(Document document, CompletionList list, int index)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(list);
+        if ((uint)index >= (uint)list.Entries.Count)
+        {
+            return OperationResult<AppliedCompletion>.Failure(ErrorCodes.InvalidArgument, "Completion index is out of range.");
+        }
+
+        var item = list.Outcome.Result.Items[index];
+        var applied = CompletionApplication.Apply(document, list.Outcome, item, CompletionInsertMode.Insert);
+        if (!applied.IsSuccess)
+        {
+            return applied.Error!;
+        }
+
+        return OperationResult<AppliedCompletion>.Success(new AppliedCompletion(
+            applied.Value!.Change.NewVersion.Value, applied.Value.CaretOffset, applied.Value.Placeholders));
+    }
+
+    /// <summary>Parses a <c>textDocument/hover</c> result. A null result is a null <see cref="HoverInfo"/>, not an error.</summary>
+    public static OperationResult<HoverInfo?> ParseHover(Document document, JsonElement result)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var normalized = HoverResults.Normalize(result);
+        if (!normalized.IsSuccess)
+        {
+            return normalized.Error!;
+        }
+
+        var hover = normalized.Value;
+        return OperationResult<HoverInfo?>.Success(hover is null
+            ? null
+            : new HoverInfo(document.Version.Value, hover.Contents.Text, hover.Contents.IsMarkdown));
+    }
+
+    /// <summary>Parses a <c>textDocument/signatureHelp</c> result. A null result is a null <see cref="SignatureInfo"/>.</summary>
+    public static OperationResult<SignatureInfo?> ParseSignatureHelp(Document document, JsonElement result)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var normalized = SignatureHelpResults.Normalize(result);
+        if (!normalized.IsSuccess)
+        {
+            return normalized.Error!;
+        }
+
+        var help = normalized.Value;
+        if (help is null || help.Signatures.Count == 0)
+        {
+            return OperationResult<SignatureInfo?>.Success(null);
+        }
+
+        var signature = help.Signatures[help.ActiveSignature];
+        var parameter = help.ActiveParameter is int index && index < signature.Parameters.Count
+            ? signature.Parameters[index].LabelRange
+            : null;
+        return OperationResult<SignatureInfo?>.Success(new SignatureInfo(
+            document.Version.Value, signature.Label, parameter ?? TextRange.Caret(0)));
+    }
+
+    /// <summary>
+    /// Parses a <c>textDocument/publishDiagnostics</c> notification's params against the document's current text. The
+    /// position encoding is the one negotiated at initialize.
+    /// </summary>
+    public static OperationResult<IReadOnlyList<DiagnosticEntry>> ParseDiagnostics(Document document, PositionEncoding encoding, JsonElement parameters)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var normalized = DiagnosticResults.Normalize(parameters);
+        if (!normalized.IsSuccess)
+        {
+            return normalized.Error!;
+        }
+
+        var snapshot = document.Snapshot;
+        var entries = new List<DiagnosticEntry>(normalized.Value!.Diagnostics.Count);
+        foreach (var diagnostic in normalized.Value.Diagnostics)
+        {
+            var range = LspPositionConversion.ToTextRange(snapshot, diagnostic.Range, encoding);
+            if (range.IsSuccess)
+            {
+                entries.Add(new DiagnosticEntry(ToSeverity(diagnostic.Severity), diagnostic.Message, range.Value));
+            }
+        }
+
+        return OperationResult<IReadOnlyList<DiagnosticEntry>>.Success(entries);
+    }
+
+    private static DiagnosticSeverity ToSeverity(int severity) => severity switch
+    {
+        2 => DiagnosticSeverity.Warning,
+        4 => DiagnosticSeverity.Hint,
+        3 => DiagnosticSeverity.Information,
+        _ => DiagnosticSeverity.Error,
+    };
+}

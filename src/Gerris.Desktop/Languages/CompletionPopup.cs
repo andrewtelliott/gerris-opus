@@ -5,7 +5,9 @@ using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using AvaloniaEdit.Editing;
+using Gerris.Core.Text;
 using Gerris.Desktop.Editing;
+using Gerris.Languages.Lsp;
 
 namespace Gerris.Desktop.Languages;
 
@@ -22,8 +24,10 @@ internal sealed class CompletionPopup : Popup
     private readonly Func<Task> _refetch;
     private readonly ListBox _items = new() { MaxHeight = 220, MinWidth = 260, Focusable = false };
     private CompletionList? _source;
-    private List<CompletionEntry> _shown = [];
+    // Indexes into the source list's entries, for the entries the filter currently allows.
+    private List<int> _shown = [];
     private string? _requestedPrefix;
+    private long? _refetchVersion;
     private bool _changing;
 
     /// <param name="editor">The editor the popup belongs to; its caret and text drive the filter.</param>
@@ -58,12 +62,13 @@ internal sealed class CompletionPopup : Popup
     public void Show(CompletionList list)
     {
         ArgumentNullException.ThrowIfNull(list);
-        if (_editor.Session is not { } session || list.Items.Count == 0)
+        if (_editor.Session is not { } session || list.Entries.Count == 0)
         {
             return;
         }
 
         _source = list;
+        _refetchVersion = null;
         _requestedPrefix = Prefix(session.Selection.Caret, list.ReplaceStart);
         Refilter();
         if (_shown.Count > 0)
@@ -93,21 +98,31 @@ internal sealed class CompletionPopup : Popup
         }
 
         var prefix = Prefix(caret, source.ReplaceStart);
-        _shown = source.Items.Where(entry => entry.Label.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+        _shown = Enumerable.Range(0, source.Entries.Count)
+            .Where(i => source.Entries[i].Label.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .ToList();
         if (_shown.Count == 0)
         {
             Dismiss();
             return;
         }
 
-        _items.ItemsSource = _shown.Select(entry => entry.Detail is null ? entry.Label : $"{entry.Label}  {entry.Detail}").ToList();
+        _items.ItemsSource = _shown.Select(i => source.Entries[i]).Select(entry => entry.Detail is null ? entry.Label : $"{entry.Label}  {entry.Detail}").ToList();
         _items.SelectedIndex = 0;
-        if (source.IsIncomplete && prefix != _requestedPrefix)
+
+        // A list is stale once the document has moved past its version: accepting it would fail, so it is requested
+        // again at the caret, once per version. An incomplete list is also requested again as the filter changes.
+        var version = session.Document.Version.Value;
+        if ((source.IsIncomplete && prefix != _requestedPrefix) || (source.Version != version && _refetchVersion != version))
         {
             _requestedPrefix = prefix;
+            _refetchVersion = version;
             _ = _refetch();
         }
     }
+
+    /// <summary>The entry the popup has selected, or null when none is.</summary>
+    private CompletionEntry? Selected => _source is { } source && _items.SelectedIndex >= 0 ? source.Entries[_shown[_items.SelectedIndex]] : null;
 
     private string Prefix(int caret, int start) => _editor.Session!.Mirror.Snapshot.GetText(start, caret - start);
 
@@ -141,7 +156,7 @@ internal sealed class CompletionPopup : Popup
 
     private void OnTextInput(object? sender, TextInputEventArgs e)
     {
-        if (!IsOpen || e.Text is not { Length: > 0 } text || _items.SelectedIndex < 0)
+        if (!IsOpen || e.Text is not { Length: > 0 } text || Selected is not { } entry)
         {
             return;
         }
@@ -149,7 +164,7 @@ internal sealed class CompletionPopup : Popup
         // A commit character accepts the selected entry and is written after it, in one edit; the character is handled
         // here, so the text area does not insert it a second time. Other text goes on into the editor and refilters on
         // the caret move.
-        if (_shown[_items.SelectedIndex].CommitCharacters.Contains(text))
+        if (entry.CommitCharacters.Contains(text))
         {
             AcceptSelected(text);
             e.Handled = true;
@@ -169,19 +184,36 @@ internal sealed class CompletionPopup : Popup
             return;
         }
 
-        var entry = _shown[_items.SelectedIndex];
+        // The accept goes through the same path as the completion application: the list must still be at the document
+        // version, and its additional edits and snippet placeholders apply in one undo step. A stale list inserts nothing.
+        var index = _shown[_items.SelectedIndex];
+        session.Mirror.Flush();
+        var result = LanguageFeatures.ApplyCompletion(session.Document, source, index);
+        Dismiss();
+        if (!result.IsSuccess)
+        {
+            return;
+        }
+
+        var applied = result.Value;
         _changing = true;
         try
         {
-            session.Select(new TextSelection(source.ReplaceStart, session.Selection.Caret));
-            session.InsertText(entry.InsertText + suffix);
+            session.Mirror.Flush();
+            var placeholder = applied.Placeholders.Count > 0 ? applied.Placeholders[0] : TextRange.Caret(applied.CaretOffset);
+            session.Select(new TextSelection(placeholder.Start, placeholder.End));
+            if (suffix.Length > 0)
+            {
+                // The commit character goes at the caret, not over a selected placeholder.
+                session.Select(new TextSelection(applied.CaretOffset, applied.CaretOffset));
+                session.InsertText(suffix);
+            }
         }
         finally
         {
             _changing = false;
         }
 
-        Dismiss();
         _editor.TextArea.Caret.BringCaretToView();
     }
 

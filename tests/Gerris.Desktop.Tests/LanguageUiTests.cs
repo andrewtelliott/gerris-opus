@@ -1,10 +1,16 @@
+using System.Text.Json;
 using Avalonia.Input;
+using Gerris.Core.Text;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Languages;
+using Gerris.Languages.Lsp;
 
 namespace Gerris.Desktop.Tests;
 
-/// <summary>G-121/G-122/G-123/G-125: completion, hover, signature help and diagnostics over the editor, fed by in-test results.</summary>
+/// <summary>
+/// G-121/G-122/G-123/G-125: completion, hover, signature help and diagnostics over the editor. Each result is the
+/// server's JSON, parsed by <see cref="LanguageFeatures"/> against the open document, as the session delivers it.
+/// </summary>
 [TestClass]
 [TestCategory("UI")]
 public sealed class LanguageUiTests
@@ -17,8 +23,8 @@ public sealed class LanguageUiTests
         UiSession.Run(() =>
         {
             var editor = new EditorHarness("");
-            var ui = new LanguageUi(editor.Editor, Requests(complete: (_, _) => Task.FromResult<CompletionList?>(
-                new CompletionList(editor.Session.Document.Version.Value, 0, false, [new CompletionEntry("println", "macro", "println!()", [])]))));
+            var ui = new LanguageUi(editor.Editor, Requests(complete: (offset, _) => Task.FromResult<CompletionList?>(
+                Completion(editor, offset, """{"items":[{"label":"println","detail":"macro","insertText":"println!()"}]}"""))));
             editor.Type("pr");
 
             Settle(ui.RequestCompletionAsync(CancellationToken.None));
@@ -32,13 +38,41 @@ public sealed class LanguageUiTests
     }
 
     [TestMethod]
+    public void Completion_AdditionalTextEdits_AppliesThemInOneUndoStepAndPlacesTheCaretAfterTheEntry()
+    {
+        UiSession.Run(() =>
+        {
+            var editor = new EditorHarness("");
+            editor.Type("fn main() {}");
+            editor.Press(Key.Enter);
+            editor.Type("pr");
+            const string json = """{"items":[{"label":"println","insertText":"println!()","additionalTextEdits":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"use std::io;\n"}]}]}""";
+            var ui = new LanguageUi(editor.Editor, Requests(complete: (offset, _) => Task.FromResult<CompletionList?>(
+                Completion(editor, offset, json))));
+            var depth = editor.Session.Document.UndoDepth;
+
+            Settle(ui.RequestCompletionAsync(CancellationToken.None));
+            Assert.IsTrue(ui.Completion.IsOpen);
+
+            editor.Press(Key.Enter);
+
+            Assert.AreEqual("use std::io;\nfn main() {}\nprintln!()", editor.CoreText, "the import is added above and the word is replaced");
+            Assert.AreEqual(editor.CoreText.Length, editor.Session.Selection.Caret, "the caret follows the inserted entry");
+            Assert.AreEqual(depth + 1, editor.Session.Document.UndoDepth, "the accept, additional edit included, is one undo step");
+            editor.Session.Document.Undo();
+            Assert.AreEqual("fn main() {}\npr", editor.CoreText, "one undo restores the text before the accept");
+            editor.Close();
+        });
+    }
+
+    [TestMethod]
     public void Completion_TypingANonWordCharacter_CancelsThePopupAndTheTextGoesOnIntoTheEditor()
     {
         UiSession.Run(() =>
         {
             var editor = new EditorHarness("");
-            var ui = new LanguageUi(editor.Editor, Requests(complete: (_, _) => Task.FromResult<CompletionList?>(
-                new CompletionList(editor.Session.Document.Version.Value, 0, false, [new CompletionEntry("println", null, "println", [])]))));
+            var ui = new LanguageUi(editor.Editor, Requests(complete: (offset, _) => Task.FromResult<CompletionList?>(
+                Completion(editor, offset, """{"items":[{"label":"println","insertText":"println"}]}"""))));
             editor.Type("pr");
             Settle(ui.RequestCompletionAsync(CancellationToken.None));
             Assert.IsTrue(ui.Completion.IsOpen);
@@ -57,8 +91,8 @@ public sealed class LanguageUiTests
         UiSession.Run(() =>
         {
             var editor = new EditorHarness("");
-            var ui = new LanguageUi(editor.Editor, Requests(complete: (_, _) => Task.FromResult<CompletionList?>(
-                new CompletionList(editor.Session.Document.Version.Value, 0, false, [new CompletionEntry("println", null, "println", ["("])]))));
+            var ui = new LanguageUi(editor.Editor, Requests(complete: (offset, _) => Task.FromResult<CompletionList?>(
+                Completion(editor, offset, """{"items":[{"label":"println","insertText":"println","commitCharacters":["("]}]}"""))));
             editor.Type("pr");
             Settle(ui.RequestCompletionAsync(CancellationToken.None));
             Assert.IsTrue(ui.Completion.IsOpen, "precondition: the popup is open before the commit character");
@@ -75,8 +109,8 @@ public sealed class LanguageUiTests
         UiSession.Run(() =>
         {
             var editor = new EditorHarness(Lines);
-            var ui = new LanguageUi(editor.Editor, Requests(hover: (_, _) => Task.FromResult<HoverInfo?>(
-                new HoverInfo(editor.Session.Document.Version.Value, 5, "two: a word"))));
+            var ui = new LanguageUi(editor.Editor, Requests(hover: (offset, _) => Task.FromResult<HoverInfo?>(
+                Hover(editor, """{"contents":"two: a word"}"""))));
 
             Settle(ui.RequestHoverAsync(5, CancellationToken.None));
 
@@ -94,12 +128,12 @@ public sealed class LanguageUiTests
         UiSession.Run(() =>
         {
             var editor = new EditorHarness(Lines);
-            var version = editor.Session.Document.Version.Value;
             var ui = new LanguageUi(editor.Editor, Requests(hover: (_, _) =>
             {
-                // The document changes while the server answers; the answer is for the old version.
+                // The server answered for the current version; the document then changes before the answer is shown.
+                var info = Hover(editor, """{"contents":"stale"}""");
                 editor.Type("x");
-                return Task.FromResult<HoverInfo?>(new HoverInfo(version, 5, "stale"));
+                return Task.FromResult<HoverInfo?>(info);
             }));
 
             Settle(ui.RequestHoverAsync(5, CancellationToken.None));
@@ -111,15 +145,15 @@ public sealed class LanguageUiTests
     }
 
     [TestMethod]
-    [DataRow(5, 2, "bc")]
-    [DataRow(99, 2, "")]
-    public void Signature_ActiveSpan_EmphasisesOnlyThatSpanAndClampsOutOfRange(int start, int length, string expected)
+    [DataRow("""{"signatures":[{"label":"f(a, bc)","parameters":[{"label":[2,3]},{"label":[5,7]}]}],"activeSignature":0,"activeParameter":1}""", "bc")]
+    [DataRow("""{"signatures":[{"label":"f(a, bc)","parameters":[{"label":[2,3]},{"label":[5,7]}]}],"activeSignature":0}""", "a")]
+    public void Signature_ActiveParameter_EmphasisesOnlyThatSpan(string json, string expected)
     {
         UiSession.Run(() =>
         {
             var editor = new EditorHarness(Lines);
             var ui = new LanguageUi(editor.Editor, Requests(signature: (_, _) => Task.FromResult<SignatureInfo?>(
-                new SignatureInfo(editor.Session.Document.Version.Value, "f(a, bc)", start, length))));
+                Signature(editor, json))));
 
             Settle(ui.RequestSignatureAsync(CancellationToken.None));
 
@@ -137,7 +171,7 @@ public sealed class LanguageUiTests
         {
             var editor = new EditorHarness(Lines);
             var ui = new LanguageUi(editor.Editor, Requests());
-            ui.ShowDiagnostics(Sample());
+            ui.ShowDiagnostics(Diagnostics(editor, Sample));
 
             ui.Diagnostics.List.SelectedIndex = 0;
 
@@ -149,17 +183,17 @@ public sealed class LanguageUiTests
     }
 
     [TestMethod]
-    public void Diagnostics_RangePastTheEnd_ClampsToTheLastLine()
+    public void Diagnostics_RangePastTheLineEnd_StaysOnItsLine()
     {
         UiSession.Run(() =>
         {
             var editor = new EditorHarness(Lines);
             var ui = new LanguageUi(editor.Editor, Requests());
-            ui.ShowDiagnostics([new DiagnosticEntry(DiagnosticSeverity.Error, "stale", 9, 1, 9, 5)]);
+            ui.ShowDiagnostics(Diagnostics(editor, """{"uri":"file:///main.rs","diagnostics":[{"range":{"start":{"line":0,"character":40},"end":{"line":0,"character":50}},"severity":1,"message":"stale"}]}"""));
 
             ui.Diagnostics.List.SelectedIndex = 0;
 
-            Assert.AreEqual(new TextSelection(8, 12), editor.Session.Selection, "line 9 is the last line, 'three'");
+            Assert.AreEqual(new TextSelection(3, 3), editor.Session.Selection, "the columns clamp to the end of line 1, 'one'");
             editor.Close();
         });
     }
@@ -175,7 +209,7 @@ public sealed class LanguageUiTests
         {
             var editor = new EditorHarness(Lines);
             var ui = new LanguageUi(editor.Editor, Requests());
-            ui.ShowDiagnostics(Sample());
+            ui.ShowDiagnostics(Diagnostics(editor, Sample));
 
             ui.Diagnostics.Filter.SelectedIndex = filter;
 
@@ -192,7 +226,7 @@ public sealed class LanguageUiTests
             var editor = new EditorHarness(Lines);
             var ui = new LanguageUi(editor.Editor, Requests());
 
-            ui.ShowDiagnostics(Sample());
+            ui.ShowDiagnostics(Diagnostics(editor, Sample));
 
             CollectionAssert.AreEqual(new[] { 1 }, editor.Editor.Markers.Lines(MarkerKind.Error).ToArray());
             CollectionAssert.AreEqual(new[] { 0 }, editor.Editor.Markers.Lines(MarkerKind.Warning).ToArray());
@@ -201,14 +235,26 @@ public sealed class LanguageUiTests
         });
     }
 
-    /// <summary>Errors on line 2, a warning on line 1, information on line 3 and a hint on line 1 (for filters and markers).</summary>
-    private static List<DiagnosticEntry> Sample() =>
-    [
-        new DiagnosticEntry(DiagnosticSeverity.Error, "bad", 2, 2, 2, 4),
-        new DiagnosticEntry(DiagnosticSeverity.Warning, "careful", 1, 1, 1, 2),
-        new DiagnosticEntry(DiagnosticSeverity.Information, "note", 3, 1, 3, 2),
-        new DiagnosticEntry(DiagnosticSeverity.Hint, "hint", 1, 1, 1, 2),
-    ];
+    /// <summary>The publishDiagnostics params: error on line 2, warning on line 1, information on line 3, hint on line 1.</summary>
+    private const string Sample =
+        """{"uri":"file:///main.rs","diagnostics":[{"range":{"start":{"line":1,"character":1},"end":{"line":1,"character":3}},"severity":1,"message":"bad"},""" +
+        """{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"severity":2,"message":"careful"},""" +
+        """{"range":{"start":{"line":2,"character":0},"end":{"line":2,"character":1}},"severity":3,"message":"note"},""" +
+        """{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"severity":4,"message":"hint"}]}""";
+
+    private static JsonElement Json(string text) => JsonSerializer.Deserialize<JsonElement>(text);
+
+    private static CompletionList Completion(EditorHarness editor, int offset, string json) =>
+        LanguageFeatures.ParseCompletion(editor.Session.Document, offset, PositionEncoding.Utf16, Json(json)).Value;
+
+    private static HoverInfo? Hover(EditorHarness editor, string json) =>
+        LanguageFeatures.ParseHover(editor.Session.Document, Json(json)).Value;
+
+    private static SignatureInfo? Signature(EditorHarness editor, string json) =>
+        LanguageFeatures.ParseSignatureHelp(editor.Session.Document, Json(json)).Value;
+
+    private static IReadOnlyList<DiagnosticEntry> Diagnostics(EditorHarness editor, string json) =>
+        LanguageFeatures.ParseDiagnostics(editor.Session.Document, PositionEncoding.Utf16, Json(json)).Value;
 
     private static LanguageUiRequests Requests(
         Func<int, CancellationToken, Task<CompletionList?>>? complete = null,

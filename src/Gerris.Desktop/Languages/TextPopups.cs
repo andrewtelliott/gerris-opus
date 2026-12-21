@@ -6,6 +6,7 @@ using Avalonia.Media;
 using AvaloniaEdit;
 using AvaloniaEdit.Rendering;
 using Gerris.Desktop.Editing;
+using Gerris.Languages.Lsp;
 
 namespace Gerris.Desktop.Languages;
 
@@ -45,13 +46,13 @@ internal sealed class HoverPopup : Popup
         editor.TextArea.Caret.PositionChanged += (_, _) => Close();
     }
 
-    /// <summary>Shows <paramref name="info"/>'s text under its offset.</summary>
-    public void Show(HoverInfo info)
+    /// <summary>Shows <paramref name="info"/>'s text under <paramref name="offset"/>, the offset it was requested at.</summary>
+    public void Show(HoverInfo info, int offset)
     {
         ArgumentNullException.ThrowIfNull(info);
         Text = info.Text;
         _text.Text = Text;
-        var point = EditorPlacement.At(_editor, info.Offset);
+        var point = EditorPlacement.At(_editor, offset);
         HorizontalOffset = point.X;
         VerticalOffset = point.Y;
         if (!IsOpen)
@@ -92,8 +93,8 @@ internal sealed class SignaturePopup : Popup
     {
         ArgumentNullException.ThrowIfNull(info);
         var label = info.Label;
-        var start = Math.Clamp(info.ActiveStart, 0, label.Length);
-        var end = Math.Clamp(info.ActiveStart + info.ActiveLength, start, label.Length);
+        var start = Math.Clamp(info.ActiveParameter.Start, 0, label.Length);
+        var end = Math.Clamp(info.ActiveParameter.End, start, label.Length);
         Label = label;
         ActiveText = label[start..end];
         _text.Inlines = new InlineCollection
