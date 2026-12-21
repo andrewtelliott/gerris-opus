@@ -126,7 +126,12 @@ public static class Program
                 var session = new Gerris.Mcp.McpSession(engine, new McpSessionOptions(root.Path.Value, options.Profile));
                 try
                 {
-                    await ServeStdioAsync(session, registry, stop.Token).ConfigureAwait(false);
+                    var output = new TransportOutputStream(Console.OpenStandardOutput(), () =>
+                    {
+                        exitCode = 1;
+                        stop.Cancel();
+                    });
+                    await ServeStdioAsync(session, registry, output, stop.Token).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -171,9 +176,9 @@ public static class Program
         Environment.Exit(1);
     }
 
-    private static async Task ServeStdioAsync(Gerris.Mcp.McpSession session, McpToolRegistry registry, CancellationToken cancellationToken)
+    private static async Task ServeStdioAsync(Gerris.Mcp.McpSession session, McpToolRegistry registry, Stream output, CancellationToken cancellationToken)
     {
-        await using var server = McpServerFactory.Create(session, registry, Console.OpenStandardInput(), Console.OpenStandardOutput());
+        await using var server = McpServerFactory.Create(session, registry, Console.OpenStandardInput(), output);
         await server.RunAsync(cancellationToken).ConfigureAwait(false);
     }
 

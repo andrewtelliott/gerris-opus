@@ -264,6 +264,7 @@ public sealed class DocumentRegistry
             return OperationResult<OpenDocument>.Failure(relocated.Error);
         }
 
+        // Relocate returns success only after the action succeeded, and the action assigns savedPoint on that path.
         Saved?.Invoke(open, savedPoint!);
         return OperationResult.Success(open);
     }

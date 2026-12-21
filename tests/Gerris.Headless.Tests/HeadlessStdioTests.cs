@@ -274,6 +274,8 @@ public sealed class HeadlessStdioTests
             var server = await StartLanguageServerAsync(client, host.Id, cts.Token);
 
             // Closing the read end makes the host's next response fail to write: a transport error, not a clean EOF.
+            // The client's reader must stop first: a pending read keeps the pipe open, so the write would never fail.
+            await client.DisposeAsync();
             host.StandardOutput.BaseStream.Close();
             await host.StandardInput.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"tools/list\"}".AsMemory(), cts.Token);
             await host.StandardInput.FlushAsync(cts.Token);
@@ -466,6 +468,42 @@ public sealed class HeadlessStdioTests
         var stderr = host.StandardError.ReadToEnd();
         Assert.AreEqual(1, host.ExitCode);
         StringAssert.Contains(stderr, "already open in the desktop host");
+    }
+
+    [TestMethod]
+    public void Output_HeadlessFolderAndDeps_ContainNoAvaloniaOrSkia()
+    {
+        var folder = Path.GetDirectoryName(typeof(Program).Assembly.Location)!;
+        var files = Directory.GetFiles(folder).Select(Path.GetFileName).ToArray();
+        var deps = Directory.GetFiles(folder, "*.deps.json").Select(File.ReadAllText).ToArray();
+
+        Assert.IsFalse(files.Any(name => name!.Contains("Avalonia", StringComparison.OrdinalIgnoreCase) || name.Contains("Skia", StringComparison.OrdinalIgnoreCase)), string.Join(", ", files));
+        Assert.IsFalse(deps.Any(text => text.Contains("Avalonia", StringComparison.OrdinalIgnoreCase) || text.Contains("Skia", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [TestMethod]
+    public async Task Stdio_RunningHost_MapsNoAvaloniaOrSkia()
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            Assert.Inconclusive("The loaded-image check uses lsof and runs on macOS only.");
+        }
+
+        using var temp = TempWorkspace.Create();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost("--data-dir", temp.PathOf("data"), "--stdio");
+        try
+        {
+            using var lsof = Process.Start(new ProcessStartInfo("lsof") { ArgumentList = { "-p", host.Id.ToString() }, RedirectStandardOutput = true })!;
+            var listing = await lsof.StandardOutput.ReadToEndAsync(cts.Token);
+            await lsof.WaitForExitAsync(cts.Token);
+
+            Assert.IsFalse(listing.Contains("Avalonia", StringComparison.OrdinalIgnoreCase) || listing.Contains("Skia", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            Stop(host);
+        }
     }
 
     /// <summary>Starts the built host with the same runtime that runs the tests; stdout and stderr are the pipes.</summary>

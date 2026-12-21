@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.Globalization;
 using Gerris.Engine;
 using Gerris.TestKit;
 
@@ -17,34 +17,36 @@ public sealed class HeadlessEngineShutdownTests
         temp.WriteText(
             "proj/.gerris/execution.json",
             "{ \"version\": 1, \"commands\": [ { \"id\": \"app\", \"kind\": \"run\", \"description\": \"app\", \"executable\": "
-            + executable + ", \"args\": [\"sleep-forever\"] } ] }");
+            + executable + ", \"args\": [\"pid\", \"sleep-forever\"] } ] }");
 
         var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DataDirectory: temp.PathOf("data")));
-        var before = HeadlessStdioTests.ChildProcessIds(Environment.ProcessId);
         engine.Trust!.Grant(engine.Workspaces.Open(project).Value.Root);
         var started = engine.Execution!.StartDeclared("app");
         Assert.IsTrue(started.IsSuccess);
 
-        var child = AwaitNewChild(before);
+        var child = AwaitPidOutput(started.Value);
         engine.Dispose();
 
         Assert.IsFalse(HeadlessStdioTests.IsAlive(child));
     }
 
-    private static int AwaitNewChild(IReadOnlyList<int> before)
+    /// <summary>The run prints its own pid first; reads it from the retained output (bounded wait).</summary>
+    private static int AwaitPidOutput(Gerris.Tools.Execution.ExecutionOperation operation)
     {
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
         while (DateTime.UtcNow < deadline)
         {
-            var added = HeadlessStdioTests.ChildProcessIds(Environment.ProcessId).Except(before).ToArray();
-            if (added.Length > 0)
+            foreach (var entry in operation.Snapshot().Output.Entries)
             {
-                return added[0];
+                if (int.TryParse(entry.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var pid))
+                {
+                    return pid;
+                }
             }
 
             Thread.Sleep(TimeSpan.FromMilliseconds(20));
         }
 
-        throw new TimeoutException("The started process never appeared as a child.");
+        throw new TimeoutException("The started process never printed its pid.");
     }
 }
