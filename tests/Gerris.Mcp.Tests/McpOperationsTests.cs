@@ -175,6 +175,98 @@ public sealed class McpOperationsTests
         Assert.AreNotEqual(first, second);
     }
 
+    [TestMethod]
+    public async Task Start_AtCapWithCompleted_EvictsOldestCompleted()
+    {
+        var time = new FakeTimeProvider();
+        var operations = new McpOperations(time, Retention);
+        var ids = new List<string>();
+        for (var i = 0; i < McpOperations.MaxOperations; i++)
+        {
+            ids.Add(operations.Start("owner", _ => Task.FromResult(Payload(i))).Value);
+            await operations.WaitAsync("owner", ids[^1], Guard());
+            time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        var started = operations.Start("owner", _ => Task.FromResult(Payload(-1)));
+
+        Assert.IsTrue(started.IsSuccess);
+        Assert.AreEqual(ErrorCodes.NotFound, operations.Poll("owner", ids[0]).Error!.Code);
+        Assert.AreEqual(McpOperationState.Completed, operations.Poll("owner", ids[^1]).Value.State);
+    }
+
+    [TestMethod]
+    public async Task Cancel_CallbackReentersRegistry_CompletesWithoutDeadlock()
+    {
+        var operations = new McpOperations(new FakeTimeProvider(), Retention);
+        var reentered = new TaskCompletionSource<McpOperationState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var id = string.Empty;
+        var started = operations.Start("owner", ct =>
+        {
+            ct.Register(() => reentered.SetResult(operations.Poll("owner", id).Value.State));
+            return new TaskCompletionSource<CallToolResult>().Task.WaitAsync(ct);
+        });
+        id = started.Value;
+
+        // Run Cancel off the test thread: a deadlock would otherwise hang the test instead of failing it.
+        await Task.Run(() => operations.Cancel("owner", id)).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.AreEqual(McpOperationState.Running, await reentered.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        await operations.WaitAsync("owner", id, Guard());
+    }
+
+    [TestMethod]
+    public async Task CancelOwner_OwnersOperations_CancelsAndForgetsOnlyThatOwner()
+    {
+        var operations = new McpOperations(new FakeTimeProvider(), Retention);
+        var gate = new TaskCompletionSource<CallToolResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mine = operations.Start("alice", ct =>
+        {
+            ct.Register(() => cancelled.SetResult());
+            return gate.Task.WaitAsync(ct);
+        }).Value;
+        var theirs = operations.Start("bob", ct => gate.Task.WaitAsync(ct)).Value;
+
+        operations.CancelOwner("alice");
+
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.AreEqual(ErrorCodes.NotFound, operations.Poll("alice", mine).Error!.Code);
+        Assert.AreEqual(McpOperationState.Running, operations.Poll("bob", theirs).Value.State);
+        gate.SetResult(Payload(1));
+    }
+
+    [TestMethod]
+    public async Task Dispose_RunningWork_CancelsItAndStartReturnsInvalidState()
+    {
+        var operations = new McpOperations(new FakeTimeProvider(), Retention);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<CallToolResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        operations.Start("owner", ct =>
+        {
+            ct.Register(() => cancelled.SetResult());
+            return gate.Task.WaitAsync(ct);
+        });
+
+        operations.Dispose();
+
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var rejected = operations.Start("owner", _ => Task.FromResult(Payload(2)));
+        Assert.AreEqual(ErrorCodes.InvalidState, rejected.Error!.Code);
+    }
+
+    [TestMethod]
+    public async Task Start_ResultOverPageBudget_EndsAsLimitExceededToolError()
+    {
+        var operations = new McpOperations(new FakeTimeProvider(), Retention);
+        var oversized = new PagedItem(1, new string('x', McpPaging.MaxPageBytes));
+        var id = operations.Start("owner", _ => Task.FromResult(McpResults.Success(oversized, McpPagingTestJson.Default.PagedItem))).Value;
+
+        var status = await operations.WaitAsync("owner", id, Guard());
+
+        Assert.AreEqual(McpOperationState.Completed, status.Value.State);
+        Assert.IsTrue(status.Value.Result!.IsError ?? false);
+    }
+
     private static CancellationToken Guard() => new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token;
 
     private static CallToolResult Payload(int id) => McpResults.Success(new PagedItem(id, "x"), McpPagingTestJson.Default.PagedItem);

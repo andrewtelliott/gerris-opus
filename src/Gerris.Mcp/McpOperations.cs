@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
+using System.Text;
 using Gerris.Core.Results;
 using ModelContextProtocol.Protocol;
 
@@ -35,11 +36,21 @@ public sealed record McpOperationStatus(string Id, McpOperationState State, Call
 /// </para>
 /// <para>
 /// A completed operation is kept for <c>completedRetention</c>, measured on the injected <see cref="TimeProvider"/>,
-/// and then forgotten. A running operation is never evicted. At most <see cref="MaxOperations"/> are kept; starting
-/// more is <c>limit_exceeded</c> until completed operations expire.
+/// and then forgotten. A running operation is never evicted. At most <see cref="MaxOperations"/> are kept; when the
+/// registry is full, the oldest completed operation is forgotten to make room. Only when every kept operation is
+/// running is starting another <c>limit_exceeded</c>.
+/// </para>
+/// <para>
+/// A result larger than <see cref="McpPaging.MaxPageBytes"/> of text is replaced by a <c>limit_exceeded</c> tool
+/// error when the work ends, so retained memory per operation is bounded. Results are built with
+/// <see cref="McpResults"/>, which writes the same JSON into the text block that the structured content carries.
+/// </para>
+/// <para>
+/// <see cref="CancelOwner"/> cancels and forgets everything one owner holds; <see cref="Dispose"/> does the same for
+    /// the whole registry, after which <see cref="Start"/> returns <c>invalid_state</c>.
 /// </para>
 /// </remarks>
-public sealed class McpOperations
+public sealed class McpOperations : IDisposable
 {
     /// <summary>Most operations kept at once, running or completed.</summary>
     public const int MaxOperations = 256;
@@ -50,6 +61,7 @@ public sealed class McpOperations
     private readonly TimeSpan _completedRetention;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private bool _disposed;
 
     /// <param name="time">The clock for retention. Tests inject a fake clock.</param>
     /// <param name="completedRetention">How long a completed operation remains readable; not negative.</param>
@@ -68,7 +80,11 @@ public sealed class McpOperations
     /// Runs <paramref name="work"/> in the background and returns its ID. <paramref name="work"/> receives the
     /// operation's cancellation token; a throw ends the operation as <see cref="McpOperationState.Failed"/>.
     /// </summary>
-    /// <returns><c>limit_exceeded</c> when <see cref="MaxOperations"/> operations are kept and none has expired.</returns>
+    /// <remarks>
+    /// The result is bounded: text over <see cref="McpPaging.MaxPageBytes"/> ends the operation as a
+    /// <c>limit_exceeded</c> tool error instead of retaining it.
+    /// </remarks>
+    /// <returns><c>limit_exceeded</c> when <see cref="MaxOperations"/> operations are running; <c>invalid_state</c> after <see cref="Dispose"/>.</returns>
     public OperationResult<string> Start(string owner, Func<CancellationToken, Task<CallToolResult>> work)
     {
         ArgumentException.ThrowIfNullOrEmpty(owner);
@@ -77,10 +93,15 @@ public sealed class McpOperations
         var entry = new Entry(owner);
         lock (_gate)
         {
-            Sweep();
-            if (_entries.Count >= MaxOperations)
+            if (_disposed)
             {
-                return OperationResult<string>.Failure(ErrorCodes.LimitExceeded, $"At most {MaxOperations} operations are kept; wait for running ones or for completed ones to expire.");
+                return OperationResult<string>.Failure(ErrorCodes.InvalidState, "The operations registry is disposed.");
+            }
+
+            Sweep();
+            if (_entries.Count >= MaxOperations && !EvictOldestCompleted())
+            {
+                return OperationResult<string>.Failure(ErrorCodes.LimitExceeded, $"At most {MaxOperations} operations are running; wait for one to finish.");
             }
 
             _entries.Add(id, entry);
@@ -109,6 +130,8 @@ public sealed class McpOperations
     /// </summary>
     public OperationResult<McpOperationStatus> Cancel(string owner, string id)
     {
+        CancellationTokenSource? toCancel = null;
+        McpOperationStatus snapshot;
         lock (_gate)
         {
             Sweep();
@@ -119,10 +142,74 @@ public sealed class McpOperations
 
             if (entry.State == McpOperationState.Running)
             {
-                entry.Cancellation.Cancel();
+                toCancel = entry.Cancellation;
             }
 
-            return OperationResult.Success(Snapshot(id, entry));
+            snapshot = Snapshot(id, entry);
+        }
+
+        // Outside the lock: cancellation callbacks run synchronously here and may call back into this registry.
+        toCancel?.Cancel();
+        return OperationResult.Success(snapshot);
+    }
+
+    /// <summary>
+    /// Cancels every running operation of <paramref name="owner"/> and forgets all of its operations. A forgotten
+    /// operation's ID is <c>not_found</c> from then on; its work still observes the cancellation.
+    /// </summary>
+    public void CancelOwner(string owner)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(owner);
+        List<CancellationTokenSource> running = [];
+        lock (_gate)
+        {
+            foreach (var id in _entries.Where(pair => pair.Value.Owner == owner).Select(pair => pair.Key).ToArray())
+            {
+                var entry = _entries[id];
+                if (entry.State == McpOperationState.Running)
+                {
+                    running.Add(entry.Cancellation);
+                }
+
+                _entries.Remove(id);
+            }
+        }
+
+        foreach (var source in running)
+        {
+            source.Cancel();
+        }
+    }
+
+    /// <summary>
+    /// Cancels every running operation and forgets all of them. Waits already in progress still complete with the
+    /// status the operation reaches. Starting afterwards throws.
+    /// </summary>
+    public void Dispose()
+    {
+        List<CancellationTokenSource> running = [];
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            foreach (var entry in _entries.Values)
+            {
+                if (entry.State == McpOperationState.Running)
+                {
+                    running.Add(entry.Cancellation);
+                }
+            }
+
+            _entries.Clear();
+        }
+
+        foreach (var source in running)
+        {
+            source.Cancel();
         }
     }
 
@@ -153,6 +240,10 @@ public sealed class McpOperations
         try
         {
             result = await work(entry.Cancellation.Token).ConfigureAwait(false);
+            if (result is not null && TextBytes(result) > McpPaging.MaxPageBytes)
+            {
+                result = McpResults.Failure(new OperationError(ErrorCodes.LimitExceeded, $"The result is larger than {McpPaging.MaxPageBytes} bytes; page it through a paged tool."));
+            }
         }
         catch (OperationCanceledException) when (entry.Cancellation.IsCancellationRequested)
         {
@@ -169,11 +260,37 @@ public sealed class McpOperations
             entry.State = state;
             entry.Result = result;
             entry.CompletedAt = _time.GetUtcNow();
-            entry.Cancellation.Dispose();
         }
 
         entry.Done.SetResult();
     }
+
+    /// <summary>Forgets the oldest completed operation to make room at the cap. Called under the lock.</summary>
+    private bool EvictOldestCompleted()
+    {
+        string? oldest = null;
+        var oldestAt = DateTimeOffset.MaxValue;
+        foreach (var (id, entry) in _entries)
+        {
+            if (entry.State != McpOperationState.Running && entry.CompletedAt < oldestAt)
+            {
+                oldest = id;
+                oldestAt = entry.CompletedAt;
+            }
+        }
+
+        if (oldest is null)
+        {
+            return false;
+        }
+
+        _entries.Remove(oldest);
+        return true;
+    }
+
+    /// <summary>Text bytes of a result, as the client receives them.</summary>
+    private static int TextBytes(CallToolResult result) =>
+        result.Content.OfType<TextContentBlock>().Sum(block => Encoding.UTF8.GetByteCount(block.Text));
 
     /// <summary>Forgets completed operations past their retention. Called under the lock.</summary>
     private void Sweep()
@@ -221,6 +338,10 @@ public sealed class McpOperations
     {
         public string Owner { get; } = owner;
 
+        /// <summary>
+        /// Never disposed: cancellation is signalled outside the lock, so it can race the work's completion. The source
+        /// holds no timer or wait handle, so the GC reclaims it.
+        /// </summary>
         public CancellationTokenSource Cancellation { get; } = new();
 
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

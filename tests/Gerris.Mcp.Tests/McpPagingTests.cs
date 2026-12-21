@@ -145,6 +145,31 @@ public sealed class McpPagingTests
     }
 
     [TestMethod]
+    public void Text_UnpairedSurrogates_PagesTerminateAsReplacementCharacters()
+    {
+        // Lone high and low surrogates, each next to characters that cannot complete a pair.
+        var text = string.Concat(Enumerable.Repeat("a\uD800b\uDC00\uDBFF", 30_000));
+        var expected = string.Concat(Enumerable.Repeat("a\uFFFDb\uFFFD\uFFFD", 30_000));
+        var pieces = new StringBuilder();
+        string? cursor = null;
+        var pages = 0;
+        do
+        {
+            var page = McpPaging.Text(text, "v1", cursor);
+            Assert.IsTrue(page.IsSuccess);
+            AssertWithinCap(page.Value);
+            Assert.IsTrue(page.Value.Text.Length > 0, "Every page must make progress.");
+            pieces.Append(page.Value.Text);
+            cursor = page.Value.NextCursor;
+            pages++;
+        }
+        while (cursor is not null && pages < 1_000);
+
+        Assert.IsNull(cursor, "Paging must terminate.");
+        Assert.AreEqual(expected, pieces.ToString());
+    }
+
+    [TestMethod]
     public void Text_CursorFromAnotherVersion_ReturnsStaleVersion()
     {
         var text = new string('a', 100_000);

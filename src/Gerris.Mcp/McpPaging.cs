@@ -105,7 +105,8 @@ public static class McpPaging
 
     /// <summary>
     /// The slice of <paramref name="text"/> that starts at <paramref name="cursor"/> (null: the start), as much as fits
-    /// the payload budget once JSON-escaped. A slice always ends on a code point boundary.
+    /// the payload budget once JSON-escaped. A slice always ends on a code point boundary. Each unpaired surrogate is
+    /// returned as U+FFFD, one character for one, so cursor offsets still index the original text.
     /// </summary>
     /// <param name="version">Identifies the content <paramref name="text"/> comes from; a cursor from another version is stale.</param>
     public static OperationResult<McpTextPage> Text(string text, string version, string? cursor)
@@ -124,10 +125,11 @@ public static class McpPaging
             return OperationResult<McpTextPage>.Failure(ErrorCodes.InvalidArgument, MalformedCursor);
         }
 
-        var rest = text.AsSpan(offset);
-        var take = FitPrefix(rest, PayloadBytes);
+        // A page takes at most PayloadBytes + 1 characters; the extra one keeps every cut inside the window.
+        var window = Sanitized(text.AsSpan(offset, Math.Min(text.Length - offset, PayloadBytes + 2)));
+        var take = FitPrefix(window, PayloadBytes);
         var next = offset + take < text.Length ? EncodeCursor(TextKind, version, offset + take) : null;
-        return OperationResult.Success(new McpTextPage(rest[..take].ToString(), next));
+        return OperationResult.Success(new McpTextPage(window[..take], next));
     }
 
     /// <summary>
@@ -158,6 +160,25 @@ public static class McpPaging
     /// <summary>Moves a cut that would separate a surrogate pair back in front of its high surrogate.</summary>
     private static int Aligned(ReadOnlySpan<char> rest, int length) =>
         length > 0 && length < rest.Length && char.IsHighSurrogate(rest[length - 1]) ? length - 1 : length;
+
+    /// <summary>Copies <paramref name="value"/> with each unpaired surrogate replaced by U+FFFD, so it can be encoded as UTF-8.</summary>
+    private static string Sanitized(ReadOnlySpan<char> value)
+    {
+        var chars = value.ToArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (char.IsHighSurrogate(chars[i]) && i + 1 < chars.Length && char.IsLowSurrogate(chars[i + 1]))
+            {
+                i++;
+            }
+            else if (char.IsSurrogate(chars[i]))
+            {
+                chars[i] = '\uFFFD';
+            }
+        }
+
+        return new string(chars);
+    }
 
     private static int JsonEscapedBytes(ReadOnlySpan<char> value) => JsonEncodedText.Encode(value, Encoder).EncodedUtf8Bytes.Length;
 
