@@ -47,6 +47,9 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private Running? _running;
     private OperationError? _failure;
     private (ServerConnection Connection, OperationError Error)? _closed;
+
+    /// <summary>The connection this session is shutting down: its close is expected and its teardown retires it.</summary>
+    private ServerConnection? _retiring;
     private readonly TimeProvider _time;
     private DateTimeOffset _lastActivity;
     private bool _disposed;
@@ -253,6 +256,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
 
                 running = current;
                 _running = null;
+                _retiring = running.Connection;
                 documents = _documents.Values.ToList();
             }
 
@@ -293,6 +297,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
                 _disposed = true;
                 running = _running;
                 _running = null;
+                _retiring = running?.Connection;
                 tracked = _documents.Values.ToList();
                 _documents.Clear();
             }
@@ -306,7 +311,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
             {
                 await running.Client.ShutdownAsync(ShutdownTimeout).ConfigureAwait(false);
                 await running.Client.DisposeAsync().ConfigureAwait(false);
-                running.Connection.Release();
+                running.Connection.Retire();
             }
         }
         finally
@@ -414,9 +419,11 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private void OnClosed(ServerConnection connection, OperationError error)
     {
         List<Tracked> tracked = [];
+        bool retiring;
         lock (_gate)
         {
             _closed = (connection, error);
+            retiring = _retiring == connection;
             if (_running?.Connection == connection)
             {
                 _running = null;
@@ -430,7 +437,12 @@ public sealed class LanguageServerSession : IAsyncDisposable
             document.Sync.Detach();
         }
 
-        connection.Release();
+        // A retiring connection is given back by its teardown, which retires it. Releasing it here first would
+        // return a dying server to its host as a live one.
+        if (!retiring)
+        {
+            connection.Release();
+        }
     }
 
     private void OnNotification(ServerConnection connection, JsonRpcNotification notification)
@@ -477,7 +489,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
         }
 
         await running.Client.DisposeAsync().ConfigureAwait(false);
-        running.Connection.Release();
+        running.Connection.Retire();
     }
 
     private OperationResult<T> Record<T>(OperationError error)
@@ -527,7 +539,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
             }
 
             var process = lease.Value.Process;
-            return OperationResult.Success(new ServerConnection(process.StandardOutput, process.StandardInput, lease.Value.Dispose));
+            return OperationResult.Success(new ServerConnection(process.StandardOutput, process.StandardInput, lease.Value.Dispose, lease.Value.Retire));
         };
     }
 
@@ -535,7 +547,8 @@ public sealed class LanguageServerSession : IAsyncDisposable
     /// <param name="FromServer">Read by the client: the server's standard output.</param>
     /// <param name="ToServer">Written by the client: the server's standard input.</param>
     /// <param name="Release">Gives the server back; may be called more than once.</param>
-    internal sealed record ServerConnection(Stream FromServer, Stream ToServer, Action Release);
+    /// <param name="Retire">Gives the server back after its shutdown was requested: the host never hands it out again.</param>
+    internal sealed record ServerConnection(Stream FromServer, Stream ToServer, Action Release, Action Retire);
 
     /// <summary>The server that is running: its connection and the client over it.</summary>
     private sealed record Running(ServerConnection Connection, LspClient Client);

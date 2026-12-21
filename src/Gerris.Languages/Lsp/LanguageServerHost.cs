@@ -47,6 +47,18 @@ public sealed class LanguageServerLease : IDisposable
             _host.Release(run);
         }
     }
+
+    /// <summary>
+    /// Gives the lease back once the server has been told to shut down. The server is stopped: no later acquire is handed
+    /// this process, and its exit is expected, so it does not count as a crash. The next acquire starts a fresh process.
+    /// </summary>
+    public void Retire()
+    {
+        if (Interlocked.Exchange(ref _run, null) is { } run)
+        {
+            _host.Release(run, retire: true);
+        }
+    }
 }
 
 /// <summary>
@@ -189,11 +201,16 @@ public sealed class LanguageServerHost : IAsyncDisposable, IDisposable
     /// <summary>Blocks until every process tree has exited.</summary>
     public void Dispose() => Shutdown().GetAwaiter().GetResult();
 
-    internal void Release(Run run)
+    internal void Release(Run run, bool retire = false)
     {
         LanguageServerProcess? finished;
         lock (_gate)
         {
+            if (retire && run.Server.Run == run)
+            {
+                Detach(run);
+            }
+
             if (--run.Leases > 0)
             {
                 return;
