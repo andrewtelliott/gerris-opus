@@ -199,7 +199,7 @@ public sealed class HeadlessStdioTests
     {
         var journal = Path.Combine(dataDirectory, "recovery");
         while (!Directory.Exists(journal) ||
-               !Directory.EnumerateFiles(journal, "*.gerris-recovery").Any(file => File.ReadAllBytes(file).AsSpan().IndexOf(text) >= 0))
+               !Directory.EnumerateFiles(journal, "*.gerris-recovery", SearchOption.AllDirectories).Any(file => File.ReadAllBytes(file).AsSpan().IndexOf(text) >= 0))
         {
             await Task.Delay(50, token);
         }

@@ -32,7 +32,7 @@ public sealed class EngineRecoveryTests
     }
 
     [TestMethod]
-    public void Engine_SecondEngineOnSameDataDirectory_HasNoJournalAndLeavesLiveSessionAlone()
+    public void Engine_SecondEngineOnSameDataDirectory_HasItsOwnJournalAndLeavesLiveSessionAlone()
     {
         using var temp = TempWorkspace.Create();
         temp.WriteText("proj/a.txt", "on disk");
@@ -45,8 +45,9 @@ public sealed class EngineRecoveryTests
 
         using (var second = HeadlessHost.CreateEngine(data))
         {
-            Assert.IsNull(second.Recovery);
-            Assert.AreEqual(ErrorCodes.Conflict, second.RecoveryError!.Code);
+            Assert.IsNull(second.RecoveryError);
+            Assert.IsNotNull(second.Recovery);
+            Assert.AreEqual(0, second.Recovery.Recoverable.Count);
         }
 
         Assert.AreEqual(1, EntryFiles(data).Length);
@@ -88,6 +89,6 @@ public sealed class EngineRecoveryTests
     private static string[] EntryFiles(string data)
     {
         var directory = Path.Combine(data, "recovery");
-        return Directory.Exists(directory) ? Directory.GetFiles(directory, "*.gerris-recovery") : [];
+        return Directory.Exists(directory) ? Directory.GetFiles(directory, "*.gerris-recovery", SearchOption.AllDirectories) : [];
     }
 }

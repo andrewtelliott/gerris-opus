@@ -149,8 +149,7 @@ public sealed class GerrisEngine : IDisposable
 
     /// <summary>
     /// Unsaved text of open documents, kept under the data directory so a crash does not lose it. Null without a data
-    /// directory, or when <see cref="RecoveryError"/> says the directory is in use by another running session (that
-    /// session owns the journal; this engine must not claim its entries as a crash).
+    /// directory, or when <see cref="RecoveryError"/> says the journal could not be opened.
     /// </summary>
     public RecoveryJournal? Recovery { get; }
 
