@@ -151,11 +151,38 @@ public sealed class McpNavigationToolsTests
         var item = Structured(result).GetProperty("items")[0];
         Assert.IsTrue(item.GetProperty("isExternal").GetBoolean());
         Assert.IsFalse(Structured(result).GetRawText().Contains("elsewhere", StringComparison.Ordinal));
+        Assert.IsTrue(item.GetProperty("start").GetProperty("characterUnknown").GetBoolean());
     }
 
-    private static void WriteUserLanguage(TempWorkspace temp)
+    [TestMethod]
+    public async Task FindDefinition_Utf8Server_ReportsUtf16Columns()
     {
-        var server = $", \"languageServer\": {{ \"command\": {JsonSerializer.Serialize(FakeProcess.ExecutablePath)}, \"args\": [\"lsp:demoItem\"] }}";
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.demo", "é😀x\n");
+        temp.CreateDirectory("data");
+        WriteUserLanguage(temp, "demoUtf8");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DataDirectory: temp.PathOf("data")));
+        var workspace = engine.Workspaces.Open(temp.PathOf("proj"), watch: false).Value!;
+        Assert.IsTrue(engine.Trust!.Grant(workspace.Root).IsSuccess);
+        Assert.IsTrue(workspace.Documents.Open("a.demo").IsSuccess);
+        var session = new McpSession(engine, new McpSessionOptions(temp.PathOf("proj"), McpProfile.Programmer));
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var result = await client.CallToolAsync("find_definition", Args(workspaceId, "a.demo", ("position", 3)), cancellationToken: cts.Token);
+
+        Assert.IsFalse(result.IsError == true);
+        var item = Structured(result).GetProperty("items")[0];
+        // The server counts UTF-8 bytes: its "x" is at bytes 6 to 7, which is UTF-16 columns 3 to 4 after "é😀".
+        Assert.AreEqual(3, item.GetProperty("start").GetProperty("character").GetInt32());
+        Assert.AreEqual(4, item.GetProperty("end").GetProperty("character").GetInt32());
+        Assert.IsFalse(item.GetProperty("start").GetProperty("characterUnknown").GetBoolean());
+    }
+
+    private static void WriteUserLanguage(TempWorkspace temp, string label = "demoItem")
+    {
+        var server = $", \"languageServer\": {{ \"command\": {JsonSerializer.Serialize(FakeProcess.ExecutablePath)}, \"args\": [\"lsp:{label}\"] }}";
         temp.WriteText("data/languages/demo.json", $"{{ \"id\": \"demo\", \"name\": \"Demo\", \"extensions\": [\".demo\"]{server} }}");
         temp.WriteText("data/languages/demo.tmLanguage.json", """{ "scopeName": "source.demo", "patterns": [] }""");
     }

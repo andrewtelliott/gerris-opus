@@ -114,18 +114,23 @@ internal static class LanguageTools
             LanguageJsonContext.Default.SymbolResult);
     }
 
-    private static ValueTask<CallToolResult> DiagnosticsBody(DiagnosticArgs args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, CancellationToken cancellationToken)
+    private static async ValueTask<CallToolResult> DiagnosticsBody(DiagnosticArgs args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, CancellationToken cancellationToken)
     {
         var version = document.Document.Version.Value;
-        var items = LanguageFeatures.ServerDiagnosticsOf(session, document.Location.Absolute);
-        var page = McpPaging.Items(items, version.ToString(CultureInfo.InvariantCulture), args.Cursor, LanguageJsonContext.Default.ServerDiagnostic);
-        if (!page.IsSuccess)
+        var diagnostics = await LanguageFeatures.DiagnosticsAsync(session, document.Document, document.Location.Absolute, cancellationToken).ConfigureAwait(false);
+        if (!diagnostics.IsSuccess)
         {
-            return ValueTask.FromResult(McpResults.Failure(page.Error));
+            return McpResults.Failure(diagnostics.Error);
         }
 
-        return ValueTask.FromResult(McpResults.Success(
+        var page = McpPaging.Items(diagnostics.Value, version.ToString(CultureInfo.InvariantCulture), args.Cursor, LanguageJsonContext.Default.ServerDiagnostic);
+        if (!page.IsSuccess)
+        {
+            return McpResults.Failure(page.Error);
+        }
+
+        return McpResults.Success(
             new DiagnosticResult(args.Path, version, page.Value!.Items, page.Value.NextCursor),
-            LanguageJsonContext.Default.DiagnosticResult));
+            LanguageJsonContext.Default.DiagnosticResult);
     }
 }
