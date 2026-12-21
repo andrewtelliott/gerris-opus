@@ -78,6 +78,30 @@ public sealed class EngineRecoveryTests
     }
 
     [TestMethod]
+    public void Engine_LaterChoice_SurvivesCleanShutdownOfTheEngineThatOfferedIt()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.txt", "on disk");
+        var data = Path.Combine(temp.Root, "data");
+        var crashed = HeadlessHost.CreateEngine(data);
+        Assert.IsTrue(crashed.Workspaces.Open(temp.PathOf("proj")).IsSuccess);
+        var document = crashed.Workspaces.Current!.Documents.Open("a.txt").Value.Document;
+        document.ApplyEdits(document.Version, [TextEdit.Insert(0, "unsaved ")]);
+        crashed.Recovery!.Flush();
+        crashed.Recovery!.Dispose();
+        crashed.Dispose();
+
+        using (var later = HeadlessHost.CreateEngine(data))
+        {
+            Assert.HasCount(1, later.Recovery!.Recoverable, "Offered at start.");
+        }
+
+        using var next = HeadlessHost.CreateEngine(data);
+        Assert.IsTrue(next.Recovery!.PreviousSessionInterrupted);
+        Assert.AreEqual("unsaved on disk", next.Recovery.ReadText(next.Recovery.Recoverable.Single()).Value);
+    }
+
+    [TestMethod]
     public void Engine_WithoutDataDirectory_HasNoJournal()
     {
         using var engine = HeadlessHost.CreateEngine();
