@@ -157,22 +157,30 @@ public sealed class EngineCompositionTests
     }
 
     [TestMethod]
-    public void Debugging_LaunchInTrustedWorkspace_PassesTrustGateToAdapterStart()
+    public void Debugging_LaunchInTrustedWorkspace_StartsAdapterProcessAndTerminateAllCancelsStart()
     {
         using var temp = TempWorkspace.Create();
         temp.WriteText("proj/a.txt", "x");
         Directory.CreateDirectory(temp.PathOf("data"));
+        // The fake adapter starts and then never speaks DAP, so the launch stays in its handshake until ended.
         using var engine = GerrisEngine.Create(new EngineOptions(
             EngineHost.Headless,
             DataDirectory: temp.PathOf("data"),
-            DebugAdapters: Adapters(temp.PathOf("missing-adapter"))));
+            DebugAdapters: new Dictionary<string, ProviderCommand> { ["fake"] = new ProviderCommand(FakeProcess.ExecutablePath, ["sleep-forever"]) }));
         var workspace = engine.Workspaces.Open(temp.PathOf("proj")).Value;
         engine.Trust!.Grant(workspace.Root);
+        var catalog = new DebugAdapterCatalog([new DebugAdapterDefinition("fake", "Fake", [], [])]);
+        var configuration = DebugConfiguration.Parse("{\"name\":\"run\",\"type\":\"fake\",\"request\":\"launch\"}", catalog).Value;
 
-        var result = StartLaunch(engine);
+        var starting = engine.Debugging.StartAsync(configuration);
+        // Bounded window: a missing executable or a refused launch would have completed the start by now.
+        var stillStarting = !starting.Wait(TimeSpan.FromMilliseconds(500));
+        engine.Debugging.TerminateAllAsync().GetAwaiter().GetResult();
+        var result = starting.GetAwaiter().GetResult();
 
-        Assert.IsNotNull(result.Error);
-        Assert.AreNotEqual(ErrorCodes.PermissionDenied, result.Error.Code);
+        Assert.IsTrue(stillStarting);
+        Assert.AreEqual(ErrorCodes.Cancelled, result.Error!.Code);
+        Assert.AreEqual("terminated", result.Error.Details!["reason"]);
     }
 
     [TestMethod]

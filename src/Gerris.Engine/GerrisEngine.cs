@@ -236,13 +236,13 @@ public sealed class GerrisEngine : IDisposable
     }
 
     /// <summary>
-    /// Ends the closed workspace's language servers and the debug sessions the engine can list, then returns. Waits at
-    /// most <see cref="WorkspaceCloseTimeout"/>; a process still stopping then keeps stopping in the background.
+    /// Ends the closed workspace's language servers and every debug session, including those still starting, then
+    /// returns. Waits at most <see cref="WorkspaceCloseTimeout"/>; a process still stopping then keeps stopping in the
+    /// background.
     /// </summary>
     private void EndWorkspaceProcesses(WorkspaceRoot root)
     {
-        var pending = new List<Task> { LanguageServers.CloseWorkspaceAsync(root) };
-        pending.AddRange(Debugging.List().Select(session => Debugging.TerminateAsync(session.Id)));
+        var pending = new List<Task> { LanguageServers.CloseWorkspaceAsync(root), Debugging.TerminateAllAsync() };
         Task.WhenAny(Task.WhenAll(pending), Task.Delay(WorkspaceCloseTimeout)).GetAwaiter().GetResult();
     }
 

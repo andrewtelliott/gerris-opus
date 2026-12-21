@@ -457,6 +457,30 @@ public sealed class DebugSessionManagerTests
     }
 
     [TestMethod]
+    public async Task TerminateAllAsync_SessionStillStartingAndOneLive_EndsBothAndReleasesBothAdapters()
+    {
+        await using var host = new FakeAdapterHost();
+        var live = host.Add("Live");
+        var mute = host.Add("Mute");
+        var manager = host.Manager;
+        var running = await manager.StartSessionAsync(live, "Live");
+        // The adapter gets the initialize request and never answers it: the session is still starting.
+        var starting = manager.StartAsync(Config("Mute"));
+        await mute.ReceiveAsync("initialize");
+
+        var terminating = manager.TerminateAllAsync();
+        await live.AnswerDisconnectAsync();
+        await terminating.WaitAsync(Patience);
+        var started = await starting.WaitAsync(Patience);
+
+        Assert.IsEmpty(manager.List());
+        Assert.AreEqual(DebugSessionState.Terminated, running.Session.State);
+        Assert.AreEqual(ErrorCodes.Cancelled, started.Error!.Code);
+        Assert.AreEqual("terminated", started.Error.Details!["reason"]);
+        CollectionAssert.AreEquivalent(new[] { "Live", "Mute" }, host.Released);
+    }
+
+    [TestMethod]
     [TestCategory("Integration")]
     public async Task StartProcess_RealProcess_ConnectsItsStdioDiscardsStderrAndDisposeEndsIt()
     {

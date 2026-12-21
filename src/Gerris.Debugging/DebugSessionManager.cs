@@ -382,15 +382,15 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
     }
 
     /// <summary>
-    /// Ends every session, concurrently, including those whose adapter is still being started, and refuses new
-    /// ones. Completes once every adapter has been released.
+    /// Ends every session, concurrently, including those whose adapter is still being started, and keeps the manager
+    /// usable for new ones. A session that is still starting fails its start as <c>cancelled</c>. Completes once every
+    /// adapter has been released.
     /// </summary>
-    public async ValueTask DisposeAsync()
+    public Task TerminateAllAsync()
     {
         Task[] ending;
         lock (_gate)
         {
-            _disposed = true;
             ending = new Task[_entries.Count];
             for (var index = 0; index < ending.Length; index++)
             {
@@ -398,7 +398,21 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
             }
         }
 
-        await Task.WhenAll(ending).ConfigureAwait(false);
+        return Task.WhenAll(ending);
+    }
+
+    /// <summary>
+    /// Ends every session as <see cref="TerminateAllAsync"/> does, and refuses new ones. Completes once every adapter
+    /// has been released.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+        }
+
+        await TerminateAllAsync().ConfigureAwait(false);
     }
 
     private async Task<OperationResult<DebugSessionStart>> ConnectAndStartAsync(
