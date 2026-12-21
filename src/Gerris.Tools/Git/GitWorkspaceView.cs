@@ -200,7 +200,8 @@ public static class GitWorkspaceView
 
     private static async Task<OperationResult<GitStatus>> ReadStatusAsync(GitCli git, string workTree, CancellationToken cancellationToken)
     {
-        var output = await git.RunAsync(GitStatusParser.StatusArguments, workTree, cancellationToken: cancellationToken).ConfigureAwait(false);
+        // Status must not refresh .git/index: the Git panel watches that file, so a rewrite would refresh it again.
+        var output = await git.RunAsync(["--no-optional-locks", .. GitStatusParser.StatusArguments], workTree, cancellationToken: cancellationToken).ConfigureAwait(false);
         if (!output.IsSuccess)
         {
             return OperationResult<GitStatus>.Failure(output.Error);
