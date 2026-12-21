@@ -1,3 +1,4 @@
+using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Languages.Definitions;
 using Gerris.Languages.Highlighting;
@@ -68,5 +69,51 @@ public sealed class UserGrammarTests
         Assert.AreEqual(HighlightEngine.Plain, selection.Engine);
         Assert.IsNotNull(selection.Reason);
         Assert.AreEqual(FallbackHighlighter.TextMateUnavailable, selection.Reason.Details!["reason"]);
+    }
+
+    [TestMethod]
+    public void Select_GrammarFromWorkspaceDefinitionInTrustedWorkspace_HighlightsWithTheGrammar()
+    {
+        using var workspace = TempWorkspace.Create();
+        workspace.WriteText("ws/demo.json", DemoDefinition);
+        workspace.WriteText("ws/demo.tmLanguage.json", DemoGrammar);
+        var root = WorkspaceRoot.Open(workspace.PathOf("ws")).Value!;
+
+        var registry = LanguageRegistry.Load(new DefinitionDirectory(workspace.PathOf("ws"), DefinitionOrigin.Workspace));
+        var selection = new FallbackHighlighter(new GrammarStore()).Select(registry.Detect("notes.demo"), new ProviderWorkspace(root, IsTrusted: true));
+
+        Assert.AreEqual(HighlightEngine.TextMate, selection.Engine, selection.Reason?.ToString());
+    }
+
+    [TestMethod]
+    public void Select_WorkspaceDefinitionInUntrustedWorkspace_StaysPlainEvenWithAnExplicitUntrustedWorkspace()
+    {
+        using var workspace = TempWorkspace.Create();
+        workspace.WriteText("ws/demo.json", DemoDefinition);
+        workspace.WriteText("ws/demo.tmLanguage.json", DemoGrammar);
+        var root = WorkspaceRoot.Open(workspace.PathOf("ws")).Value!;
+
+        var registry = LanguageRegistry.Load(new DefinitionDirectory(workspace.PathOf("ws"), DefinitionOrigin.Workspace));
+        var selection = new FallbackHighlighter(new GrammarStore()).Select(registry.Detect("notes.demo"), new ProviderWorkspace(root, IsTrusted: false));
+
+        Assert.AreEqual(HighlightEngine.Plain, selection.Engine);
+        Assert.AreEqual(ProviderExecutableResolver.WorkspaceUntrusted, selection.Reason!.Details!["reason"]);
+    }
+
+    [TestMethod]
+    public void Select_DefinitionWithoutGrammarAfterOneWithGrammar_StaysPlain()
+    {
+        using var workspace = TempWorkspace.Create();
+        workspace.WriteText("data/languages/demo.json", DemoDefinition);
+        workspace.WriteText("data/languages/demo.tmLanguage.json", DemoGrammar);
+        workspace.WriteText("bare/languages/demo.json", DemoDefinition);
+        var highlighter = new FallbackHighlighter(new GrammarStore());
+        var withGrammar = LanguageRegistry.Load(LanguageRegistry.UserDirectoryIn(workspace.PathOf("data")));
+        Assert.AreEqual(HighlightEngine.TextMate, highlighter.Select(withGrammar.Detect("notes.demo")).Engine);
+
+        var withoutGrammar = LanguageRegistry.Load(LanguageRegistry.UserDirectoryIn(workspace.PathOf("bare")));
+        var selection = highlighter.Select(withoutGrammar.Detect("notes.demo"));
+
+        Assert.AreEqual(HighlightEngine.Plain, selection.Engine);
     }
 }

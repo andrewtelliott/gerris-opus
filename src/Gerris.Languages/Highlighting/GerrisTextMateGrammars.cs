@@ -52,6 +52,9 @@ internal sealed class GerrisTextMateGrammars : IRegistryOptions
         return scope;
     }
 
+    /// <summary>Removes the user grammar of a language id, if any; the id then falls back to the bundled set.</summary>
+    public void RemoveUserGrammar(string languageId) => _user.Remove(languageId);
+
     /// <summary>The TextMate scope of a language id: a user grammar, then a Gerris-owned grammar, then the bundled set.</summary>
     public string? ScopeFor(string languageId)
     {
