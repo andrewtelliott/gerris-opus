@@ -20,10 +20,16 @@ public sealed class ViewportHighlighter(TreeSitterHighlighter highlighter)
     public const int MarginLines = 2;
 
     /// <summary>
-    /// Largest range one query covers, in characters. A minified line can be megabytes long, so the queried window is
-    /// cut to this size around the viewport. Spans outside the window are not produced.
+    /// Largest range one grammar query covers, in characters. A longer range is split into consecutive windows of
+    /// this size, so each query stays under the capture limit.
     /// </summary>
-    public const int MaxQueryChars = 8 * 1024;
+    public const int MaxWindowChars = 64 * 1024;
+
+    /// <summary>
+    /// Largest range highlighted for one viewport, in characters. A longer viewport is cut to its first
+    /// <see cref="MaxViewportChars"/>, which bounds the work and the cached spans for a single request.
+    /// </summary>
+    public const int MaxViewportChars = 256 * 1024;
 
     private readonly Lock _gate = new();
     private long _generation;
@@ -45,7 +51,7 @@ public sealed class ViewportHighlighter(TreeSitterHighlighter highlighter)
 
     /// <summary>
     /// Highlights <paramref name="viewport"/> of <paramref name="tree"/>, which must be the tree for <paramref name="version"/>.
-    /// Reuses the cached result when the version is unchanged and the cached query covers the viewport.
+    /// Reuses the cached result when the version is unchanged and the cached range covers the viewport.
     /// Returns spans clipped to the viewport.
     /// </summary>
     public OperationResult<HighlightedText> Highlight(long request, SyntaxTree tree, DocumentVersion version, TextRange viewport, CancellationToken ct = default)
@@ -57,7 +63,7 @@ public sealed class ViewportHighlighter(TreeSitterHighlighter highlighter)
             return OperationResult<HighlightedText>.Failure(ErrorCodes.InvalidArgument, "The viewport is outside the text.");
         }
 
-        var queried = ClampChars(WithMargin(text, viewport, MarginLines), viewport);
+        var target = ClampChars(WithMargin(text, viewport, MarginLines), viewport);
         lock (_gate)
         {
             if (request != _generation)
@@ -69,16 +75,29 @@ public sealed class ViewportHighlighter(TreeSitterHighlighter highlighter)
             {
                 return OperationResult<HighlightedText>.Success(Clip(_cached, viewport));
             }
-
-            QueryCount++;
         }
 
-        var result = highlighter.Highlight(tree, queried, ct);
-        if (!result.IsSuccess)
+        var spans = new List<DocumentHighlightSpan>();
+        var captures = 0;
+        for (var start = target.Start; start < target.End; start += MaxWindowChars)
         {
-            return result;
+            var window = TextRange.FromBounds(start, Math.Min(start + MaxWindowChars, target.End));
+            lock (_gate)
+            {
+                QueryCount++;
+            }
+
+            var result = highlighter.Highlight(tree, window, ct);
+            if (!result.IsSuccess)
+            {
+                return result;
+            }
+
+            spans.AddRange(result.Value.Spans);
+            captures += result.Value.CapturesExamined;
         }
 
+        var highlighted = new HighlightedText(target, spans, captures);
         lock (_gate)
         {
             if (request != _generation)
@@ -87,8 +106,8 @@ public sealed class ViewportHighlighter(TreeSitterHighlighter highlighter)
             }
 
             _cachedVersion = version;
-            _cached = result.Value;
-            return OperationResult<HighlightedText>.Success(Clip(result.Value, viewport));
+            _cached = highlighted;
+            return OperationResult<HighlightedText>.Success(Clip(highlighted, viewport));
         }
     }
 
@@ -111,23 +130,23 @@ public sealed class ViewportHighlighter(TreeSitterHighlighter highlighter)
     }
 
     /// <summary>
-    /// Cuts <paramref name="queried"/> to at most <see cref="MaxQueryChars"/>. The window keeps the viewport when the
+    /// Cuts <paramref name="queried"/> to at most <see cref="MaxViewportChars"/>. The window keeps the viewport when the
     /// viewport fits, and starts at the viewport's first character when it does not.
     /// </summary>
     internal static TextRange ClampChars(TextRange queried, TextRange viewport)
     {
-        if (viewport.Length >= MaxQueryChars)
+        if (viewport.Length >= MaxViewportChars)
         {
-            return TextRange.FromStartLength(viewport.Start, MaxQueryChars);
+            return TextRange.FromStartLength(viewport.Start, MaxViewportChars);
         }
 
-        if (queried.Length <= MaxQueryChars)
+        if (queried.Length <= MaxViewportChars)
         {
             return queried;
         }
 
-        var start = Math.Clamp(viewport.Start - ((MaxQueryChars - viewport.Length) / 2), queried.Start, queried.End - MaxQueryChars);
-        return TextRange.FromStartLength(start, MaxQueryChars);
+        var start = Math.Clamp(viewport.Start - ((MaxViewportChars - viewport.Length) / 2), queried.Start, queried.End - MaxViewportChars);
+        return TextRange.FromStartLength(start, MaxViewportChars);
     }
 
     private static int LineStart(string text, int offset)

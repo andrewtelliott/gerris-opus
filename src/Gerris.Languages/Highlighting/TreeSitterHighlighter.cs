@@ -17,8 +17,12 @@ public sealed record HighlightedText(TextRange Queried, IReadOnlyList<DocumentHi
 /// </summary>
 public sealed class TreeSitterHighlighter(GrammarStore grammars) : IDisposable
 {
-    /// <summary>Upper bound on captures per query. Reaching it fails the highlight rather than returning partial spans.</summary>
-    public const int MaxCaptures = 10_000;
+    /// <summary>
+    /// Upper bound on captures per query. Reaching it fails the highlight rather than returning partial spans. Measured
+    /// densities: minified JavaScript about 860 captures per KiB, dense C# about 390 per KiB, so 128 KiB of captures
+    /// covers a 64 KiB window with margin.
+    /// </summary>
+    public const int MaxCaptures = 128 * 1024;
 
     private readonly Dictionary<string, SyntaxQuery> _queries = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();

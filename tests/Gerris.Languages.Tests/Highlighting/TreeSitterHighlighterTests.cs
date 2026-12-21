@@ -213,6 +213,20 @@ public sealed class TreeSitterHighlighterTests
         Assert.Contains(second, spans.ToList());
     }
 
+    [TestMethod]
+    public async Task Highlight_CSharpInterpolationHole_ColoursHoleAsCodeNotString()
+    {
+        const string text = "var s = $\"a{name}b\";";
+        var store = new GrammarStore();
+        using var highlighter = new TreeSitterHighlighter(store);
+        using var tree = await ParseAsync(store, "c-sharp", text);
+
+        var spans = Describe(text, highlighter.Highlight(tree).Value.Spans);
+
+        CollectionAssert.Contains(spans, "{name}:Variable");
+        CollectionAssert.DoesNotContain(spans, "{name}:String");
+    }
+
     private static async Task<SyntaxTree> ParseAsync(GrammarStore store, string grammar, string text)
     {
         var parsed = await new SyntaxParser(store).ParseAsync(grammar, TextBuffer.FromText(text).Snapshot, CancellationToken.None);

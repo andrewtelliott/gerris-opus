@@ -5,6 +5,8 @@
 (verbatim_string_literal) @string
 (raw_string_literal) @string
 (interpolated_string_expression) @string
+; Interpolation holes are code, not string text. Later patterns win, so this overrides the string span.
+(interpolation) @variable
 (character_literal) @string
 (escape_sequence) @string.escape
 (integer_literal) @number

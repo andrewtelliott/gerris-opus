@@ -135,13 +135,50 @@ public sealed class ViewportHighlighterTests
         var first = viewer.Highlight(viewer.Begin(), tree, DocumentVersion.Initial, TextRange.FromStartLength(0, 40)).Value;
         var second = viewer.Highlight(viewer.Begin(), tree, DocumentVersion.Initial, middle);
 
-        Assert.IsTrue(first.Queried.Length <= ViewportHighlighter.MaxQueryChars, "The window must be capped in characters.");
+        Assert.IsTrue(first.Queried.Length <= ViewportHighlighter.MaxViewportChars, "The range must be capped in characters.");
         Assert.IsTrue(second.IsSuccess, "A viewport inside a minified line must not exceed the capture limit.");
         Assert.IsTrue(second.Value.Queried.Start <= middle.Start && middle.End <= second.Value.Queried.End, "The window must contain the viewport.");
-        Assert.IsTrue(second.Value.Queried.Length <= ViewportHighlighter.MaxQueryChars, "The window must be capped in characters.");
+        Assert.IsTrue(second.Value.Queried.Length <= ViewportHighlighter.MaxViewportChars, "The range must be capped in characters.");
         Assert.IsTrue(second.Value.Spans.Count > 0, "Visible tokens must be highlighted.");
-        Assert.AreEqual(2, viewer.QueryCount);
+        Assert.AreEqual(2 * (ViewportHighlighter.MaxViewportChars / ViewportHighlighter.MaxWindowChars), viewer.QueryCount);
     }
+
+    [TestMethod]
+    public async Task Highlight_ThreeHundredWideLines_ColoursLastLineAndReusesCache()
+    {
+        var text = string.Concat(Enumerable.Repeat(WideLine, 300));
+        var store = new GrammarStore();
+        using var highlighter = new TreeSitterHighlighter(store);
+        using var tree = await ParseAsync(store, text);
+        var viewer = new ViewportHighlighter(highlighter);
+        var viewport = TextRange.FromStartLength(0, text.Length);
+        var lastLine = text.Length - WideLine.Length;
+
+        var first = viewer.Highlight(viewer.Begin(), tree, DocumentVersion.Initial, viewport).Value;
+        viewer.Highlight(viewer.Begin(), tree, DocumentVersion.Initial, viewport);
+
+        Assert.IsTrue(first.Spans.Any(s => s.Category == HighlightCategory.Keyword && s.Start >= lastLine), "The last line must be coloured.");
+        Assert.AreEqual(1, viewer.QueryCount);
+    }
+
+    [TestMethod]
+    public async Task Highlight_ViewportLargerThanWindow_SplitsIntoWindowsAndColoursLastLine()
+    {
+        var text = string.Concat(Enumerable.Repeat(WideLine, 1000));
+        var store = new GrammarStore();
+        using var highlighter = new TreeSitterHighlighter(store);
+        using var tree = await ParseAsync(store, text);
+        var viewer = new ViewportHighlighter(highlighter);
+        var lastLine = text.Length - WideLine.Length;
+
+        var result = viewer.Highlight(viewer.Begin(), tree, DocumentVersion.Initial, TextRange.FromStartLength(0, text.Length)).Value;
+
+        Assert.AreEqual(2, viewer.QueryCount);
+        Assert.AreEqual(text.Length, result.Queried.Length);
+        Assert.IsTrue(result.Spans.Any(s => s.Category == HighlightCategory.Keyword && s.Start >= lastLine), "The last window must be coloured.");
+    }
+
+    private const string WideLine = "    var item = Compute(alpha, beta, gamma, delta, epsilon, zeta, eta, theta, iota, kappa, lambda);\n";
 
     private static string Document(int lines) => string.Concat(Enumerable.Repeat(Line, lines));
 
