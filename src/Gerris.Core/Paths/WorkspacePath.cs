@@ -32,9 +32,13 @@ public readonly record struct WorkspacePath : IComparable<WorkspacePath>
     /// case and the trailing dots and spaces Windows drops. Null when the path is not repository metadata.
     /// </summary>
     public OperationError? GitMetadataProblem() =>
-        Segments.Any(static segment => string.Equals(segment.TrimEnd('.', ' '), ".git", StringComparison.OrdinalIgnoreCase))
+        Segments.Any(IsGitMetadataName)
             ? new OperationError(ErrorCodes.PermissionDenied, $"'{Value}' is inside .git; Gerris does not write repository metadata.")
             : null;
+
+    /// <summary>True for a name that Windows or Linux resolve to `.git`: any letter case, trailing dots and spaces ignored.</summary>
+    public static bool IsGitMetadataName(string name) =>
+        string.Equals(name.TrimEnd('.', ' '), ".git", StringComparison.OrdinalIgnoreCase);
 
     public IReadOnlyList<string> Segments => IsRoot ? [] : Value.Split('/');
 
