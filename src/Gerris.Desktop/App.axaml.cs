@@ -50,22 +50,25 @@ public sealed partial class App : Application
     internal ShellWindow CreateMainWindow(IShellDialogs? dialogs = null) => new(Engine, dialogs);
 
     /// <summary>
-    /// Starts the window on the folder named on the command line, or else restores the saved session. A folder that does
-    /// not open is reported once the window is shown, and the app starts empty; the session is then neither restored nor saved.
+    /// Starts the window on the folder or file named on the command line, or else restores the saved session. A file opens
+    /// in a tab with its folder as the workspace. A path that does not open is reported once the window is shown, and the
+    /// app starts empty; the session is then neither restored nor saved.
     /// </summary>
-    internal static void StartShell(ShellWindow shell, IShellDialogs dialogs, GerrisEngine engine, string? folder, SessionStore session)
+    internal static void StartShell(ShellWindow shell, IShellDialogs dialogs, GerrisEngine engine, string? path, SessionStore session)
     {
-        if (folder is null)
+        if (path is null)
         {
             shell.AttachSession(session);
             return;
         }
 
-        var opened = engine.Workspaces.Open(Path.GetFullPath(folder));
-        if (!opened.IsSuccess)
+        var full = Path.GetFullPath(path);
+        var file = File.Exists(full) ? Path.GetFileName(full) : null;
+        var opened = engine.Workspaces.Open(file is null ? full : Path.GetDirectoryName(full)!);
+        var error = opened.IsSuccess && file is not null ? shell.Tabs.Open(file).Error : opened.Error;
+        if (error is not null)
         {
-            var message = opened.Error.Message;
-            shell.Opened += async (_, _) => await dialogs.ShowErrorAsync(message);
+            shell.Opened += async (_, _) => await dialogs.ShowErrorAsync(error.Message);
         }
     }
 

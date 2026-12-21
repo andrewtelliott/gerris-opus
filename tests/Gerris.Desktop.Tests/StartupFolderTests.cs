@@ -33,6 +33,29 @@ public sealed class StartupFolderTests
     }
 
     [TestMethod]
+    public void StartShell_FileArgument_OpensItInATabWithItsFolderAsTheWorkspace()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("project/notes.txt", "hello");
+        UiSession.Run(() =>
+        {
+            var app = (App)Application.Current!;
+            using var engine = app.Engine;
+            var dialogs = new FakeShellDialogs();
+            var shell = app.CreateMainWindow(dialogs);
+
+            App.StartShell(shell, dialogs, engine, temp.PathOf("project/notes.txt"), new SessionStore(temp.PathOf("session.json")));
+            shell.Show();
+            UiSession.Pump();
+
+            Assert.AreEqual("project", Path.GetFileName(engine.Workspaces.Current!.Root.Path.Value));
+            Assert.AreEqual("hello", shell.Tabs.Active!.Document.Snapshot.GetText());
+            Assert.AreEqual(0, dialogs.Asked.Count);
+            shell.Close();
+        });
+    }
+
+    [TestMethod]
     public void StartShell_NoFolderArgument_RestoresTheSavedSession()
     {
         using var temp = TempWorkspace.Create();

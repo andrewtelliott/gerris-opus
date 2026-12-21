@@ -8,6 +8,29 @@ namespace Gerris.Languages.Tests.Definitions;
 public sealed class LanguageRegistryTests
 {
     [TestMethod]
+    public void BuiltInDefinitionsPath_AppBundle_IsTheResourcesFolderInsideContents()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("Gerris.app/Contents/Resources/languages/demo.json", "{}");
+        temp.CreateDirectory("Gerris.app/Contents/MacOS");
+
+        var path = LanguageRegistry.BuiltInDefinitionsPath(temp.PathOf("Gerris.app/Contents/MacOS") + Path.DirectorySeparatorChar);
+
+        Assert.AreEqual(temp.PathOf("Gerris.app/Contents/Resources/languages"), path);
+    }
+
+    [TestMethod]
+    public void BuiltInDefinitionsPath_DefinitionsBesideTheExecutable_UsesThem()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("Gerris.app/Contents/MacOS/languages/demo.json", "{}");
+
+        Assert.AreEqual(
+            temp.PathOf("Gerris.app/Contents/MacOS/languages"),
+            LanguageRegistry.BuiltInDefinitionsPath(temp.PathOf("Gerris.app/Contents/MacOS")));
+    }
+
+    [TestMethod]
     public void Create_DuplicateId_KeepsTheFirstAndReportsTheSecond()
     {
         var registry = LanguageRegistry.Create(

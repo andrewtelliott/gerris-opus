@@ -45,12 +45,11 @@ public sealed class PackagedMacBundleTests
 
             if (firstFrame is null)
             {
-                // No window server session (a shell started by a service, for example): the app exits or stalls with
-                // one of these native errors instead of drawing. Anything else is a real failure.
+                // No window server session (a shell started by a service, for example): the app exits with
+                // this native error instead of drawing. Anything else is a real failure.
                 await StopAsync(process);
                 var stderr = await process.StandardError.ReadToEndAsync(cts.Token);
-                if (stderr.Contains("was not able to start the RenderTimer", StringComparison.Ordinal)
-                    || stderr.Contains("sandbox_extension_issue_file_to_process", StringComparison.Ordinal))
+                if (stderr.Contains("was not able to start the RenderTimer", StringComparison.Ordinal))
                 {
                     Assert.Inconclusive("No window server session: the app cannot draw from this shell. Run from a logged-in macOS session.");
                 }
@@ -205,6 +204,7 @@ public sealed class PackagedMacBundleTests
         info.Environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin";
         info.Environment["HOME"] = temp.Root;
         info.Environment["GERRIS_DATA_DIRECTORY"] = Path.Combine(temp.Root, "data");
+        info.Environment["GERRIS_FIRST_FRAME"] = "1";
         return info;
     }
 

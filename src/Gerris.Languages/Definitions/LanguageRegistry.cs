@@ -27,23 +27,16 @@ public sealed class LanguageRegistry
     /// The definition files shipped with the application (<c>languages/*.json</c>): beside the executable, or, in a macOS
     /// app bundle (executable in <c>Contents/MacOS</c>), in <c>Contents/Resources</c> so the bundle can be sealed.
     /// </summary>
-    public static DefinitionDirectory BuiltInDirectory { get; } = new(BuiltInDefinitionsPath(), DefinitionOrigin.BuiltIn);
+    public static DefinitionDirectory BuiltInDirectory { get; } = new(BuiltInDefinitionsPath(AppContext.BaseDirectory), DefinitionOrigin.BuiltIn);
 
-    private static string BuiltInDefinitionsPath()
+    /// <summary>Where the shipped definitions of an application in <paramref name="baseDirectory"/> are.</summary>
+    internal static string BuiltInDefinitionsPath(string baseDirectory)
     {
-        var beside = Path.Combine(AppContext.BaseDirectory, "languages");
-        if (Directory.Exists(beside))
-        {
-            return beside;
-        }
-
-        var baseDirectory = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
-        if (!baseDirectory.EndsWith(Path.Combine("Contents", "MacOS"), StringComparison.Ordinal))
-        {
-            return beside;
-        }
-
-        return Path.GetFullPath(Path.Combine(baseDirectory, "..", "..", "Resources", "languages"));
+        var directory = Path.TrimEndingDirectorySeparator(baseDirectory);
+        var beside = Path.Combine(directory, "languages");
+        return !Directory.Exists(beside) && directory.EndsWith(Path.Combine("Contents", "MacOS"), StringComparison.Ordinal)
+            ? Path.Combine(Path.GetDirectoryName(directory)!, "Resources", "languages")
+            : beside;
     }
 
     /// <summary>
