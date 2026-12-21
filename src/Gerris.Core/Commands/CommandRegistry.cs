@@ -4,11 +4,20 @@ using Gerris.Core.Results;
 
 namespace Gerris.Core.Commands;
 
-/// <summary>Metadata of a registered command. <see cref="UiOnly"/> commands are never exposed to MCP (G-276).</summary>
+/// <summary>
+/// Metadata of a registered command. <see cref="UiOnly"/> commands are invisible and not callable by restricted
+/// callers. <see cref="RequiredScope"/> is an opaque scope name: the caller's <see cref="CommandContext.Allows"/>
+/// decides it, so Core does not know the MCP scope model.
+/// </summary>
 public sealed record CommandDescriptor(string Id, string Title, string Category, string? RequiredScope = null, bool UiOnly = false);
 
-/// <summary>Who is invoking a command; permission checks (G-288) use it.</summary>
-public sealed record CommandContext(string Origin)
+/// <summary>
+/// Who is invoking a command. <see cref="Allows"/> is null for an unrestricted caller (the desktop UI). A restricted
+/// caller passes a predicate over scope names; the registry then hides <see cref="CommandDescriptor.UiOnly"/> commands
+/// and denies commands whose <see cref="CommandDescriptor.RequiredScope"/> is not allowed. Handlers that invoke other
+/// commands pass their context on, so nested invocations are checked the same way.
+/// </summary>
+public sealed record CommandContext(string Origin, Func<string, bool>? Allows = null)
 {
     public static CommandContext Desktop { get; } = new("desktop");
 }
@@ -65,6 +74,7 @@ public sealed partial class CommandRegistry
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled before or during the handler.</exception>
     public async ValueTask<OperationResult<JsonElement?>> InvokeAsync(string id, JsonElement? arguments, CommandContext context, CancellationToken cancellationToken)
     {
+        CommandDescriptor descriptor;
         CommandHandler handler;
         lock (_gate)
         {
@@ -73,7 +83,20 @@ public sealed partial class CommandRegistry
                 return OperationResult<JsonElement?>.Failure(ErrorCodes.NotFound, $"Unknown command '{id}'.");
             }
 
-            handler = command.Handler;
+            (descriptor, handler) = command;
+        }
+
+        if (context.Allows is { } allows)
+        {
+            if (descriptor.UiOnly)
+            {
+                return OperationResult<JsonElement?>.Failure(ErrorCodes.NotFound, $"Unknown command '{id}'.");
+            }
+
+            if (descriptor.RequiredScope is { } scope && !allows(scope))
+            {
+                return OperationResult<JsonElement?>.Failure(ErrorCodes.PermissionDenied, $"Command '{id}' needs the '{scope}' scope.");
+            }
         }
 
         cancellationToken.ThrowIfCancellationRequested();
