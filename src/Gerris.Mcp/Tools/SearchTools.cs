@@ -67,9 +67,9 @@ internal static class SearchTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("search_document", SearchDocumentSchema, SearchDocument),
-        new("search_workspace", SearchWorkspaceSchema, SearchWorkspace),
-        new("find_files", FindFilesSchema, FindFiles),
+        new("search_document", SearchDocumentSchema, SearchDocument, SearchJsonContext.Default.DocumentSearchResult),
+        new("search_workspace", SearchWorkspaceSchema, SearchWorkspace, SearchJsonContext.Default.WorkspaceSearchResult),
+        new("find_files", FindFilesSchema, FindFiles, SearchJsonContext.Default.FindFilesResult),
     ];
 
     /// <summary>The query every search and replace tool builds from its arguments.</summary>

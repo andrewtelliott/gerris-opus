@@ -85,6 +85,16 @@ public sealed class McpSession : IDisposable
     /// <summary>Ends the session: every transaction it still holds is rolled back and released.</summary>
     public void Dispose() => _transactions.Dispose();
 
+    /// <summary>Owner key this session starts <see cref="McpOperations"/> work under; <see cref="Close"/> cancels it.</summary>
+    public string Owner { get; } = Mint();
+
+    /// <summary>Ends the session: cancels and forgets every operation it started (<see cref="McpOperations.CancelOwner"/>).</summary>
+    public void Close(McpOperations operations)
+    {
+        ArgumentNullException.ThrowIfNull(operations);
+        operations.CancelOwner(Owner);
+    }
+
     /// <summary>Describes the current workspace and issues (or reissues) its id to this session.</summary>
     /// <returns><c>invalid_state</c> when no workspace is open; <c>permission_denied</c> when its root is not authorized.</returns>
     public OperationResult<WorkspaceDescription> GetWorkspace()

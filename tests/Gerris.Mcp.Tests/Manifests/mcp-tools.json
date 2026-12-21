@@ -84,7 +84,21 @@
         "path",
         "expectedVersion",
         "edits"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "attach_debugger",
@@ -104,13 +118,100 @@
     {
       "name": "begin_transaction",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-277",
       "description": "Begin a multi-document edit transaction.",
       "scopes": [
         "Edit"
       ],
-      "hints": []
+      "hints": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "changes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "description": "Documents to edit. Each document may appear once; \u0027./a.txt\u0027 and \u0027a.txt\u0027 are the same document.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "Document path, relative to the workspace root."
+                },
+                "expectedVersion": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Version the edits were made against."
+                },
+                "edits": {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "UTF-16 offset where the replaced range starts."
+                      },
+                      "length": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "UTF-16 length of the replaced range; 0 inserts."
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Replacement text."
+                      }
+                    },
+                    "required": [
+                      "offset",
+                      "length",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "path",
+                "expectedVersion",
+                "edits"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "workspaceId",
+          "changes"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "changes"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "transactionId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "documents",
+            "type": "array",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "build_project",
@@ -239,7 +340,16 @@
       "required": [
         "workspaceId",
         "path"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "close_terminal",
@@ -258,7 +368,7 @@
     {
       "name": "close_workspace",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-245",
       "description": "Close the workspace and release its documents, watchers and providers.",
       "scopes": [
@@ -267,23 +377,76 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "discardUnsaved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": []
+      }
     },
     {
       "name": "commit_changes",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-274",
       "description": "Create a commit from the staged changes.",
       "scopes": [
         "Edit"
       ],
-      "hints": []
+      "hints": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "message": {
+            "type": "string",
+            "description": "Commit message."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "message"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "hash",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "commit_transaction",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-277",
       "description": "Apply a transaction\u0027s edits atomically; a version conflict rejects all of them.",
       "scopes": [
@@ -291,7 +454,37 @@
       ],
       "hints": [
         "Destructive"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "description": "Id returned by begin_transaction."
+          }
+        },
+        "required": [
+          "transactionId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "transactionId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "transactionId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "documents",
+            "type": "array",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "continue_execution",
@@ -307,18 +500,80 @@
     {
       "name": "copy_path",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-248",
       "description": "Copy a file or directory to another workspace location.",
       "scopes": [
         "Edit"
       ],
-      "hints": []
+      "hints": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "destination": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "workspaceId",
+          "source",
+          "destination"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "source",
+        "destination"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "length",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "lastWriteUtc",
+            "type": "object",
+            "nullable": false
+          },
+          {
+            "name": "isLink",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "unreadable",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "create_branch",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-274",
       "description": "Create a branch; an existing name is rejected.",
       "scopes": [
@@ -326,12 +581,37 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "name": {
+            "type": "string",
+            "description": "Branch name."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "name"
+      ],
+      "result": {
+        "properties": []
+      }
     },
     {
       "name": "create_directory",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-247",
       "description": "Create a new directory; an existing path is rejected.",
       "scopes": [
@@ -339,12 +619,68 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "length",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "lastWriteUtc",
+            "type": "object",
+            "nullable": false
+          },
+          {
+            "name": "isLink",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "unreadable",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "create_file",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-247",
       "description": "Create a new file; an existing path is rejected.",
       "scopes": [
@@ -352,7 +688,66 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "length",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "lastWriteUtc",
+            "type": "object",
+            "nullable": false
+          },
+          {
+            "name": "isLink",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "unreadable",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "create_terminal",
@@ -386,7 +781,7 @@
     {
       "name": "delete_path",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-248",
       "description": "Delete a file or directory.",
       "scopes": [
@@ -395,7 +790,35 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "recursive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ],
+      "result": {
+        "properties": []
+      }
     },
     {
       "name": "disable_breakpoint",
@@ -497,7 +920,7 @@
     {
       "name": "find_files",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-254",
       "description": "Find workspace files by name pattern.",
       "scopes": [
@@ -506,7 +929,58 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text the file name (or workspace path, when it contains \u0027/\u0027) must contain."
+          },
+          "matchCase": {
+            "type": "boolean",
+            "description": "Case-sensitive match. Default false."
+          },
+          "maxResults": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Files to return. Default 50."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "text"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "files",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "truncated",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "filesScanned",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "find_implementation",
@@ -623,7 +1097,7 @@
     {
       "name": "get_changed_files",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-273",
       "description": "List the changed files with their change kinds.",
       "scopes": [
@@ -632,12 +1106,50 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "staged": {
+            "type": "boolean",
+            "description": "true for the index; false (default) for the working tree."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "files",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_child_nodes",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-256",
       "description": "Return a syntax node\u0027s children, paged.",
       "scopes": [
@@ -646,7 +1158,80 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "nodeId": {
+            "type": "string",
+            "description": "Node id from a syntax tool of the same document version."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Index of the first child to return. Default 0."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Children to return. Default 50."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "nodeId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "nodeId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "nodes",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "offset",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "total",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "nextOffset",
+            "type": "number",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_command_info",
@@ -665,7 +1250,7 @@
     {
       "name": "get_comments",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-257",
       "description": "List the comment ranges in a document.",
       "scopes": [
@@ -674,12 +1259,67 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "truncated",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_commit",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-273",
       "description": "Return one commit\u0027s metadata.",
       "scopes": [
@@ -688,12 +1328,97 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Revision that names one commit."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "revision"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "revision"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "hash",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "parents",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "authorName",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "authorEmail",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "authorDate",
+            "type": "object",
+            "nullable": false
+          },
+          {
+            "name": "committerName",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "committerEmail",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "committerDate",
+            "type": "object",
+            "nullable": false
+          },
+          {
+            "name": "subject",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "message",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_commit_diff",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-273",
       "description": "Return the diff a commit introduced, bounded.",
       "scopes": [
@@ -702,12 +1427,52 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Revision that names one commit."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "revision"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "revision"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "text",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_commit_history",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-273",
       "description": "Return commit history, paged.",
       "scopes": [
@@ -716,7 +1481,51 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Revision to start from. Default HEAD."
+          },
+          "skip": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Default 50."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "commits",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "hasMore",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_completions",
@@ -735,7 +1544,7 @@
     {
       "name": "get_current_branch",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-273",
       "description": "Return the current branch or detached commit.",
       "scopes": [
@@ -744,7 +1553,37 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "branch",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "oid",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_debug_output",
@@ -840,7 +1679,41 @@
       "required": [
         "workspaceId",
         "path"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "changedLines",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "finalNewlineChanged",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "changes",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_document_info",
@@ -876,7 +1749,46 @@
       "required": [
         "workspaceId",
         "path"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "dirty",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "mode",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "encoding",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "lineEnding",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "language",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_document_symbols",
@@ -926,7 +1838,21 @@
       "required": [
         "workspaceId",
         "path"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_editor_status",
@@ -945,7 +1871,7 @@
     {
       "name": "get_enclosing_node",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-256",
       "description": "Return the smallest syntax node enclosing a position or range.",
       "scopes": [
@@ -954,7 +1880,60 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the position or range start."
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Length of the range in UTF-16 code units. Default 0 (a caret)."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "offset"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "offset"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "node",
+            "type": "object",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_events",
@@ -973,7 +1952,7 @@
     {
       "name": "get_file_diff",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-273",
       "description": "Return the diff of one file, bounded.",
       "scopes": [
@@ -982,12 +1961,56 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "staged": {
+            "type": "boolean",
+            "description": "true for the index; false (default) for the working tree."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the file, relative to the workspace root."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "text",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_file_info",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-246",
       "description": "Return metadata for one workspace path: kind, size and timestamps.",
       "scopes": [
@@ -996,12 +2019,68 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "length",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "lastWriteUtc",
+            "type": "object",
+            "nullable": false
+          },
+          {
+            "name": "isLink",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "unreadable",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_git_diff",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-273",
       "description": "Return the staged or unstaged diff of the working tree, bounded.",
       "scopes": [
@@ -1010,12 +2089,50 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "staged": {
+            "type": "boolean",
+            "description": "true for the index; false (default) for the working tree."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "text",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_git_status",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-273",
       "description": "Return the repository status: branch, staged, unstaged and untracked paths.",
       "scopes": [
@@ -1024,7 +2141,66 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "head",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "oid",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "upstream",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "ahead",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "behind",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "entries",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_global_variables",
@@ -1141,7 +2317,7 @@
     {
       "name": "get_parent_node",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-256",
       "description": "Return a syntax node\u0027s parent.",
       "scopes": [
@@ -1150,7 +2326,54 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "nodeId": {
+            "type": "string",
+            "description": "Node id from a syntax tool of the same document version."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "nodeId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "nodeId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "parent",
+            "type": "object",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_process_output",
@@ -1267,7 +2490,7 @@
     {
       "name": "get_supported_languages",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-257",
       "description": "List known languages and whether a grammar is available for each.",
       "scopes": [
@@ -1276,12 +2499,37 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "additionalProperties": false
+      },
+      "required": [],
+      "result": {
+        "properties": [
+          {
+            "name": "languages",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_syntax_errors",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-257",
       "description": "List the error and missing nodes in a document\u0027s syntax tree.",
       "scopes": [
@@ -1290,12 +2538,67 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "truncated",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_syntax_node",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-256",
       "description": "Return one syntax node by ID.",
       "scopes": [
@@ -1304,12 +2607,59 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "nodeId": {
+            "type": "string",
+            "description": "Node id from a syntax tool of the same document version."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "nodeId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "nodeId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "node",
+            "type": "object",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_syntax_tokens",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-257",
       "description": "Return highlighting tokens for a range of a document.",
       "scopes": [
@@ -1318,12 +2668,72 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the range. Give start and length together, or neither for the whole document."
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Length of the range in UTF-16 code units."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_syntax_tree",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-256",
       "description": "Return a document\u0027s syntax tree, bounded, with its version.",
       "scopes": [
@@ -1332,7 +2742,74 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Index of the first child of the root to return. Default 0."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Children of the root to return. Default 50."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "root",
+            "type": "object",
+            "nullable": false
+          },
+          {
+            "name": "children",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "total",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "nextOffset",
+            "type": "number",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_terminal_status",
@@ -1393,7 +2870,7 @@
     {
       "name": "get_transaction_status",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-277",
       "description": "Report a transaction\u0027s state.",
       "scopes": [
@@ -1402,7 +2879,47 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "description": "Id returned by begin_transaction."
+          }
+        },
+        "required": [
+          "transactionId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "transactionId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "transactionId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "documents",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "openTransactions",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_type_definition",
@@ -1450,7 +2967,21 @@
       },
       "required": [
         "workspaceId"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "documents",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_variable_children",
@@ -1513,12 +3044,26 @@
         "properties": {},
         "additionalProperties": false
       },
-      "required": []
+      "required": [],
+      "result": {
+        "properties": [
+          {
+            "name": "workspaceId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "root",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_workspace_tree",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-246",
       "description": "List the workspace directory tree, paged, honoring exclusions.",
       "scopes": [
@@ -1527,7 +3072,52 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string"
+          },
+          "maxDepth": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "entries",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "interrupt_terminal",
@@ -1545,7 +3135,7 @@
     {
       "name": "list_branches",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-273",
       "description": "List the local branches.",
       "scopes": [
@@ -1554,7 +3144,41 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "branches",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_breakpoints",
@@ -1643,7 +3267,7 @@
     {
       "name": "list_files",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-246",
       "description": "List the entries of one workspace directory, paged.",
       "scopes": [
@@ -1652,7 +3276,48 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "entries",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_language_configurations",
@@ -1700,7 +3365,21 @@
       },
       "required": [
         "workspaceId"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "documents",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_projects",
@@ -1775,13 +3454,75 @@
     {
       "name": "move_path",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-248",
       "description": "Move a file or directory to another workspace location.",
       "scopes": [
         "Edit"
       ],
-      "hints": []
+      "hints": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "destination": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "workspaceId",
+          "source",
+          "destination"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "source",
+        "destination"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "length",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "lastWriteUtc",
+            "type": "object",
+            "nullable": false
+          },
+          {
+            "name": "isLink",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "unreadable",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "open_document",
@@ -1816,12 +3557,46 @@
       "required": [
         "workspaceId",
         "path"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "dirty",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "mode",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "encoding",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "lineEnding",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "open_workspace",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-245",
       "description": "Open a folder as the workspace root.",
       "scopes": [
@@ -1829,7 +3604,37 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "root"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "root"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "workspaceId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "root",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "pause_execution",
@@ -1847,7 +3652,7 @@
     {
       "name": "preview_replacement",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-255",
       "description": "Preview the changes a replacement would make without applying them.",
       "scopes": [
@@ -1856,12 +3661,107 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Document to preview in. Omit to preview across the workspace."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Text to find, or a regular expression when isRegex is true."
+          },
+          "replacement": {
+            "type": "string",
+            "description": "Replacement text; with isRegex, may use capture groups."
+          },
+          "matchCase": {
+            "type": "boolean",
+            "description": "Case-sensitive match. Default false."
+          },
+          "isRegex": {
+            "type": "boolean",
+            "description": "Treat pattern as a regular expression. Default false."
+          },
+          "maxMatches": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Document mode: matches to list. Default 200."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Document mode: nextCursor of the previous page; omit for the first page."
+          },
+          "maxFiles": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Workspace mode: files to list. Default 100."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "pattern",
+          "replacement"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "pattern",
+        "replacement"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": true
+          },
+          {
+            "name": "files",
+            "type": "array",
+            "nullable": true
+          },
+          {
+            "name": "totalReplacements",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "truncated",
+            "type": "boolean",
+            "nullable": true
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "preview_transaction",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-277",
       "description": "Preview the changes a transaction would make.",
       "scopes": [
@@ -1870,12 +3770,50 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "description": "Id returned by begin_transaction."
+          },
+          "path": {
+            "type": "string",
+            "description": "A document in the transaction, to page through its edits. Omit for the summary of every document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "With path: nextCursor of the previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "transactionId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "transactionId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "transactionId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "documents",
+            "type": "array",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "query_syntax_tree",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-257",
       "description": "Run a Tree-sitter query against a document and return its captures.",
       "scopes": [
@@ -1884,7 +3822,86 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Tree-sitter query text for the document\u0027s grammar."
+          },
+          "matchLimit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1024,
+            "description": "Matches kept in progress at once. Default 256."
+          },
+          "maxCaptures": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Captures to return before truncation. Default 1000."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "query"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "truncated",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "matchLimitExceeded",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "captures",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "read_document",
@@ -1931,7 +3948,46 @@
       "required": [
         "workspaceId",
         "path"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "text",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "startLine",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "lineCount",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "totalLines",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "hasMore",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "read_document_range",
@@ -1986,7 +4042,31 @@
         "path",
         "offset",
         "length"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "text",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "read_resource",
@@ -2050,7 +4130,21 @@
       "required": [
         "workspaceId",
         "path"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "reload_document",
@@ -2090,7 +4184,21 @@
       "required": [
         "workspaceId",
         "path"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "remove_breakpoint",
@@ -2123,13 +4231,75 @@
     {
       "name": "rename_path",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-248",
       "description": "Rename a file or directory in place.",
       "scopes": [
         "Edit"
       ],
-      "hints": []
+      "hints": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "newName": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "newName"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "newName"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "length",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "lastWriteUtc",
+            "type": "object",
+            "nullable": false
+          },
+          {
+            "name": "isLink",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "unreadable",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "replace_document",
@@ -2178,12 +4348,26 @@
         "path",
         "expectedVersion",
         "text"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "replace_in_document",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-255",
       "description": "Replace search matches in one document.",
       "scopes": [
@@ -2191,12 +4375,75 @@
       ],
       "hints": [
         "Destructive"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Document to change, relative to the workspace root."
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Version the preview was made against; a mismatch is rejected."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Text to find, or a regular expression when isRegex is true."
+          },
+          "replacement": {
+            "type": "string",
+            "description": "Replacement text; with isRegex, may use capture groups."
+          },
+          "matchCase": {
+            "type": "boolean",
+            "description": "Case-sensitive match. Default false."
+          },
+          "isRegex": {
+            "type": "boolean",
+            "description": "Treat pattern as a regular expression. Default false."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "expectedVersion",
+          "pattern",
+          "replacement"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "expectedVersion",
+        "pattern",
+        "replacement"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "replace_in_workspace",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-255",
       "description": "Replace search matches across workspace files from a preview.",
       "scopes": [
@@ -2204,7 +4451,88 @@
       ],
       "hints": [
         "Destructive"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Text to find, or a regular expression when isRegex is true."
+          },
+          "replacement": {
+            "type": "string",
+            "description": "Replacement text; with isRegex, may use capture groups."
+          },
+          "matchCase": {
+            "type": "boolean",
+            "description": "Case-sensitive match. Default false."
+          },
+          "isRegex": {
+            "type": "boolean",
+            "description": "Treat pattern as a regular expression. Default false."
+          },
+          "maxFiles": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Most files the replacement may touch. Default 100."
+          },
+          "expected": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "The files and versions from preview_replacement (workspace mode). Must match exactly.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "path",
+                "version"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "workspaceId",
+          "pattern",
+          "replacement",
+          "expected"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "pattern",
+        "replacement",
+        "expected"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "changed",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "totalReplacements",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "restart_debugging",
@@ -2237,7 +4565,7 @@
     {
       "name": "rollback_transaction",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-277",
       "description": "Discard a transaction without changing any text.",
       "scopes": [
@@ -2246,7 +4574,37 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "description": "Id returned by begin_transaction."
+          }
+        },
+        "required": [
+          "transactionId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "transactionId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "transactionId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "run_project",
@@ -2318,7 +4676,26 @@
       },
       "required": [
         "workspaceId"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "saved",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "failedCount",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "failures",
+            "type": "array",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "save_document",
@@ -2358,12 +4735,26 @@
       "required": [
         "workspaceId",
         "path"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "search_document",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-254",
       "description": "Search one document\u0027s text with a literal or regex pattern.",
       "scopes": [
@@ -2372,12 +4763,87 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Text to find, or a regular expression when isRegex is true."
+          },
+          "matchCase": {
+            "type": "boolean",
+            "description": "Case-sensitive match. Default false."
+          },
+          "isRegex": {
+            "type": "boolean",
+            "description": "Treat pattern as a regular expression. Default false."
+          },
+          "maxMatches": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Matches per page. Default 200."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "pattern"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "pattern"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "matches",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "truncated",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "search_workspace",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-254",
       "description": "Search workspace files with a literal or regex pattern, paged.",
       "scopes": [
@@ -2386,7 +4852,71 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Text to find, or a regular expression when isRegex is true."
+          },
+          "matchCase": {
+            "type": "boolean",
+            "description": "Case-sensitive match. Default false."
+          },
+          "isRegex": {
+            "type": "boolean",
+            "description": "Treat pattern as a regular expression. Default false."
+          },
+          "maxFiles": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "Files per page. Default 20."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "pattern"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "pattern"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "files",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "filesScanned",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "skipped",
+            "type": "object",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "search_workspace_symbols",
@@ -2502,7 +5032,7 @@
     {
       "name": "stage_files",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-274",
       "description": "Stage the selected paths.",
       "scopes": [
@@ -2510,7 +5040,37 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 300,
+            "items": {
+              "type": "string"
+            },
+            "description": "Paths relative to the workspace root."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "paths"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "paths"
+      ],
+      "result": {
+        "properties": []
+      }
     },
     {
       "name": "start_debugging",
@@ -2591,7 +5151,7 @@
     {
       "name": "switch_branch",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-274",
       "description": "Switch the working tree to another branch; refused when changes would be lost.",
       "scopes": [
@@ -2600,7 +5160,32 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "name": {
+            "type": "string",
+            "description": "Branch name."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "name"
+      ],
+      "result": {
+        "properties": []
+      }
     },
     {
       "name": "undo_edit",
@@ -2635,12 +5220,26 @@
       "required": [
         "workspaceId",
         "path"
-      ]
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "unstage_files",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-274",
       "description": "Unstage the selected paths.",
       "scopes": [
@@ -2649,7 +5248,37 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 300,
+            "items": {
+              "type": "string"
+            },
+            "description": "Paths relative to the workspace root."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "paths"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "paths"
+      ],
+      "result": {
+        "properties": []
+      }
     },
     {
       "name": "wait_for_debug_event",

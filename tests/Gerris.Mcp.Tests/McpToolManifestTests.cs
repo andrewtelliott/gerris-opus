@@ -1,7 +1,10 @@
 using System.Buffers;
+using System.Collections;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Gerris.Engine;
 using Gerris.TestKit;
 using ModelContextProtocol.Protocol;
@@ -47,6 +50,14 @@ public sealed class McpToolManifestTests
         CollectionAssert.AreEquivalent(McpToolCatalog.All.Select(tool => tool.Name).ToList(), names, "The manifest and the catalog name different tools.");
     }
 
+    [TestMethod]
+    public void Registry_EveryImplementedTool_DeclaresResultContract()
+    {
+        var undeclared = McpToolTable.CreateRegistry().ResultContracts().Where(entry => entry.ResultContract is null).Select(entry => entry.Name).ToList();
+
+        CollectionAssert.AreEqual(Array.Empty<string>(), undeclared, "These tools have no result contract, so their result shape is not pinned.");
+    }
+
     /// <summary>Builds the manifest text: catalog order by name, LF line endings, one trailing newline.</summary>
     private static string Generate()
     {
@@ -54,7 +65,9 @@ public sealed class McpToolManifestTests
         using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
         engine.Workspaces.Open(temp.Root, watch: false);
         var session = McpDocumentTestKit.SessionOf(engine, temp, McpProfile.Full);
-        var implemented = McpToolTable.CreateRegistry().ListTools(session).ToDictionary(tool => tool.Name, StringComparer.Ordinal);
+        var registry = McpToolTable.CreateRegistry();
+        var implemented = registry.ListTools(session).ToDictionary(tool => tool.Name, StringComparer.Ordinal);
+        var contracts = registry.ResultContracts().ToDictionary(entry => entry.Name, entry => entry.ResultContract, StringComparer.Ordinal);
 
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
@@ -63,7 +76,8 @@ public sealed class McpToolManifestTests
             writer.WriteStartArray("tools");
             foreach (var info in McpToolCatalog.All.OrderBy(tool => tool.Name, StringComparer.Ordinal))
             {
-                WriteEntry(writer, info, implemented.TryGetValue(info.Name, out var tool) ? tool : null);
+                var tool = implemented.GetValueOrDefault(info.Name);
+                WriteEntry(writer, info, tool, tool is null ? null : contracts[info.Name]);
             }
 
             writer.WriteEndArray();
@@ -73,7 +87,7 @@ public sealed class McpToolManifestTests
         return Encoding.UTF8.GetString(buffer.WrittenSpan) + "\n";
     }
 
-    private static void WriteEntry(Utf8JsonWriter writer, McpToolInfo info, Tool? tool)
+    private static void WriteEntry(Utf8JsonWriter writer, McpToolInfo info, Tool? tool, JsonTypeInfo? contract)
     {
         writer.WriteStartObject();
         writer.WriteString("name", info.Name);
@@ -112,9 +126,67 @@ public sealed class McpToolManifestTests
             }
 
             writer.WriteEndArray();
+            WriteResult(writer, contract);
         }
 
         writer.WriteEndObject();
+    }
+
+    /// <summary>Writes the result shape: each top-level property's JSON name, JSON type and nullability; null when no contract is declared.</summary>
+    private static void WriteResult(Utf8JsonWriter writer, JsonTypeInfo? contract)
+    {
+        if (contract is null)
+        {
+            writer.WriteNull("result");
+            return;
+        }
+
+        writer.WriteStartObject("result");
+        writer.WriteStartArray("properties");
+        var members = contract.Type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        foreach (var property in contract.Properties)
+        {
+            var member = members.Single(candidate => candidate.Name == property.Name || JsonNamingPolicy.CamelCase.ConvertName(candidate.Name) == property.Name);
+            writer.WriteStartObject();
+            writer.WriteString("name", property.Name);
+            writer.WriteString("type", JsonTypeName(property.PropertyType));
+            writer.WriteBoolean("nullable", IsNullable(member));
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    private static string JsonTypeName(Type type)
+    {
+        var underlying = Nullable.GetUnderlyingType(type) ?? type;
+        if (underlying == typeof(string))
+        {
+            return "string";
+        }
+
+        if (underlying == typeof(bool))
+        {
+            return "boolean";
+        }
+
+        if (underlying.IsPrimitive || underlying == typeof(decimal))
+        {
+            return "number";
+        }
+
+        return typeof(IEnumerable).IsAssignableFrom(underlying) ? "array" : "object";
+    }
+
+    private static bool IsNullable(PropertyInfo property)
+    {
+        if (property.PropertyType.IsValueType)
+        {
+            return Nullable.GetUnderlyingType(property.PropertyType) is not null;
+        }
+
+        return new NullabilityInfoContext().Create(property).WriteState == NullabilityState.Nullable;
     }
 
     private static string CommittedPath([CallerFilePath] string source = "") =>

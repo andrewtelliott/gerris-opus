@@ -14,9 +14,9 @@ internal static class WorkspaceTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("get_workspace", NoArguments, McpToolAdapters.Sync(GetWorkspace)),
-        new("open_workspace", OpenArguments, McpToolAdapters.Sync(OpenWorkspace)),
-        new("close_workspace", CloseArguments, McpToolAdapters.Sync(CloseWorkspace)),
+        new("get_workspace", NoArguments, McpToolAdapters.Sync(GetWorkspace), McpJsonContext.Default.WorkspaceDescription),
+        new("open_workspace", OpenArguments, McpToolAdapters.Sync(OpenWorkspace), McpJsonContext.Default.WorkspaceDescription),
+        new("close_workspace", CloseArguments, McpToolAdapters.Sync(CloseWorkspace), McpJsonContext.Default.Unit),
     ];
 
     private static CallToolResult GetWorkspace(McpToolCall call) =>

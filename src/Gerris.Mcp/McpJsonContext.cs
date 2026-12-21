@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Gerris.Core.Results;
 
 namespace Gerris.Mcp;
 
@@ -65,4 +66,5 @@ internal sealed record DocumentVersionResult(string Path, long Version);
 [JsonSerializable(typeof(ApplyEditsArgs))]
 [JsonSerializable(typeof(DocumentText))]
 [JsonSerializable(typeof(DocumentVersionResult))]
+[JsonSerializable(typeof(Unit))]
 internal sealed partial class McpJsonContext : JsonSerializerContext;

@@ -29,9 +29,9 @@ internal static class DocumentEditTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("replace_document", ReplaceSchema, McpToolAdapters.Sync(Replace)),
-        new("undo_edit", HistorySchema, McpToolAdapters.Sync(Undo)),
-        new("redo_edit", HistorySchema, McpToolAdapters.Sync(Redo)),
+        new("replace_document", ReplaceSchema, McpToolAdapters.Sync(Replace), DocumentToolsJsonContext.Default.DocumentVersionResult),
+        new("undo_edit", HistorySchema, McpToolAdapters.Sync(Undo), DocumentToolsJsonContext.Default.DocumentVersionResult),
+        new("redo_edit", HistorySchema, McpToolAdapters.Sync(Redo), DocumentToolsJsonContext.Default.DocumentVersionResult),
     ];
 
     private static CallToolResult Replace(McpToolCall call) =>

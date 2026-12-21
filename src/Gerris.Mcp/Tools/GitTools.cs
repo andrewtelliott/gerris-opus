@@ -100,20 +100,20 @@ internal static class GitTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("get_git_status", PagedWorkspaceSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPagedArgs, GetGitStatus, ct)),
-        new("get_git_diff", ScopeSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitScopeArgs, GetGitDiff, ct)),
-        new("get_file_diff", FileDiffSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitFileDiffArgs, GetFileDiff, ct)),
-        new("get_changed_files", ScopeSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitScopeArgs, GetChangedFiles, ct)),
-        new("get_current_branch", WorkspaceSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitWorkspaceArgs, GetCurrentBranch, ct)),
-        new("list_branches", PagedWorkspaceSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPagedArgs, ListBranches, ct)),
-        new("get_commit", RevisionSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitRevisionArgs, GetCommit, ct)),
-        new("get_commit_history", HistorySchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitHistoryArgs, GetCommitHistory, ct)),
-        new("get_commit_diff", RevisionSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitRevisionArgs, GetCommitDiff, ct)),
-        new("create_branch", BranchSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitBranchArgs, CreateBranch, ct)),
-        new("switch_branch", BranchSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitBranchArgs, SwitchBranch, ct)),
-        new("stage_files", PathsSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPathsArgs, StageFiles, ct)),
-        new("unstage_files", PathsSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPathsArgs, UnstageFiles, ct)),
-        new("commit_changes", CommitSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitCommitArgs, CommitChanges, ct)),
+        new("get_git_status", PagedWorkspaceSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPagedArgs, GetGitStatus, ct), GitJsonContext.Default.GitStatusResult),
+        new("get_git_diff", ScopeSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitScopeArgs, GetGitDiff, ct), GitJsonContext.Default.GitPatchResult),
+        new("get_file_diff", FileDiffSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitFileDiffArgs, GetFileDiff, ct), GitJsonContext.Default.GitPatchResult),
+        new("get_changed_files", ScopeSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitScopeArgs, GetChangedFiles, ct), GitJsonContext.Default.GitChangedFilesResult),
+        new("get_current_branch", WorkspaceSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitWorkspaceArgs, GetCurrentBranch, ct), GitJsonContext.Default.GitHeadResult),
+        new("list_branches", PagedWorkspaceSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPagedArgs, ListBranches, ct), GitJsonContext.Default.GitBranchesResult),
+        new("get_commit", RevisionSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitRevisionArgs, GetCommit, ct), GitJsonContext.Default.GitCommitResult),
+        new("get_commit_history", HistorySchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitHistoryArgs, GetCommitHistory, ct), GitJsonContext.Default.GitHistoryResult),
+        new("get_commit_diff", RevisionSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitRevisionArgs, GetCommitDiff, ct), GitJsonContext.Default.GitPatchResult),
+        new("create_branch", BranchSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitBranchArgs, CreateBranch, ct), McpJsonContext.Default.Unit),
+        new("switch_branch", BranchSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitBranchArgs, SwitchBranch, ct), McpJsonContext.Default.Unit),
+        new("stage_files", PathsSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPathsArgs, StageFiles, ct), McpJsonContext.Default.Unit),
+        new("unstage_files", PathsSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPathsArgs, UnstageFiles, ct), McpJsonContext.Default.Unit),
+        new("commit_changes", CommitSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitCommitArgs, CommitChanges, ct), GitJsonContext.Default.GitHashResult),
     ];
 
     private static async ValueTask<CallToolResult> GetGitStatus(GitPagedArgs args, Workspace workspace, CancellationToken ct)

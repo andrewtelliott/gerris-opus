@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Gerris.Core.Documents;
+using Gerris.Core.Security;
 using Gerris.Engine;
 using Gerris.TestKit;
 using ModelContextProtocol;
@@ -197,6 +198,40 @@ public sealed class McpResourceTests
         var error = await Assert.ThrowsAsync<McpException>(async () => await client.ReadResourceAsync(new Uri("gerris://workspace/absent.txt"), cancellationToken: cts.Token));
 
         StringAssert.Contains(error.Message, "not_found:");
+    }
+
+    [TestMethod]
+    public async Task ReadResource_SecretInText_IsMasked()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        const string secret = "SECRETVALUE123";
+        temp.WriteText("a.txt", $"token={secret}\n");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        engine.Workspaces.Open(temp.Root, watch: false);
+        var session = McpDocumentTestKit.SessionOf(engine, temp, McpProfile.ReadOnly);
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(new SecretRedactor([secret])), cts.Token);
+
+        var result = await client.ReadResourceAsync(new Uri("gerris://workspace/a.txt"), cancellationToken: cts.Token);
+
+        Assert.AreEqual($"token={new string('*', secret.Length)}\n", Assert.IsInstanceOfType<TextResourceContents>(result.Contents.Single()).Text);
+    }
+
+    [TestMethod]
+    public async Task ReadResource_SecretInErrorMessage_IsMasked()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        const string secret = "SECRETVALUE123";
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        engine.Workspaces.Open(temp.Root, watch: false);
+        var session = McpDocumentTestKit.SessionOf(engine, temp, McpProfile.ReadOnly);
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(new SecretRedactor([secret])), cts.Token);
+
+        var error = await Assert.ThrowsAsync<McpException>(async () => await client.ReadResourceAsync(new Uri($"gerris://workspace/{secret}.txt"), cancellationToken: cts.Token));
+
+        StringAssert.Contains(error.Message, "not_found:");
+        Assert.IsFalse(error.Message.Contains(secret, StringComparison.Ordinal), "The refused path leaked the registered secret.");
     }
 
     [TestMethod]

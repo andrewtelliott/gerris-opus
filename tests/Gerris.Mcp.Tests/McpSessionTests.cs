@@ -3,13 +3,46 @@ using Gerris.Core.Documents;
 using Gerris.Core.Results;
 using Gerris.Engine;
 using Gerris.TestKit;
+using ModelContextProtocol.Protocol;
 
 namespace Gerris.Mcp.Tests;
 
-/// <summary>G-235: a session hands out workspace ids only for its authorized root and resolves only its own, current ids.</summary>
+/// <summary>G-235 and G-240: a session hands out workspace ids only for its authorized root, and closing it cancels its operations.</summary>
 [TestClass]
 public sealed class McpSessionTests
 {
+    [TestMethod]
+    public async Task Close_RunningOperationOfSession_CancelsItAndForgetsIt()
+    {
+        using var temp = TempWorkspace.Create();
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Full));
+        using var operations = new McpOperations(TimeProvider.System, TimeSpan.FromMinutes(1));
+        var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observedCancel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var id = operations.Start(session.Owner, async ct =>
+        {
+            running.SetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                observedCancel.SetResult();
+                throw;
+            }
+
+            return new CallToolResult();
+        }).Value;
+        await running.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        session.Close(operations);
+
+        await observedCancel.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.IsFalse(operations.Poll(session.Owner, id).IsSuccess);
+    }
+
     [TestMethod]
     public void GetWorkspace_AuthorizedRootOpen_ReturnsIdAndRoot()
     {

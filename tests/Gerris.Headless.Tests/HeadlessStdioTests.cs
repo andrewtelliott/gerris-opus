@@ -1,0 +1,176 @@
+using System.Diagnostics;
+using Gerris.Core.Security;
+using Gerris.Headless;
+using Gerris.TestKit;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+
+namespace Gerris.Headless.Tests;
+
+/// <summary>
+/// G-238, G-283 and G-284: the real gerris-headless process over stdio. The official MCP client talks to it through the
+/// process's pipes, so any stray byte on stdout breaks the protocol here.
+/// </summary>
+[TestClass]
+public sealed class HeadlessStdioTests
+{
+    [TestMethod]
+    public async Task Stdio_OfficialClientInitializesListsToolsAndReadsFixture()
+    {
+        using var temp = TempWorkspace.Create();
+        File.WriteAllText(Path.Combine(temp.Root, "a.txt"), "one\ntwo\n");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost("--workspace", temp.Root, "--profile", "readonly", "--stdio");
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(host.StandardInput.BaseStream, host.StandardOutput.BaseStream),
+                null,
+                null,
+                cts.Token);
+
+            var tools = await client.ListToolsAsync(cancellationToken: cts.Token);
+            CollectionAssert.Contains(tools.Select(tool => tool.Name).ToList(), "read_document");
+
+            var workspace = await client.CallToolAsync("get_workspace", null, cancellationToken: cts.Token);
+            var workspaceId = Structured(workspace).GetProperty("workspaceId").GetString()!;
+            var page = await client.CallToolAsync(
+                "read_document",
+                new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = "a.txt", ["maxLines"] = 2 },
+                cancellationToken: cts.Token);
+            Assert.AreEqual("one\ntwo\n", Structured(page).GetProperty("text").GetString());
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    [TestMethod]
+    public async Task Stdio_WorkspaceErrorNamesEnvironmentSecret_StderrHoldsOnlyTheMarker()
+    {
+        const string secret = "gerris-test-secret-91f2";
+        using var temp = TempWorkspace.Create();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        // The missing workspace path contains a value of an environment variable whose name looks secret.
+        using var host = StartHost(
+            new Dictionary<string, string> { ["GERRIS_TEST_TOKEN"] = secret },
+            "--workspace", Path.Combine(temp.Root, secret), "--stdio");
+
+        await host.WaitForExitAsync(cts.Token);
+        var stderr = await host.StandardError.ReadToEndAsync();
+
+        Assert.AreEqual(1, host.ExitCode);
+        Assert.DoesNotContain(secret, stderr);
+        Assert.Contains(SecretRedactor.Marker, stderr);
+    }
+
+    [TestMethod]
+    public async Task Stdio_StdinReachesEof_ExitsWithZero()
+    {
+        using var temp = TempWorkspace.Create();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost("--workspace", temp.Root, "--stdio");
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(host.StandardInput.BaseStream, host.StandardOutput.BaseStream),
+                null,
+                null,
+                cts.Token);
+
+            host.StandardInput.Close();
+
+            await host.WaitForExitAsync(cts.Token);
+            Assert.AreEqual(0, host.ExitCode);
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    [TestMethod]
+    public async Task Stdio_TerminateSignal_ExitsGracefullyWithZero()
+    {
+        using var temp = TempWorkspace.Create();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost("--workspace", temp.Root, "--stdio");
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(host.StandardInput.BaseStream, host.StandardOutput.BaseStream),
+                null,
+                null,
+                cts.Token);
+
+            using var kill = Process.Start(new ProcessStartInfo("kill") { ArgumentList = { "-TERM", host.Id.ToString() } })!;
+            await kill.WaitForExitAsync(cts.Token);
+
+            await host.WaitForExitAsync(cts.Token);
+            Assert.AreEqual(0, host.ExitCode);
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("--bogus")]
+    [DataRow("--stdio")]
+    [DataRow("--workspace ws --profile nope --stdio")]
+    public async Task Serve_InvalidArguments_ExitsTwoWithUsageOnStderr(string arguments)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost(arguments.Split(' '));
+        try
+        {
+            await host.WaitForExitAsync(cts.Token);
+            Assert.AreEqual(2, host.ExitCode);
+            StringAssert.Contains(await host.StandardError.ReadToEndAsync(cts.Token), "usage:");
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    /// <summary>Starts the built host with the same runtime that runs the tests; stdout and stderr are the pipes.</summary>
+    private static Process StartHost(params string[] arguments) => StartHost(new Dictionary<string, string>(), arguments);
+
+    private static Process StartHost(IReadOnlyDictionary<string, string> environment, params string[] arguments)
+    {
+        var info = new ProcessStartInfo("dotnet")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var (name, value) in environment)
+        {
+            info.Environment[name] = value;
+        }
+
+        info.ArgumentList.Add(typeof(Program).Assembly.Location);
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        return Process.Start(info) ?? throw new InvalidOperationException("The host process did not start.");
+    }
+
+    private static void Stop(Process host)
+    {
+        if (!host.HasExited)
+        {
+            host.Kill(entireProcessTree: true);
+        }
+    }
+
+    private static System.Text.Json.JsonElement Structured(CallToolResult result) =>
+        result.StructuredContent ?? throw new InvalidOperationException("The result has no structured content.");
+}

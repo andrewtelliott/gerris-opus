@@ -23,9 +23,9 @@ internal static class TreeTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("get_workspace_tree", TreeArguments, McpToolAdapters.Sync(GetWorkspaceTree)),
-        new("list_files", ListArguments, McpToolAdapters.Sync(ListFiles)),
-        new("get_file_info", InfoArguments, McpToolAdapters.Sync(GetFileInfo)),
+        new("get_workspace_tree", TreeArguments, McpToolAdapters.Sync(GetWorkspaceTree), TreeToolsJson.Default.EntryPage),
+        new("list_files", ListArguments, McpToolAdapters.Sync(ListFiles), TreeToolsJson.Default.EntryPage),
+        new("get_file_info", InfoArguments, McpToolAdapters.Sync(GetFileInfo), TreeToolsJson.Default.FileEntryInfo),
     ];
 
     private static CallToolResult GetWorkspaceTree(McpToolCall call) =>
