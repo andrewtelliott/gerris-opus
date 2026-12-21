@@ -96,8 +96,8 @@ internal sealed class ShellWindow : Window
         Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
         bottom.AddTab("search", "SEARCH", Search);
         // The MCP endpoint is off until started here; the owner watch holds the workspace lock while it is open (G-285, G-286).
-        var mcp = new Gerris.Desktop.Mcp.McpServerHost(engine, Path.Combine(UserData.Folder, "mcp.token"));
-        var ownership = new WorkspaceOwnership(engine, UserData.Folder);
+        var mcp = new Gerris.Desktop.Mcp.McpServerHost(engine, Path.Combine(UserDataFolder.Path, "mcp.token"));
+        var ownership = new WorkspaceOwnership(engine, UserDataFolder.Path);
         bottom.AddTab("mcp", "MCP", new Gerris.Desktop.Mcp.McpServerPanel(engine, mcp, ownership));
         Closed += (_, _) =>
         {

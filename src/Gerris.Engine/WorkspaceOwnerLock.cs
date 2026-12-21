@@ -24,9 +24,6 @@ public sealed class WorkspaceOwnerLock : IDisposable
         _ownerPath = ownerPath;
     }
 
-    /// <summary>The per-user folder used when a host has no data directory of its own (<c>%LocalAppData%/Gerris</c>).</summary>
-    public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gerris");
-
     /// <summary>
     /// Takes the lock for <paramref name="workspaceRoot"/>. Fails with <see cref="ErrorCodes.Conflict"/> when another live
     /// process holds it; the message and details name that owner's host and process id. Never blocks: a conflict returns at once.
@@ -53,17 +50,41 @@ public sealed class WorkspaceOwnerLock : IDisposable
         FileStream stream;
         try
         {
+            Directory.CreateDirectory(directory);
             stream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         }
-        catch (IOException)
+        catch (UnauthorizedAccessException error)
+        {
+            return OperationResult<WorkspaceOwnerLock>.Failure(
+                ErrorCodes.PermissionDenied,
+                $"Could not take the workspace lock for '{workspaceRoot}': access to '{directory}' was denied ({error.Message}). Check that folder's permissions.");
+        }
+        catch (IOException error) when (IsSharingViolation(error))
         {
             return OperationResult<WorkspaceOwnerLock>.Failure(
                 ErrorCodes.Conflict,
                 $"'{workspaceRoot}' is already open in {OwnerDescription(ownerPath)}. Close it there first, or open it read-only in that host.",
                 new Dictionary<string, string> { ["root"] = workspaceRoot });
         }
+        catch (IOException error)
+        {
+            return OperationResult<WorkspaceOwnerLock>.Failure(
+                ErrorCodes.Internal,
+                $"Could not take the workspace lock for '{workspaceRoot}': {error.Message}");
+        }
 
-        File.WriteAllText(ownerPath, $"host={host}\npid={Environment.ProcessId}\nroot={workspaceRoot}\n");
+        try
+        {
+            File.WriteAllText(ownerPath, $"host={host}\npid={Environment.ProcessId}\nroot={workspaceRoot}\n");
+        }
+        catch (IOException error)
+        {
+            stream.Dispose();
+            return OperationResult<WorkspaceOwnerLock>.Failure(
+                ErrorCodes.Internal,
+                $"Could not record the workspace owner in '{ownerPath}': {error.Message}");
+        }
+
         return OperationResult<WorkspaceOwnerLock>.Success(new WorkspaceOwnerLock(stream, ownerPath));
     }
 
@@ -87,6 +108,12 @@ public sealed class WorkspaceOwnerLock : IDisposable
 
         _lock.Dispose();
     }
+
+    /// <summary>
+    /// True when the OS refused the lock because another process holds it: Windows ERROR_SHARING_VIOLATION (0x80070020),
+    /// or EAGAIN/EWOULDBLOCK from the lock on Linux (11) and macOS (35). Other IO failures (disk full, bad path) are not conflicts.
+    /// </summary>
+    private static bool IsSharingViolation(IOException error) => error.HResult is unchecked((int)0x80070020) or 11 or 35;
 
     private static string OwnerDescription(string ownerPath)
     {

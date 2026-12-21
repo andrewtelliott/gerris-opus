@@ -1,3 +1,4 @@
+using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Engine;
 
@@ -43,7 +44,9 @@ internal sealed class WorkspaceOwnership : IDisposable
             }
             else
             {
-                Warning = $"{acquired.Error!.Message} Edits made here can conflict with that host's saves.";
+                Warning = acquired.Error!.Code == ErrorCodes.Conflict
+                    ? $"{acquired.Error.Message} Edits made here can conflict with that host's saves."
+                    : $"{acquired.Error.Message} Saves from another host are not prevented while this workspace is open.";
             }
         }
 

@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Gerris.Core.Results;
 using Gerris.Engine;
 using Gerris.TestKit;
@@ -57,6 +58,33 @@ public sealed class WorkspaceOwnerLockTests
 
         Assert.IsEmpty(Directory.GetFileSystemEntries(root));
         Assert.IsNotEmpty(Directory.GetFiles(temp.PathOf("data"), "*", SearchOption.AllDirectories));
+    }
+
+    [TestMethod]
+    [SupportedOSPlatform("linux")]
+    [SupportedOSPlatform("macos")]
+    public void Acquire_LocksFolderNotWritable_FailsWithPermissionDeniedNotConflict()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+        {
+            Assert.Inconclusive("Read-only directory modes are POSIX-only.");
+        }
+
+        using var temp = TempWorkspace.Create();
+        var root = Root(temp, "proj");
+        var locks = temp.PathOf(Path.Combine("data", "locks"));
+        Directory.CreateDirectory(locks);
+        File.SetUnixFileMode(locks, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var result = WorkspaceOwnerLock.Acquire(temp.PathOf("data"), root, "desktop");
+
+            Assert.AreEqual(ErrorCodes.PermissionDenied, result.Error!.Code);
+        }
+        finally
+        {
+            File.SetUnixFileMode(locks, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 
     private static string Root(TempWorkspace temp, string name)

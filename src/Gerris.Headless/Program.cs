@@ -78,7 +78,7 @@ public static class Program
         // Every line the host writes to stderr passes through this redactor, so configured and environment secrets stay out of logs.
         var redactor = new SecretRedactor([], EnvironmentVariables());
         // Refused, not waited for: a root another host has open could receive conflicting saves from two editors (G-286).
-        var ownership = WorkspaceOwnerLock.Acquire(options.DataDirectory ?? WorkspaceOwnerLock.DefaultFolder, Path.GetFullPath(options.Workspace), "headless");
+        var ownership = WorkspaceOwnerLock.Acquire(options.DataDirectory ?? UserDataFolder.Path, Path.GetFullPath(options.Workspace), "headless");
         if (!ownership.IsSuccess)
         {
             Console.Error.WriteLine(redactor.Redact($"gerris-headless: {ownership.Error!.Message}"));
