@@ -42,10 +42,10 @@ internal static class DocumentLifecycleTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("open_document", OpenSchema, McpToolAdapters.Sync(Open)),
-        new("close_document", CloseSchema, McpToolAdapters.Sync(Close)),
-        new("list_open_documents", ListSchema, McpToolAdapters.Sync(ListOpen)),
-        new("get_document_info", InfoSchema, McpToolAdapters.Sync(Info)),
+        new("open_document", OpenSchema, McpToolAdapters.Sync(Open), DocumentToolsJsonContext.Default.DocumentState),
+        new("close_document", CloseSchema, McpToolAdapters.Sync(Close), DocumentToolsJsonContext.Default.DocumentPathResult),
+        new("list_open_documents", ListSchema, McpToolAdapters.Sync(ListOpen), DocumentToolsJsonContext.Default.DocumentListResult),
+        new("get_document_info", InfoSchema, McpToolAdapters.Sync(Info), DocumentToolsJsonContext.Default.DocumentInfo),
     ];
 
     /// <summary>

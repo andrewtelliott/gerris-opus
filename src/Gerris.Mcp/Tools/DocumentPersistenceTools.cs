@@ -36,9 +36,9 @@ internal static class DocumentPersistenceTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("save_document", SaveSchema, McpToolAdapters.Sync(Save)),
-        new("save_all_documents", WorkspaceSchema, McpToolAdapters.Sync(SaveAll)),
-        new("reload_document", ReloadSchema, McpToolAdapters.Sync(Reload)),
+        new("save_document", SaveSchema, McpToolAdapters.Sync(Save), DocumentToolsJsonContext.Default.DocumentVersionResult),
+        new("save_all_documents", WorkspaceSchema, McpToolAdapters.Sync(SaveAll), DocumentToolsJsonContext.Default.SaveAllResult),
+        new("reload_document", ReloadSchema, McpToolAdapters.Sync(Reload), DocumentToolsJsonContext.Default.DocumentVersionResult),
     ];
 
     private static CallToolResult Save(McpToolCall call) =>

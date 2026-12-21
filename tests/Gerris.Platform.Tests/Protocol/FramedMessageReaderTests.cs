@@ -97,6 +97,7 @@ public sealed class FramedMessageReaderTests
     [DataRow("2147483648")]
     [DataRow("4294967297")]
     [DataRow("18446744073709551617")]
+    [DataRow("2147483647")]
     [DataRow("9999999999999999999999999999999999999999")]
     public async Task ReadAsync_ContentLengthBeyondLimit_FailsWithoutReadingTheBody(string length)
     {
@@ -118,6 +119,34 @@ public sealed class FramedMessageReaderTests
         using var reader = new FramedMessageReader(new ScriptedStream([await EncodeAsync(payload)]), new FramingLimits(MaxBodyBytes: 1024));
 
         Assert.AreEqual(payload, Text(await reader.ReadAsync()));
+    }
+
+    [TestMethod]
+    public async Task ReadAsync_MaximalContentLength_RejectsWithoutAllocatingTheBody()
+    {
+        var stream = new ScriptedStream([Encoding.ASCII.GetBytes("Content-Length: 2147483647\r\n\r\n")]);
+        using var reader = new FramedMessageReader(stream);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var result = await reader.ReadAsync();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        AssertFailed(result, ErrorCodes.LimitExceeded, "body_too_large");
+        Assert.IsLessThan(1024 * 1024, allocated, $"Rejecting the header allocated {allocated} bytes.");
+    }
+
+    [TestMethod]
+    public async Task ReadAsync_DeclaredBodyLargerThanReceived_AllocatesOnlyWhatArrived()
+    {
+        var stream = new ScriptedStream([Encoding.ASCII.GetBytes("Content-Length: 33554432\r\n\r\n{\"id\":1}")]);
+        using var reader = new FramedMessageReader(stream);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var result = await reader.ReadAsync();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        AssertFailed(result, ErrorCodes.ProviderFailure, "unexpected_eof");
+        Assert.IsLessThan(1024 * 1024, allocated, $"A 32 MiB declared body with 8 bytes received allocated {allocated} bytes.");
     }
 
     [TestMethod]

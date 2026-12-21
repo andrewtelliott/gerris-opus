@@ -43,7 +43,7 @@ public sealed class WorkspaceTrustStore
     public bool IsTrusted(WorkspaceRoot root)
     {
         ArgumentNullException.ThrowIfNull(root);
-        if (LocatedInside(root, FilePath))
+        if (root.Contains(FilePath))
         {
             return false;
         }
@@ -61,7 +61,7 @@ public sealed class WorkspaceTrustStore
     private OperationResult<Unit> Change(WorkspaceRoot root, bool grant)
     {
         ArgumentNullException.ThrowIfNull(root);
-        if (LocatedInside(root, FilePath))
+        if (root.Contains(FilePath))
         {
             return OperationResult<Unit>.Failure(ErrorCodes.InvalidArgument, $"The trust store '{FilePath}' lies inside the workspace, so workspace files cannot grant trust.");
         }
@@ -131,21 +131,6 @@ public sealed class WorkspaceTrustStore
     private static bool SameRoot(WorkspaceRoot root, string entry) =>
         AbsolutePath.TryParse(entry, root.Path.Style, out var stored, out _)
         && string.Equals(root.Rules.Key(stored), root.Rules.Key(root.Path), StringComparison.Ordinal);
-
-    /// <summary>
-    /// True when the path lies inside the workspace lexically or once its links are followed. A resolution failure
-    /// other than "outside" counts as inside: the store is never trusted to be elsewhere when that cannot be shown.
-    /// </summary>
-    private static bool LocatedInside(WorkspaceRoot root, string path)
-    {
-        if (AbsolutePath.TryParse(path, root.Path.Style, out var lexical, out _) && lexical.TryGetRelativeTo(root.Path, root.Rules, out _))
-        {
-            return true;
-        }
-
-        var resolved = root.Resolve(path);
-        return resolved.IsSuccess || resolved.Error.Code != ErrorCodes.OutsideWorkspace;
-    }
 
     /// <summary>Reads the grant list. Missing or corrupt content is an empty list; an unreadable file is a failure.</summary>
     private OperationResult<List<string>> Load()
