@@ -44,6 +44,38 @@ public sealed class LanguageRegistryTests
     }
 
     [TestMethod]
+    public void Create_DebugAdapterTypeAlreadyClaimed_RejectsTheWholeLaterDefinition()
+    {
+        var registry = LanguageRegistry.Create(
+        [
+            new LanguageDefinition("alpha") { DebugAdapter = new DebugAdapterSetting("dap", "alpha-dap", null, null), Source = "alpha.json" },
+            new LanguageDefinition("beta") { Extensions = [".b"], DebugAdapter = new DebugAdapterSetting("dap", "beta-dap", null, null), Source = "beta.json" },
+        ]);
+
+        Assert.IsNull(registry.Find("beta"));
+        Assert.IsNull(registry.FindDebugAdapter("beta-dap"));
+        var diagnostic = registry.Diagnostics.Single();
+        Assert.AreEqual("debugAdapter.type", diagnostic.Property);
+        Assert.Contains("'dap'", diagnostic.Message);
+    }
+
+    [TestMethod]
+    public void FindDebugAdapter_DeclaredType_ReturnsCommandAndOriginOfItsDefinition()
+    {
+        var registry = LanguageRegistry.Create(
+        [
+            new LanguageDefinition("alpha") { Origin = DefinitionOrigin.User, DebugAdapter = new DebugAdapterSetting("dap", "alpha-dap", ["--stdio"], null) },
+        ]);
+
+        var binding = registry.FindDebugAdapter("dap")!;
+
+        Assert.AreEqual("alpha-dap", binding.Command.Command);
+        CollectionAssert.AreEqual(new[] { "--stdio" }, binding.Command.Arguments.ToList());
+        Assert.AreEqual(DefinitionOrigin.User, binding.Origin);
+        Assert.IsNull(registry.FindDebugAdapter("unknown"));
+    }
+
+    [TestMethod]
     public void Create_InvalidDefinitionBuiltInCode_IsValidatedLikeAFile()
     {
         var registry = LanguageRegistry.Create([new LanguageDefinition("alpha") { Extensions = ["no-dot"] }]);

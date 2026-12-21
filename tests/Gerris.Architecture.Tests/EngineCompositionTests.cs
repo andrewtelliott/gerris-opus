@@ -88,7 +88,8 @@ public sealed class EngineCompositionTests
 
         Assert.IsFalse(result.IsSuccess);
         Assert.AreEqual(ErrorCodes.ProviderUnavailable, result.Error!.Code);
-        StringAssert.Contains(result.Error.Message, "EngineOptions.DebugAdapters");
+        StringAssert.Contains(result.Error.Message, "'unconfigured'");
+        StringAssert.Contains(result.Error.Message, "\"debugAdapter\"");
     }
 
     [TestMethod]
