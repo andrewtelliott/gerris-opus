@@ -29,6 +29,7 @@ internal sealed class VariablesPanel : DockPanel
     /// <summary>Creates the panel. It shows the selected frame and re-reads when the selection changes.</summary>
     public VariablesPanel(DebugSelection selection)
     {
+        Avalonia.Automation.AutomationProperties.SetName(_editor, "Variable editor");
         _selection = selection ?? throw new ArgumentNullException(nameof(selection));
         var body = new StackPanel();
         body.Children.Add(_list);

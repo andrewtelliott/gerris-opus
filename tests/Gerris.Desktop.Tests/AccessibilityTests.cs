@@ -5,22 +5,26 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using Gerris.Desktop.Shell;
+using Gerris.Desktop.Terminals;
 using Gerris.Engine;
 using Gerris.TestKit;
 
 namespace Gerris.Desktop.Tests;
 
 /// <summary>
-/// The keyboard and automation-name checks the shell can run headless: every interactive control is in the tab order
-/// and has a name, and Ctrl+Tab moves focus out of the editor and between the regions. Platform screen readers and the
-/// visible focus ring are checked by hand (docs/evidence/G-298.md).
+/// The keyboard and automation-name checks the shell can run headless: every interactive control in every bottom tab is
+/// in the tab order and has a name, and Ctrl+Tab moves focus out of the editor and the terminal. Platform screen readers
+/// and the visible focus ring are checked by hand (docs/evidence/G-298.md).
 /// </summary>
 [TestClass]
 public sealed class AccessibilityTests
 {
+    private static readonly string[] BottomTabIds = ["search", "build", "tests", "debug", "diagnostics", "git", "mcp", "terminal"];
+    private static readonly string[] BottomTabTitles = ["SEARCH", "BUILD", "TESTS", "DEBUG", "DIAGNOSTICS", "GIT", "MCP", "TERMINAL"];
+
     [TestMethod]
     [TestCategory("UI")]
-    public void Shell_InteractiveControls_AreKeyboardReachableAndNamed()
+    public void Shell_EveryBottomTab_InteractiveControlsAreKeyboardReachableAndNamed()
     {
         using var temp = TempWorkspace.Create();
         temp.WriteText("proj/a.demo", "text");
@@ -33,13 +37,38 @@ public sealed class AccessibilityTests
             Assert.IsTrue(shell.Tabs.Open("a.demo").IsSuccess);
             UiSession.Pump();
 
-            var problems = shell.GetVisualDescendants().OfType<Control>()
-                .Where(c => c is (Button and not RepeatButton) or CheckBox or ComboBox or TextBox && c.IsEffectivelyVisible && c.IsEffectivelyEnabled)
-                .Where(c => !(c.Focusable && c.IsTabStop) || NameOf(c).Length == 0)
-                .Select(c => $"{c.GetType().Name} '{c.Name}' focusable={c.Focusable} name='{NameOf(c)}'")
+            var problems = new List<string>();
+            foreach (var id in BottomTabIds)
+            {
+                shell.BottomPanel.Select(id);
+                UiSession.Pump();
+                problems.AddRange(UnreachableOrUnnamed(shell));
+            }
+
+            shell.Close();
+            Assert.AreEqual(string.Empty, string.Join("; ", problems.Distinct()), "every interactive control needs keyboard focus and a name");
+        });
+    }
+
+    [TestMethod]
+    [TestCategory("UI")]
+    public void Shell_BottomTabHeaders_AreVisibleAndNamedByTheirTitles()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.demo", "text");
+        UiSession.Run(() =>
+        {
+            using var engine = Create(temp);
+            var shell = new ShellWindow(engine, new FakeShellDialogs());
+            shell.Show();
+            UiSession.Pump();
+
+            var headers = shell.BottomPanel.GetVisualDescendants().OfType<Button>()
+                .Where(b => b.IsEffectivelyVisible && b.IsTabStop)
+                .Select(NameOf)
                 .ToList();
             shell.Close();
-            Assert.AreEqual(string.Empty, string.Join("; ", problems), "every interactive control needs keyboard focus and a name");
+            CollectionAssert.IsSubsetOf(BottomTabTitles, headers, "every bottom tab has a focusable visible header");
         });
     }
 
@@ -96,6 +125,42 @@ public sealed class AccessibilityTests
             shell.Close();
         });
     }
+
+    [TestMethod]
+    [TestCategory("UI")]
+    public void CtrlTab_FromTerminal_LeavesTheTerminal()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.demo", "text");
+        UiSession.Run(() =>
+        {
+            using var engine = Create(temp);
+            var shell = new ShellWindow(engine, new FakeShellDialogs());
+            shell.Show();
+            UiSession.Pump();
+            Assert.IsTrue(shell.Tabs.Open("a.demo").IsSuccess);
+            shell.BottomPanel.Select("terminal");
+            UiSession.Pump();
+            var terminal = (TerminalPanel)shell.BottomPanel.SelectedContent!;
+            terminal.Display.Focus();
+            UiSession.Pump();
+            Assert.IsTrue(terminal.Display.IsKeyboardFocusWithin, "the terminal starts focused");
+
+            Press(shell, Key.Tab, RawInputModifiers.Control);
+            UiSession.Pump();
+            Assert.IsFalse(terminal.Display.IsKeyboardFocusWithin, "Ctrl+Tab leaves the terminal, which otherwise keeps Tab");
+            Assert.AreEqual("explorer", RegionOf(shell), "the bottom panel is last, so the cycle wraps to the explorer");
+            shell.Close();
+        });
+    }
+
+    /// <summary>Unnamed or keyboard-unreachable interactive controls currently in the shell's visual tree.</summary>
+    private static List<string> UnreachableOrUnnamed(ShellWindow shell) =>
+        shell.GetVisualDescendants().OfType<Control>()
+            .Where(c => c is (Button and not RepeatButton) or CheckBox or ComboBox or TextBox && c.IsEffectivelyVisible && c.IsEffectivelyEnabled)
+            .Where(c => !(c.Focusable && c.IsTabStop) || NameOf(c).Length == 0)
+            .Select(c => $"{c.GetType().Name} '{c.Name}' focusable={c.Focusable} name='{NameOf(c)}'")
+            .ToList();
 
     /// <summary>The automation name, or the visible text of a control whose content is text.</summary>
     private static string NameOf(Control control)

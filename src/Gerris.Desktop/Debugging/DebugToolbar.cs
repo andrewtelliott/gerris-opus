@@ -42,6 +42,7 @@ internal sealed class DebugToolbar : StackPanel
             Children.Add(button);
         }
 
+        Avalonia.Automation.AutomationProperties.SetName(_configurations, "Debug configuration");
         _configurations.DropDownOpened += (_, _) => LoadConfigurations();
         _configurations.SelectionChanged += (_, _) => _start.IsEnabled = _configurations.SelectedItem is string;
         _start.Click += (_, _) => _starting = StartSelectedAsync();

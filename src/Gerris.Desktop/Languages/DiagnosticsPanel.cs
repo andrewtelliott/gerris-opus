@@ -31,6 +31,7 @@ internal sealed class DiagnosticsPanel : UserControl
     {
         _editor = editor;
         Content = new StackPanel { Children = { _filter, _list } };
+        Avalonia.Automation.AutomationProperties.SetName(_filter, "Severity filter");
         _filter.SelectionChanged += (_, _) => Refresh();
         _list.SelectionChanged += (_, _) => Navigate();
     }
