@@ -186,6 +186,51 @@ public sealed class LanguageServerSessionTests
         Assert.IsTrue(session.IsRunning);
     }
 
+    [TestMethod]
+    public async Task TryIdleShutdownAsync_IdleServer_ShutsDownAndNextUseRestarts()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var harness = new Harness(2);
+        await using var session = harness.Session(root);
+        var path = PathOf(workspace);
+        var ready = session.ReadyAsync(NewDocument("a"), path, CancellationToken.None);
+        await Handshake(harness.Servers[0], opened: true);
+        Assert.IsTrue((await ready.WaitAsync(Patience)).IsSuccess);
+
+        var idle = session.TryIdleShutdownAsync(TimeSpan.Zero);
+        var shutdown = await harness.Servers[0].ReceiveAsync();
+        Assert.AreEqual("shutdown", shutdown.Method);
+        await harness.Servers[0].RespondAsync(shutdown, "null");
+
+        Assert.IsTrue(await idle.WaitAsync(Patience));
+        await harness.Released[0].Task.WaitAsync(Patience);
+        Assert.IsFalse(session.IsRunning);
+        Assert.IsNull(session.Failure);
+
+        var restarted = session.ReadyAsync(NewDocument("a"), path, CancellationToken.None);
+        await Handshake(harness.Servers[1], opened: true);
+        Assert.IsTrue((await restarted.WaitAsync(Patience)).IsSuccess);
+        Assert.IsTrue(session.IsRunning);
+    }
+
+    [TestMethod]
+    public async Task TryIdleShutdownAsync_RecentActivity_ReturnsFalseAndKeepsServer()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var harness = new Harness(1);
+        await using var session = harness.Session(root);
+        var ready = session.ReadyAsync(NewDocument("a"), PathOf(workspace), CancellationToken.None);
+        await Handshake(harness.Servers[0], opened: true);
+        Assert.IsTrue((await ready.WaitAsync(Patience)).IsSuccess);
+
+        var idle = await session.TryIdleShutdownAsync(TimeSpan.MaxValue);
+
+        Assert.IsFalse(idle);
+        Assert.IsTrue(session.IsRunning);
+    }
+
     private static async Task<ReceivedMessage> Handshake(FakeLanguageServer fake, bool opened)
     {
         var init = await fake.ReceiveAsync();

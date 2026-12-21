@@ -47,6 +47,8 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private Running? _running;
     private OperationError? _failure;
     private (ServerConnection Connection, OperationError Error)? _closed;
+    private readonly TimeProvider _time;
+    private DateTimeOffset _lastActivity;
     private bool _disposed;
 
     /// <summary>Starts the server named by <paramref name="adapter"/> through <paramref name="host"/> for <paramref name="workspace"/>.</summary>
@@ -63,7 +65,8 @@ public sealed class LanguageServerSession : IAsyncDisposable
         WorkspaceRoot root,
         string languageId,
         JsonElement initializationOptions,
-        Func<CancellationToken, Task<OperationResult<ServerConnection>>> start)
+        Func<CancellationToken, Task<OperationResult<ServerConnection>>> start,
+        TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentException.ThrowIfNullOrEmpty(languageId);
@@ -72,6 +75,8 @@ public sealed class LanguageServerSession : IAsyncDisposable
         _languageId = languageId;
         _initializationOptions = initializationOptions;
         _start = start;
+        _time = time ?? TimeProvider.System;
+        _lastActivity = _time.GetUtcNow();
     }
 
     /// <summary>True while a server is running and initialized.</summary>
@@ -208,6 +213,56 @@ public sealed class LanguageServerSession : IAsyncDisposable
             }
 
             return await tracked.Sync.CloseAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _turn.Release();
+        }
+    }
+
+    /// <summary>
+    /// Shuts the server down when it has been idle for at least <paramref name="idle"/>: no request in flight, no unsaved
+    /// change pending. The check and the shutdown run under the session's turn, so no request can start between them.
+    /// Returns false when the server is not running, is busy, or has not been idle long enough. The next
+    /// <see cref="ReadyAsync"/> starts it again and reopens every tracked document with its current text. An idle shutdown is
+    /// not a failure and leaves <see cref="Failure"/> alone.
+    /// </summary>
+    public async Task<bool> TryIdleShutdownAsync(TimeSpan idle)
+    {
+        if (!_turn.Wait(0))
+        {
+            return false;
+        }
+
+        try
+        {
+            Running running;
+            List<Tracked> documents;
+            lock (_gate)
+            {
+                if (_disposed || _running is not { } current || _time.GetUtcNow() - _lastActivity < idle || current.Client.PendingRequests > 0)
+                {
+                    return false;
+                }
+
+                if (_documents.Values.Any(tracked => tracked.Sync.PendingChanges > 0))
+                {
+                    return false;
+                }
+
+                running = current;
+                _running = null;
+                documents = _documents.Values.ToList();
+            }
+
+            foreach (var tracked in documents)
+            {
+                tracked.Sync.Detach();
+            }
+
+            await running.Client.ShutdownAsync(ShutdownTimeout).ConfigureAwait(false);
+            await Teardown(running).ConfigureAwait(false);
+            return true;
         }
         finally
         {
@@ -446,6 +501,11 @@ public sealed class LanguageServerSession : IAsyncDisposable
         catch (OperationCanceledException)
         {
             return OperationResult<Unit>.Failure(ErrorCodes.Cancelled, "Waiting for the language server session was cancelled.");
+        }
+
+        lock (_gate)
+        {
+            _lastActivity = _time.GetUtcNow();
         }
 
         return OperationResult.Success(Unit.Value);

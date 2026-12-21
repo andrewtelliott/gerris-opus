@@ -18,6 +18,9 @@ namespace Gerris.Languages.Lsp;
 internal sealed class LspClient : IAsyncDisposable
 {
     private readonly JsonRpcConnection _connection;
+
+    /// <summary>Requests sent and not yet answered; zero means the client is idle.</summary>
+    internal int PendingRequests => _connection.PendingRequests;
     private readonly object _gate = new();
     private Phase _phase = Phase.Uninitialized;
     private LspServerCapabilities? _capabilities;
