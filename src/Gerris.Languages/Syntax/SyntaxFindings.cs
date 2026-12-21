@@ -37,8 +37,6 @@ public static class SyntaxFindings
     /// <summary>The default bound on findings returned by <see cref="Extract"/>.</summary>
     public const int DefaultMaxFindings = 10_000;
 
-    private const string CommentType = "comment";
-
     /// <summary>
     /// Walks the whole tree once and returns its errors, missing tokens and comments in document order.
     /// </summary>
@@ -103,6 +101,12 @@ public static class SyntaxFindings
             return SyntaxFindingKind.Error;
         }
 
-        return node.Type == CommentType ? SyntaxFindingKind.Comment : null;
+        return IsComment(node.Type) ? SyntaxFindingKind.Comment : null;
     }
+
+    /// <summary>
+    /// The comment node types of the bundled grammars: <c>comment</c> for C#, HTML, CSS, JavaScript, TypeScript, TSX, JSON,
+    /// Python and Bash; Razor adds <c>razor_comment</c> (<c>@* *@</c>) and <c>html_comment</c>.
+    /// </summary>
+    private static bool IsComment(string type) => type is "comment" or "razor_comment" or "html_comment";
 }

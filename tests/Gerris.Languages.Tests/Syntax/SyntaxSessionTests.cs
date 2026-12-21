@@ -167,6 +167,83 @@ public sealed class SyntaxSessionTests
         Assert.IsTrue(tree.IsDisposed);
     }
 
+    [TestMethod]
+    public async Task RequestAsync_RapidChangesDuringGatedParse_PublishesOneIncrementalTreeEqualToFresh()
+    {
+        var parser = new SyntaxParser(new GrammarStore());
+        var gate = new ParseGate();
+        using var session = new SyntaxSession(parser, "c-sharp", gate.Hook);
+
+        var published = await PublishAfterRapidEditsAsync(session, gate, edits: 10, TestContext.CancellationToken);
+        using var lease = published.Lease;
+        using var fresh = (await parser.ParseAsync("c-sharp", published.Text, TestContext.CancellationToken)).Value;
+
+        Assert.AreEqual(fresh.Root.ToString(), lease.Tree.Root.ToString());
+        Assert.AreEqual(1, session.FullParseCount);
+    }
+
+    [TestMethod]
+    public async Task RequestAsync_ChainLongerThanMaxLength_ParsesFromScratch()
+    {
+        var parser = new SyntaxParser(new GrammarStore());
+        var gate = new ParseGate();
+        using var session = new SyntaxSession(parser, "c-sharp", gate.Hook);
+
+        var published = await PublishAfterRapidEditsAsync(session, gate, edits: SyntaxSession.MaxChainLength + 1, TestContext.CancellationToken);
+        using var lease = published.Lease;
+        using var fresh = (await parser.ParseAsync("c-sharp", published.Text, TestContext.CancellationToken)).Value;
+
+        Assert.AreEqual(fresh.Root.ToString(), lease.Tree.Root.ToString());
+        Assert.AreEqual(2, session.FullParseCount);
+    }
+
+    [TestMethod]
+    public async Task RequestAsync_NonContiguousChange_ParsesFromScratch()
+    {
+        var parser = new SyntaxParser(new GrammarStore());
+        using var session = new SyntaxSession(parser, "c-sharp");
+        var buffer = TextBuffer.FromText("class A { int X; }");
+        (await session.RequestAsync(V(1), buffer.Snapshot, null, TestContext.CancellationToken)).Value.Dispose();
+        buffer.Insert(0, "// x\n");
+        // The change starts at version 5, not at the current tree's version 1, so it cannot be applied to that tree.
+        var change = new DocumentChange(V(5), V(2), [TextEdit.Insert(0, "// x\n")], ChangeReason.Edit);
+
+        using var lease = (await session.RequestAsync(V(2), buffer.Snapshot, change, TestContext.CancellationToken)).Value;
+        using var fresh = (await parser.ParseAsync("c-sharp", buffer.Snapshot, TestContext.CancellationToken)).Value;
+
+        Assert.AreEqual(fresh.Root.ToString(), lease.Tree.Root.ToString());
+        Assert.AreEqual(2, session.FullParseCount);
+    }
+
+    /// <summary>
+    /// Publishes version 1, then holds the parse of version 2 at the gate while <paramref name="edits"/> contiguous
+    /// inserts are requested without awaiting, so each request supersedes the one before. Returns the newest published tree
+    /// and the text it was parsed from.
+    /// </summary>
+    private static async Task<(SyntaxLease Lease, TextSnapshot Text)> PublishAfterRapidEditsAsync(SyntaxSession session, ParseGate gate, int edits, CancellationToken cancellationToken)
+    {
+        var buffer = TextBuffer.FromText("class A { }");
+        var initial = session.RequestAsync(V(1), buffer.Snapshot, null, cancellationToken);
+        await gate.Entered(1).WaitAsync(Bound, cancellationToken);
+        gate.Release(1);
+        (await initial).Value.Dispose();
+
+        Task<OperationResult<SyntaxLease>>? last = null;
+        for (var i = 2; i <= edits + 1; i++)
+        {
+            // Insert after the opening brace, so every intermediate text is valid C#.
+            var text = $" int f{i};";
+            var change = new DocumentChange(V(i - 1), V(i), [TextEdit.Insert(9, text)], ChangeReason.Edit);
+            buffer.Insert(9, text);
+            last = session.RequestAsync(V(i), buffer.Snapshot, change, cancellationToken);
+        }
+
+        gate.Release(2);
+        await gate.Entered(edits + 1).WaitAsync(Bound, cancellationToken);
+        gate.Release(edits + 1);
+        return ((await last!).Value, buffer.Snapshot);
+    }
+
     private static DocumentVersion V(long value) => DocumentVersion.FromValue(value);
 
     /// <summary>Holds every parse at the completion gate until the test releases it; records the order of events.</summary>

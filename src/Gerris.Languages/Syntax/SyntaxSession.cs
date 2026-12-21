@@ -10,23 +10,28 @@ namespace Gerris.Languages.Syntax;
 /// completed tree is the session's current tree and is what <see cref="RequestAsync"/> leases.
 /// </summary>
 /// <remarks>
-/// A request reparses incrementally from the current tree when the change from the current version to the requested
-/// one is known and is the only change since it; otherwise the text is parsed from scratch.
+/// The session keeps the chain of changes made since the current tree. A parse reparses incrementally through the whole
+/// chain, one change at a time, so a burst of edits that supersedes parses still ends in one tree equal to a fresh
+/// parse. The chain is used only while every change continues the previous one and it holds at most
+/// <see cref="MaxChainLength"/> changes; otherwise the text is parsed from scratch.
 /// Parses run on the thread pool, so a caller on the UI thread is never blocked by a parse.
 /// </remarks>
 public sealed class SyntaxSession : IDisposable
 {
+    /// <summary>The most changes an incremental parse reparses through; a longer chain is parsed from scratch.</summary>
+    internal const int MaxChainLength = 64;
+
     private readonly SyntaxParser _parser;
     private readonly string _grammarId;
     private readonly Func<DocumentVersion, OperationResult<SyntaxTree>, Task>? _completionGate;
     private readonly object _lock = new();
     private readonly List<TaskCompletionSource<OperationResult<SyntaxLease>>> _waiters = [];
+    private readonly List<ChainStep> _chain = [];
 
     private DocumentVersion _requested;
     private TextSnapshot? _requestedText;
     private SharedSyntaxTree? _current;
-    private int _changesSinceCurrent;
-    private DocumentChange? _firstChangeSinceCurrent;
+    private bool _chainBroken;
     private CancellationTokenSource? _inFlight;
     private (DocumentVersion Version, OperationError Error)? _failure;
     private bool _disposed;
@@ -48,6 +53,9 @@ public sealed class SyntaxSession : IDisposable
         _grammarId = grammarId;
         _completionGate = completionGate;
     }
+
+    /// <summary>Test observation: the number of parses that started from scratch rather than from the current tree.</summary>
+    internal int FullParseCount { get; private set; }
 
     /// <summary>
     /// Requests a tree of <paramref name="version"/> and completes with a lease of the first published tree whose version is at
@@ -124,15 +132,22 @@ public sealed class SyntaxSession : IDisposable
         }
     }
 
-    // Caller holds _lock.
+    // Caller holds _lock. A change extends the chain only when it starts where the chain ends; anything else breaks it.
     private void Schedule(DocumentVersion version, TextSnapshot snapshot, DocumentChange? change)
     {
-        if (_changesSinceCurrent == 0)
+        if (!_chainBroken)
         {
-            _firstChangeSinceCurrent = change;
+            if (change is null || _chain.Count == MaxChainLength || !Continues(change, version))
+            {
+                _chainBroken = true;
+                _chain.Clear();
+            }
+            else
+            {
+                _chain.Add(new ChainStep(change, snapshot));
+            }
         }
 
-        _changesSinceCurrent = Math.Min(_changesSinceCurrent + 1, 2);
         _requested = version;
         _requestedText = snapshot;
         if (_inFlight is { } running)
@@ -145,30 +160,50 @@ public sealed class SyntaxSession : IDisposable
         }
     }
 
+    // Caller holds _lock. True when the change leads from the end of the chain (or the current tree) to the requested version.
+    private bool Continues(DocumentChange change, DocumentVersion version)
+    {
+        var last = _chain.Count > 0 ? _chain[^1].Change.NewVersion : _current?.Version;
+        return last is { } from && change.OldVersion == from && change.NewVersion == version;
+    }
+
     // Caller holds _lock and no parse is in flight.
     private void Start()
     {
         var version = _requested;
         var cancellation = new CancellationTokenSource();
         _inFlight = cancellation;
-        var parse = IsIncremental(version)
-            ? _parser.ReparseAsync(_current!.Tree, _firstChangeSinceCurrent!, _requestedText!, cancellation.Token)
-            : _parser.ParseAsync(_grammarId, _requestedText!, cancellation.Token);
+        ChainStep[]? chain = null;
+        Task<OperationResult<SyntaxTree>> first;
+        if (_chainBroken || _current is null)
+        {
+            FullParseCount++;
+            first = _parser.ParseAsync(_grammarId, _requestedText!, cancellation.Token);
+        }
+        else
+        {
+            // The chain is never empty here: every request after the current tree adds a step unless the chain is broken.
+            // The first reparse copies the current tree before this method returns, so the tree cannot be disposed under it.
+            chain = _chain.ToArray();
+            first = _parser.ReparseAsync(_current.Tree, chain[0].Change, chain[0].Text, cancellation.Token);
+        }
+
         // Task.Run keeps the completion off the caller: an already finished parse would otherwise complete inline, under _lock.
-        _ = Task.Run(() => FinishAsync(parse, version, cancellation));
+        _ = Task.Run(() => FinishAsync(first, chain, version, cancellation));
     }
 
-    // Caller holds _lock. The reparse copies the current tree synchronously, so the tree is not disposed under it.
-    private bool IsIncremental(DocumentVersion version) =>
-        _current is { } current
-        && _changesSinceCurrent == 1
-        && _firstChangeSinceCurrent is { } change
-        && change.OldVersion == current.Version
-        && change.NewVersion == version;
-
-    private async Task FinishAsync(Task<OperationResult<SyntaxTree>> parse, DocumentVersion version, CancellationTokenSource cancellation)
+    private async Task FinishAsync(Task<OperationResult<SyntaxTree>> first, ChainStep[]? chain, DocumentVersion version, CancellationTokenSource cancellation)
     {
-        var result = await parse.ConfigureAwait(false);
+        var result = await first.ConfigureAwait(false);
+        for (var i = 1; chain is not null && i < chain.Length && result.IsSuccess; i++)
+        {
+            // Each reparse copies its previous tree before it returns, so that tree is disposed at once.
+            var previous = result.Value;
+            var next = _parser.ReparseAsync(previous, chain[i].Change, chain[i].Text, cancellation.Token);
+            previous.Dispose();
+            result = await next.ConfigureAwait(false);
+        }
+
         if (_completionGate is not null)
         {
             await _completionGate(version, result).ConfigureAwait(false);
@@ -209,8 +244,8 @@ public sealed class SyntaxSession : IDisposable
         var previous = _current;
         var shared = new SharedSyntaxTree(result.Value, version);
         _current = shared;
-        _changesSinceCurrent = 0;
-        _firstChangeSinceCurrent = null;
+        _chain.Clear();
+        _chainBroken = false;
         _requestedText = null;
         _failure = null;
         previous?.Release();
@@ -254,4 +289,7 @@ public sealed class SyntaxSession : IDisposable
 
     private static OperationResult<SyntaxLease> CancelledResult() =>
         OperationResult<SyntaxLease>.Failure(ErrorCodes.Cancelled, "The syntax request was cancelled.");
+
+    /// <summary>One change of the chain and the text of the version it leads to.</summary>
+    private readonly record struct ChainStep(DocumentChange Change, TextSnapshot Text);
 }

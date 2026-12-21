@@ -93,6 +93,27 @@ public sealed class SyntaxFindingsTests
         Assert.AreEqual(ErrorCodes.Cancelled, result.Error!.Code);
     }
 
+    [TestMethod]
+    [DataRow("c-sharp", "// line\n/* block */\nclass A { }\n", "Comment:comment[// line] | Comment:comment[/* block */]")]
+    [DataRow("html", "<!-- html -->\n<div></div>\n", "Comment:comment[<!-- html -->]")]
+    [DataRow("css", "/* css */\na { color: red; }\n", "Comment:comment[/* css */]")]
+    [DataRow("javascript", "// line\n/* block */\nvar a = 1;\n", "Comment:comment[// line] | Comment:comment[/* block */]")]
+    [DataRow("typescript", "// line\n/* block */\nlet a: number = 1;\n", "Comment:comment[// line] | Comment:comment[/* block */]")]
+    [DataRow("tsx", "// line\n/* block */\nconst a = <div/>;\n", "Comment:comment[// line] | Comment:comment[/* block */]")]
+    [DataRow("json", "{\n// line\n\"a\": 1\n/* block */\n}\n", "Comment:comment[// line] | Comment:comment[/* block */]")]
+    [DataRow("python", "# line\nx = 1\n", "Comment:comment[# line]")]
+    [DataRow("bash", "# line\necho hi\n", "Comment:comment[# line]")]
+    [DataRow("razor", "@* razor comment *@\n<!-- html -->\n<p>x</p>\n", "Comment:razor_comment[@* razor comment *@] | Comment:html_comment[<!-- html -->]")]
+    public async Task Extract_CommentsOfEachBundledGrammar_ReportsCommentNodeTypes(string grammar, string text, string expected)
+    {
+        var snapshot = TextBuffer.FromText(text).Snapshot;
+        using var tree = (await new SyntaxParser(new GrammarStore()).ParseAsync(grammar, snapshot, TestContext.CancellationToken)).Value;
+
+        var findings = SyntaxFindings.Extract(tree).Value.Findings;
+
+        Assert.AreEqual(expected, string.Join(" | ", findings.Select(f => $"{f.Kind}:{f.NodeType}[{snapshot.GetText(f.Range)}]")));
+    }
+
     private static TextSnapshot FixtureSnapshot(string fixture)
     {
         var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Syntax", "Fixtures", fixture));
