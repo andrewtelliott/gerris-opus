@@ -59,46 +59,7 @@ public sealed class WorkspaceSearch(WorkspaceRoot root, IgnoreRules exclusions, 
     public OperationResult<FileNameSearchResult> FindFiles(FileNameQuery query, int maxResults, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var invalid = TextSearchValidation.ValidatePattern(query.Text);
-        if (invalid is not null || maxResults < 1)
-        {
-            return OperationResult<FileNameSearchResult>.Failure(ErrorCodes.InvalidArgument, invalid ?? "The result limit must be positive.");
-        }
-
-        var comparison = query.MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        var byPath = query.Text.Contains('/', StringComparison.Ordinal);
-        var tiers = new[] { new List<FileNameMatch>(), new List<FileNameMatch>(), new List<FileNameMatch>() };
-        var total = 0;
-        var scanned = 0;
-        try
-        {
-            foreach (var (path, _) in WorkspaceWalker.Files(root, exclusions))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                scanned++;
-                var candidate = byPath ? path.Value : path.Name;
-                FileNameMatchKind? kind = candidate.Equals(query.Text, comparison) ? FileNameMatchKind.Exact
-                    : candidate.StartsWith(query.Text, comparison) ? FileNameMatchKind.Prefix
-                    : candidate.Contains(query.Text, comparison) ? FileNameMatchKind.Substring
-                    : null;
-                if (kind is { } matched)
-                {
-                    total++;
-                    var tier = tiers[(int)matched];
-                    if (tier.Count < maxResults)
-                    {
-                        tier.Add(new FileNameMatch(path, matched));
-                    }
-                }
-            }
-        }
-        catch (OperationCanceledException exception)
-        {
-            return OperationResult<FileNameSearchResult>.Failure(OperationError.FromException(exception));
-        }
-
-        var matches = tiers.SelectMany(t => t).Take(maxResults).ToList();
-        return OperationResult.Success(new FileNameSearchResult(matches, total > matches.Count, scanned));
+        return FileNameRanking.Rank(WorkspaceWalker.Files(root, exclusions).Select(file => file.Path), query, maxResults, cancellationToken);
     }
 
     public OperationResult<WorkspaceSearchPage> SearchPage(SearchQuery query, int maxFiles, string? cursor, CancellationToken cancellationToken = default)
