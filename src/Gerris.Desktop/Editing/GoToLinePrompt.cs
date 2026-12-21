@@ -19,6 +19,7 @@ internal sealed class GoToLinePrompt : Popup
 
     public GoToLinePrompt(CodeEditor editor)
     {
+        Avalonia.Automation.AutomationProperties.SetName(Input, "Go to line");
         _editor = editor;
         Child = new FlyoutPresenter { Content = new StackPanel { Spacing = 6, Children = { Input, Error } } };
         PlacementTarget = editor;

@@ -21,6 +21,18 @@ public enum LoadMode
     LargeFile,
 }
 
+/// <summary>The one place that decides which expensive features a document may use.</summary>
+public static class LoadModeFeatures
+{
+    /// <summary>
+    /// True when syntax parsing, highlighting, folding, semantic markers, language-server sync and word wrap are
+    /// allowed. False for <see cref="LoadMode.LargeFile"/>: the editor shows plain text and language tools report
+    /// <c>unsupported</c> with reason <c>large_file</c>. Decided at load; a document that grows past the limit while
+    /// open keeps its mode until it is opened again.
+    /// </summary>
+    public static bool AllowsExpensiveFeatures(this LoadMode mode) => mode == LoadMode.Normal;
+}
+
 /// <summary>What was on disk when a document was loaded or saved; used to detect external changes (G-042).</summary>
 public sealed record FileStamp(long Length, DateTime LastWriteTimeUtc)
 {

@@ -46,6 +46,7 @@ internal sealed class CommandPalette : Popup
         // Tunnel: the palette's keys (Escape, Enter, Up, Down) are its own before the filter box sees them.
         Input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
         Input.TextChanged += (_, _) => Refresh();
+        Avalonia.Automation.AutomationProperties.SetName(Input, "Command");
         Input.AttachedToVisualTree += (_, _) => Input.Focus();
         Closed += (_, _) => _editor.TextArea.Focus();
     }

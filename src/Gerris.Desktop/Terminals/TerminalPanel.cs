@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -31,6 +32,7 @@ internal sealed class TerminalPanel : Grid
         Display.Rejected += message => _status.Text = message;
 
         var newButton = new Button { Name = "NewTerminal", Content = "+", Margin = new Thickness(4, 2) };
+        AutomationProperties.SetName(newButton, "New terminal");
         newButton.Click += (_, _) => Report(_service.Create());
         DockPanel.SetDock(newButton, Dock.Right);
         var tabScroller = new ScrollViewer
@@ -112,6 +114,7 @@ internal sealed class TerminalPanel : Grid
         };
         select.Click += (_, _) => Report(_service.Select(info.Id));
         var close = new Button { Name = $"Close-{info.Id}", Content = "×" };
+        AutomationProperties.SetName(close, $"Close terminal {title}");
         close.Click += (_, _) => Report(_service.Close(info.Id));
         return new Border
         {

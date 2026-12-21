@@ -49,6 +49,8 @@ internal sealed class ShellWindow : Window
     public const string FindInFilesCommand = "gerris.view.find-in-files";
     public const string NavigateBackCommand = "gerris.view.navigate-back";
     public const string NavigateForwardCommand = "gerris.view.navigate-forward";
+    public const string FocusNextRegionCommand = "gerris.view.focus-next-region";
+    public const string FocusPreviousRegionCommand = "gerris.view.focus-previous-region";
     public const string CommandPaletteCommand = "gerris.view.command-palette";
     public const string QuickOpenCommand = "gerris.file.quick-open";
     public const string ToggleBreakpointCommand = "gerris.debug.toggle-breakpoint";
@@ -210,6 +212,8 @@ internal sealed class ShellWindow : Window
         RegisterUiCommand(LanguageHelp.TriggerCompletionCommand, "Trigger Completion", "Edit", _language.TriggerCompletion);
         RegisterUiCommand(NavigateBackCommand, "Navigate Back", "View", () => AsUnit(Navigation.Back()));
         RegisterUiCommand(NavigateForwardCommand, "Navigate Forward", "View", () => AsUnit(Navigation.Forward()));
+        RegisterUiCommand(FocusNextRegionCommand, "Focus Next Region", "View", () => Succeed(() => FocusRegion(1)));
+        RegisterUiCommand(FocusPreviousRegionCommand, "Focus Previous Region", "View", () => Succeed(() => FocusRegion(-1)));
         RegisterUiCommand(CommandPaletteCommand, "Show Command Palette", "View", () => Succeed(Palette.Toggle));
         RegisterUiCommand(QuickOpenCommand, "Quick Open", "File", () => Succeed(QuickOpen.ShowPicker));
         RegisterUiCommand(ToggleBreakpointCommand, "Toggle Breakpoint", "Debug", () => Breakpoints.ToggleAtCaret());
@@ -472,6 +476,40 @@ internal sealed class ShellWindow : Window
         pane.IsVisible = show;
         sash.IsVisible = show;
     }
+
+    /// <summary>
+    /// Moves focus to the next or previous visible region: explorer, editor, bottom panel. Ctrl+Tab and Ctrl+Shift+Tab
+    /// are the keyboard way out of the editor and the terminal, which take Tab for themselves.
+    /// </summary>
+    private void FocusRegion(int step)
+    {
+        var regions = new List<(Control Area, Func<bool> Focus)>(3);
+        if (ExplorerPane.IsEffectivelyVisible)
+        {
+            regions.Add((Explorer, FocusExplorerRow));
+        }
+
+        regions.Add((Editor, () => Editor.TextArea.Focus()));
+        if (BottomPanel.IsEffectivelyVisible && BottomPanel.SelectedId is not null)
+        {
+            regions.Add((BottomPanel, BottomPanel.FocusSelected));
+        }
+
+        var count = regions.Count;
+        var current = regions.FindIndex(r => r.Area.IsKeyboardFocusWithin);
+        var from = current >= 0 ? current : step > 0 ? -1 : count;
+        // A region that cannot take focus right now (an empty list, say) is skipped rather than stalling the cycle.
+        for (var i = 1; i <= count; i++)
+        {
+            if (regions[(((from + step * i) % count) + count) % count].Focus())
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>Focuses the explorer's selected row; the list itself is not focusable, its rows are.</summary>
+    private bool FocusExplorerRow() => Explorer.List.ContainerFromIndex(Math.Max(0, Explorer.List.SelectedIndex))?.Focus() ?? false;
 
     /// <summary>Runs the command bound to the gesture (see <see cref="ShortcutMap"/>); unbound keys go on to the editor.</summary>
     private void OnShortcut(object? sender, KeyEventArgs e)

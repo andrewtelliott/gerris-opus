@@ -44,6 +44,9 @@ internal sealed class WatchConsolePanel : DockPanel
     /// <summary>Creates the panel over the shared engine and selection.</summary>
     public WatchConsolePanel(GerrisEngine engine, DebugSelection selection)
     {
+        Avalonia.Automation.AutomationProperties.SetName(_watchInput, "Watch expression");
+        Avalonia.Automation.AutomationProperties.SetName(_consoleInput, "Console input");
+        Avalonia.Automation.AutomationProperties.SetName(_console, "Console output");
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _selection = selection ?? throw new ArgumentNullException(nameof(selection));
 
