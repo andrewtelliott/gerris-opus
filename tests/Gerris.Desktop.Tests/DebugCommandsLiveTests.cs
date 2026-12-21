@@ -2,6 +2,7 @@ using System.Text.Json;
 using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Debugging;
+using Gerris.Debugging.Tests;
 
 namespace Gerris.Desktop.Tests;
 

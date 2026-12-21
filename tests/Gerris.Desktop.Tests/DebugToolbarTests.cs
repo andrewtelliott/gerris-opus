@@ -1,8 +1,11 @@
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Debugging;
+using Gerris.Debugging.Tests;
 using Gerris.Desktop.Debugging;
 using Gerris.Desktop.Shell;
 using Gerris.Engine;
@@ -120,6 +123,87 @@ public sealed class DebugToolbarTests
                 Assert.AreEqual(ErrorCodes.InvalidState, result.Error!.Code, id);
             }
         });
+    }
+
+    [TestMethod]
+    public void StartButton_AdapterNotConfigured_ShowsAnErrorAndStartsNothing()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText(DebugTestHarness.LaunchConfigurationFile, DebugTestHarness.LaunchConfigurations);
+        DebugTestHarness.WithLiveShell(temp, new FakeDebugAdapter(), adapterConfigured: false, trusted: true, async (shell, engine) =>
+        {
+            var start = ButtonLabelled(shell, "Start");
+            Assert.IsTrue(start.IsEnabled, "the first configuration is selected without opening the list");
+            Click(start);
+            await shell.Toolbar.Starting;
+
+            Assert.IsFalse(string.IsNullOrEmpty(Message(shell)));
+            Assert.IsNull(engine.Debugging.Active);
+        });
+    }
+
+    [TestMethod]
+    public void TrustButton_UntrustedStart_ShowsAndGrantsTrustAndHidesItself()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText(DebugTestHarness.LaunchConfigurationFile, DebugTestHarness.LaunchConfigurations);
+        DebugTestHarness.WithLiveShell(temp, new FakeDebugAdapter(), adapterConfigured: true, trusted: false, async (shell, engine) =>
+        {
+            Click(ButtonLabelled(shell, "Start"));
+            await shell.Toolbar.Starting;
+            var trust = ButtonLabelled(shell, "Trust Workspace");
+            Assert.IsTrue(trust.IsVisible);
+
+            Click(trust);
+
+            Assert.IsFalse(trust.IsVisible);
+            Assert.AreEqual("Workspace trusted. Press Start again.", Message(shell));
+            Assert.IsTrue(engine.IsTrusted(engine.Workspaces.Current!.Root));
+        });
+    }
+
+    [TestMethod]
+    public void Toolbar_LiveSession_EnablesOnlyTheActionsTheStateAllows()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText(DebugTestHarness.LaunchConfigurationFile, DebugTestHarness.LaunchConfigurations);
+        var adapter = new FakeDebugAdapter();
+        DebugTestHarness.WithLiveShell(temp, adapter, adapterConfigured: true, trusted: true, async (shell, engine) =>
+        {
+            using var arguments = JsonDocument.Parse("""{"name":"Launch"}""");
+            var starting = engine.Commands.InvokeAsync(DebugCommands.Start, arguments.RootElement, CommandContext.Desktop, CancellationToken.None).AsTask();
+            await adapter.PlayEngineStartAsync(starting);
+            ShellTesting.Settle(shell);
+
+            Assert.IsTrue(ButtonLabelled(shell, "Pause").IsEnabled);
+            AssertActionsFollowState(shell, engine);
+
+            await adapter.StopAsync(engine.Debugging.Active!.Session);
+            ShellTesting.Settle(shell);
+
+            Assert.IsTrue(ButtonLabelled(shell, "Continue").IsEnabled);
+            AssertActionsFollowState(shell, engine);
+        });
+    }
+
+    private static Button ButtonLabelled(ShellWindow shell, string label) =>
+        shell.Toolbar.Children.OfType<Button>().Single(button => button.Content as string == label);
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static string Message(ShellWindow shell) => shell.Toolbar.Children.OfType<TextBlock>().Single().Text ?? string.Empty;
+
+    /// <summary>Every run-control button is enabled exactly where <see cref="DebugToolbar.CanRun"/> allows its action now.</summary>
+    private static void AssertActionsFollowState(ShellWindow shell, GerrisEngine engine)
+    {
+        var state = engine.Debugging.Active?.Session.State;
+        var actions = Enum.GetValues<DebugToolbar.DebugAction>();
+        var buttons = shell.Toolbar.Children.OfType<Button>().Take(actions.Length).ToList();
+        Assert.AreEqual(actions.Length, buttons.Count);
+        foreach (var (action, button) in actions.Zip(buttons))
+        {
+            Assert.AreEqual(DebugToolbar.CanRun(state, action), button.IsEnabled, action.ToString());
+        }
     }
 
     /// <summary>Runs <paramref name="body"/> on the UI thread with the main window shown over a workspace on <paramref name="temp"/>.</summary>

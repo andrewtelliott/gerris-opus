@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Gerris.Core.Commands;
+using Gerris.Core.Workspaces;
 using Gerris.Debugging;
 using Gerris.Engine;
 
@@ -21,6 +22,7 @@ internal sealed class DebugToolbar : StackPanel
     private readonly Button _start = new() { Content = "Start", IsEnabled = false };
     private readonly Button _trust = new() { Content = "Trust Workspace", IsVisible = false };
     private DebugSession? _watched;
+    private Task _starting = Task.CompletedTask;
 
     /// <summary>Creates the toolbar and follows the engine's debug sessions until <see cref="Detach"/>.</summary>
     public DebugToolbar(GerrisEngine engine)
@@ -40,16 +42,21 @@ internal sealed class DebugToolbar : StackPanel
 
         _configurations.DropDownOpened += (_, _) => LoadConfigurations();
         _configurations.SelectionChanged += (_, _) => _start.IsEnabled = _configurations.SelectedItem is string;
-        _start.Click += (_, _) => _ = StartSelectedAsync();
+        _start.Click += (_, _) => _starting = StartSelectedAsync();
+        _engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
         _trust.Click += (_, _) => TrustWorkspace();
         Children.Add(_configurations);
         Children.Add(_start);
         Children.Add(_trust);
         Children.Add(_message);
         _engine.Debugging.Changed += OnDebugChanged;
+        LoadConfigurations();
         Watch();
         Refresh();
     }
+
+    /// <summary>The start the Start button began most recently; completes when that start has finished and shown its result.</summary>
+    internal Task Starting => _starting;
 
     /// <summary>The run-control actions, in toolbar order.</summary>
     internal enum DebugAction
@@ -92,6 +99,7 @@ internal sealed class DebugToolbar : StackPanel
     public void Detach()
     {
         _engine.Debugging.Changed -= OnDebugChanged;
+        _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
         if (_watched is not null)
         {
             _watched.StateChanged -= OnStateChanged;
@@ -129,14 +137,22 @@ internal sealed class DebugToolbar : StackPanel
         _message.Text = result.IsSuccess ? string.Empty : result.Error.Message;
     }
 
-    /// <summary>Lists the named configurations of the open workspace; compounds are not startable here.</summary>
+    // The workspace's configuration file can change under the toolbar, so the list is rebuilt on each open and on each workspace change.
+    private void OnWorkspaceChanged(Workspace? _) => _dispatcher.Post(LoadConfigurations);
+
+    /// <summary>
+    /// Lists the named configurations of the open workspace; compounds are not startable here. The previous choice is
+    /// kept when it is still listed, otherwise the first one is selected so that Start works without opening the list.
+    /// </summary>
     private void LoadConfigurations()
     {
         var names = _engine.DebugConfigurations.Current.Entries
             .Where(entry => entry.Configuration is not null)
             .Select(entry => entry.Name)
             .ToList();
+        var previous = _configurations.SelectedItem as string;
         _configurations.ItemsSource = names;
+        _configurations.SelectedItem = previous is not null && names.Contains(previous) ? previous : names.FirstOrDefault();
         _message.Text = names.Count == 0
             ? "No debug configuration: add one to .gerris/debug.json in the workspace."
             : string.Empty;
