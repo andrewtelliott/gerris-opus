@@ -1,4 +1,5 @@
 using Avalonia.Input;
+using Gerris.Desktop.Languages;
 using Gerris.Desktop.Shell;
 
 namespace Gerris.Desktop.Commands;
@@ -57,6 +58,7 @@ internal sealed class ShortcutMap
 
         map.Bind(Key.F, command | KeyModifiers.Shift, ShellWindow.FindInFilesCommand);
         map.Bind(Key.F9, KeyModifiers.None, ShellWindow.ToggleBreakpointCommand);
+        map.Bind(Key.Space, KeyModifiers.Control, LanguageHelp.TriggerCompletionCommand);
         return map;
     }
 

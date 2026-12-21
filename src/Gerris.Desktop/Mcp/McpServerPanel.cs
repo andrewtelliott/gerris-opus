@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Gerris.Core.Commands;
 using Gerris.Desktop.Session;
 using Gerris.Engine;
@@ -41,7 +42,7 @@ internal sealed class McpServerPanel : StackPanel
         Children.Add(_status);
         Children.Add(_profile);
         Children.Add(_toggle);
-        host.Changed += Refresh;
+        host.Changed += () => Dispatcher.UIThread.Post(Refresh);
         ownership.Changed += Refresh;
         Refresh();
     }

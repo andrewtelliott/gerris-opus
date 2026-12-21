@@ -2,8 +2,10 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Debugging;
+using Gerris.Desktop.Git;
 using Gerris.Engine;
 
 namespace Gerris.Desktop.Debugging;
@@ -64,7 +66,7 @@ internal sealed class WatchConsolePanel : DockPanel
 
         _watchInput.KeyDown += (_, e) => Submit(e, _watchInput, AddWatch);
         _consoleInput.KeyDown += (_, e) => Submit(e, _consoleInput, EvaluateConsole);
-        _trust.Click += (_, _) => GrantTrust();
+        _trust.Click += async (_, _) => await GrantTrustAsync();
         _selection.Changed += () => _dispatcher.Post(Refresh);
         _selection.VariablesChanged += () => _dispatcher.Post(Refresh);
     }
@@ -131,24 +133,12 @@ internal sealed class WatchConsolePanel : DockPanel
         AppendConsole($"> {expression}{Environment.NewLine}{result.Value.Result}{Environment.NewLine}");
     }
 
-    private void GrantTrust()
+    /// <summary>Grants trust through the shared <see cref="GitPanel.TrustFolderCommand"/>, like every other trust button.</summary>
+    private async Task GrantTrustAsync()
     {
-        var root = _engine.Workspaces.Current?.Root;
-        if (root is null)
-        {
-            ShowStatus("Open a folder before trusting it.");
-            return;
-        }
-
-        var granted = _engine.Trust?.Grant(root);
-        if (granted?.Error is { } error)
-        {
-            ShowStatus(error.Message);
-            return;
-        }
-
-        _trust.IsVisible = false;
-        ShowStatus("Folder trusted. Evaluation is now allowed.");
+        var granted = await _engine.Commands.InvokeAsync(GitPanel.TrustFolderCommand, null, CommandContext.Desktop, CancellationToken.None);
+        _trust.IsVisible = !granted.IsSuccess;
+        ShowStatus(granted.IsSuccess ? "Folder trusted. Evaluation is now allowed." : granted.Error.Message);
     }
 
     /// <summary>Renders the list's state; the list itself evaluates once per stop.</summary>
