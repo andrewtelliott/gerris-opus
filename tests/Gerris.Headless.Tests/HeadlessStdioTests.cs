@@ -321,7 +321,7 @@ public sealed class HeadlessStdioTests
             await SendAsync(host, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", cts.Token);
             await SendAsync(host, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"get_workspace\",\"arguments\":{}}}", cts.Token);
             var workspaceId = await AwaitWorkspaceIdAsync(answers, cts.Token);
-            await SendAsync(host, $"{{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{{\"name\":\"get_completions\",\"arguments\":{{\"workspaceId\":\"{workspaceId}\",\"path\":\"a.demo\",\"position\":0}}}}}}", cts.Token);
+            await SendAsync(host, $"{{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{{\"name\":\"get_completions\",\"arguments\":{{\"workspaceId\":\"{workspaceId}\",\"path\":\"a.demo\",\"offset\":0}}}}}}", cts.Token);
             await AwaitServerAsync(label, host, cts.Token);
             File.WriteAllText(go, string.Empty);
             while (!File.Exists(ready))
@@ -419,7 +419,7 @@ public sealed class HeadlessStdioTests
         var workspaceId = Structured(workspace).GetProperty("workspaceId").GetString()!;
         var completions = await client.CallToolAsync(
             "get_completions",
-            new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = "a.demo", ["position"] = 0 },
+            new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = "a.demo", ["offset"] = 0 },
             cancellationToken: cancellationToken);
         Assert.IsFalse(completions.IsError == true, string.Concat(completions.Content.OfType<TextContentBlock>().Select(block => block.Text)));
         return await AwaitChildAsync(host, cancellationToken);
