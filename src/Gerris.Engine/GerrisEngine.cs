@@ -260,6 +260,7 @@ public sealed class GerrisEngine : IDisposable
             Syntax.Release(closed.Document);
             LanguageSessions.DocumentClosed(workspace.Root, closed.Location.Absolute);
         };
+        workspace.FilesChanged += batch => LanguageSessions.FilesChanged(workspace.Root, batch);
     }
 
     /// <summary>
