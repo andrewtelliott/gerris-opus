@@ -23,12 +23,15 @@ public static class McpServerFactory
         var options = new McpServerOptions
         {
             ServerInfo = new Implementation { Name = "gerris", Version = typeof(McpServerFactory).Assembly.GetName().Version?.ToString() ?? "0.0.0" },
-            Capabilities = new ServerCapabilities { Tools = new ToolsCapability() },
+            Capabilities = new ServerCapabilities { Tools = new ToolsCapability(), Resources = new ResourcesCapability() },
             Handlers = new McpServerHandlers
             {
                 ListToolsHandler = (_, _) => ValueTask.FromResult(new ListToolsResult { Tools = registry.ListTools(session) }),
                 CallToolHandler = (request, cancellationToken) => registry.Call(
                     session, request.Params!.Name, request.Params.Arguments, cancellationToken),
+                ListResourcesHandler = (request, _) => ValueTask.FromResult(McpResources.ListResources(session, request.Params?.Cursor)),
+                ListResourceTemplatesHandler = (_, _) => ValueTask.FromResult(McpResources.ListTemplates(session)),
+                ReadResourceHandler = (request, _) => ValueTask.FromResult(McpResources.Read(session, request.Params!.Uri)),
             },
         };
         return McpServer.Create(new StreamServerTransport(input, output, "gerris"), options);
