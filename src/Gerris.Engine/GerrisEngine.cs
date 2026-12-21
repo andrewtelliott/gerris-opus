@@ -344,7 +344,25 @@ public sealed class GerrisEngine : IDisposable
             return ValueTask.FromResult(OperationResult<DebugAdapterConnection>.Failure(spec.Error));
         }
 
-        return ValueTask.FromResult(_startAdapterProcess(spec.Value));
+        var adapter = _startAdapterProcess(spec.Value);
+        if (!adapter.IsSuccess || root is null)
+        {
+            return ValueTask.FromResult(adapter);
+        }
+
+        // One launcher per session: the connection's release disposes it, which ends the terminals the adapter's
+        // runInTerminal requests started, so the debuggee ends with the session.
+        var connection = adapter.Value;
+        var launcher = new RunInTerminalLauncher(root, IsTrusted, Terminals);
+        return ValueTask.FromResult(OperationResult.Success(new DebugAdapterConnection(
+            connection.FromAdapter,
+            connection.ToAdapter,
+            async () =>
+            {
+                launcher.Dispose();
+                await connection.DisposeAsync().ConfigureAwait(false);
+            },
+            request => launcher.Launch(request.Cwd, request.Arguments, request.Environment, request.Title))));
     }
 
     private static ServiceDescription Describe(string name, object service) => new(name, service.GetType().FullName!);

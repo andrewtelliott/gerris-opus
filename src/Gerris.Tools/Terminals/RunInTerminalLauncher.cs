@@ -66,7 +66,8 @@ public sealed class RunInTerminalLauncher : IDisposable
             arguments.Skip(1).ToArray(),
             path,
             environment.Count == 0 ? null : new Dictionary<string, string?>(environment));
-        var started = _terminals.Create(new TerminalStartOptions(Shell: spec, Title: title));
+        // Adapter-started programs never take the user's selection: the panel moves focus only on a user choice.
+        var started = _terminals.Create(new TerminalStartOptions(Shell: spec, Title: title), select: false);
         if (!started.IsSuccess)
         {
             return OperationResult<int>.Failure(started.Error);
