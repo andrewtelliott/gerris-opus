@@ -71,12 +71,7 @@ internal sealed class GitPanel : DockPanel
     private readonly ListBox _branches = ItemList(SelectionMode.Single);
     private readonly ListBox _diff = new()
     {
-        ItemTemplate = new FuncDataTemplate<DiffLine>((line, _) => new TextBlock
-        {
-            Text = line?.Text,
-            Foreground = line?.Brush,
-            FontFamily = Monospace,
-        }),
+        ItemTemplate = new FuncDataTemplate<DiffLine>((line, _) => DiffRow(line)),
     };
     private readonly TextBox _commitMessage = new() { AcceptsReturn = true, MinHeight = 60, PlaceholderText = "Commit message" };
     private readonly TextBox _newBranch = new() { PlaceholderText = "New branch name" };
@@ -710,6 +705,18 @@ internal sealed class GitPanel : DockPanel
         _diff.ItemsSource = lines;
         _diffNote.Text = note ?? string.Empty;
         Applied?.Invoke();
+    }
+
+    private static TextBlock DiffRow(DiffLine? line)
+    {
+        var text = new TextBlock { Text = line?.Text, FontFamily = Monospace };
+        if (line?.Brush is { } brush)
+        {
+            // Unchanged lines keep the theme's colour; a null foreground would leave them unpainted.
+            text.Foreground = brush;
+        }
+
+        return text;
     }
 
     /// <summary>Turns a patch into coloured lines, capped at <see cref="MaxDiffLines"/> with a note for the rest.</summary>

@@ -50,6 +50,35 @@ public sealed class AccessibilityTests
         });
     }
 
+    /// <summary>A <c>null</c> foreground paints nothing: the text exists, tests can read it, and nobody can see it.</summary>
+    [TestMethod]
+    [TestCategory("UI")]
+    public void Shell_ExplorerAndEveryBottomTab_PaintAllTheirText()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.demo", "text");
+        UiSession.RunAsync(async () =>
+        {
+            using var engine = Create(temp);
+            var shell = new ShellWindow(engine, new FakeShellDialogs());
+            shell.Show();
+            await shell.Explorer.Settle();
+
+            var unpainted = new List<string>();
+            foreach (var id in BottomTabIds)
+            {
+                shell.BottomPanel.Select(id);
+                ShellTesting.Settle(shell);
+                unpainted.AddRange(ShellTesting.UnpaintedText(shell));
+            }
+
+            var listed = shell.Explorer.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text).ToList();
+            shell.Close();
+            Assert.IsTrue(listed.Any(text => text?.EndsWith("a.demo", StringComparison.Ordinal) == true), "the explorer row must be on screen for this check to mean anything");
+            Assert.AreEqual(string.Empty, string.Join("; ", unpainted.Distinct()));
+        });
+    }
+
     [TestMethod]
     [TestCategory("UI")]
     public void Shell_BottomTabHeaders_AreVisibleAndNamedByTheirTitles()

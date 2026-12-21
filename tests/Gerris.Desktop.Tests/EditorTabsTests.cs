@@ -417,6 +417,12 @@ internal static class ShellTesting
         UiSession.Pump();
     }
 
+    /// <summary>The texts below <paramref name="root"/> that are laid out but have no brush to be drawn with.</summary>
+    public static IEnumerable<string> UnpaintedText(Visual root) =>
+        root.GetVisualDescendants().OfType<TextBlock>()
+            .Where(text => text.IsEffectivelyVisible && !string.IsNullOrEmpty(text.Text) && text.Foreground is null)
+            .Select(text => text.Text!);
+
     /// <summary>A point of <paramref name="control"/> in window coordinates: its centre, or <paramref name="fromLeft"/> pixels from its left edge.</summary>
     public static Point PointIn(ShellWindow shell, Control control, double? fromLeft = null) =>
         control.TranslatePoint(new Point(fromLeft ?? control.Bounds.Width / 2, control.Bounds.Height / 2), shell)!.Value;

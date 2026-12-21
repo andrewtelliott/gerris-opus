@@ -547,12 +547,18 @@ internal sealed class ExplorerTree : DockPanel
             return null;
         }
 
-        return new TextBlock
+        var text = new TextBlock
         {
             Text = row.Text,
             Margin = new Thickness(Math.Max(row.Depth, 0) * 12 + 4, 1, 4, 1),
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = row.IsError ? Brushes.IndianRed : null,
         };
+        if (row.IsError)
+        {
+            // Set only here: a null foreground would not mean the theme's colour but no paint at all.
+            text.Foreground = Brushes.IndianRed;
+        }
+
+        return text;
     }
 }
