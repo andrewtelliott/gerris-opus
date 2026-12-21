@@ -210,8 +210,11 @@ public sealed class McpOperationsTests
 
         // Run Cancel off the test thread: a deadlock would otherwise hang the test instead of failing it.
         await Task.Run(() => operations.Cancel("owner", id)).WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.AreEqual(McpOperationState.Running, await reentered.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        // Callbacks run last-registered first, so the work may already have ended when this one polls: both states are right.
+        var seen = await reentered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.IsTrue(seen is McpOperationState.Running or McpOperationState.Cancelled, $"Polled {seen}.");
         await operations.WaitAsync("owner", id, Guard());
+        Assert.AreEqual(McpOperationState.Cancelled, operations.Poll("owner", id).Value.State);
     }
 
     [TestMethod]

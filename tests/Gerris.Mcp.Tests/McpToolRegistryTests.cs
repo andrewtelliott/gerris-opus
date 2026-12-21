@@ -39,23 +39,16 @@ public sealed class McpToolRegistryTests
         using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
         var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.ReadOnly));
 
-        var names = McpToolTable.CreateRegistry().ListTools(session).Select(tool => tool.Name).ToArray();
+        var registry = McpToolTable.CreateRegistry();
+        var full = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Full));
 
-        CollectionAssert.AreEqual(
-            new[]
-            {
-                "get_workspace",
-                "read_document",
-                "open_document",
-                "close_document",
-                "list_open_documents",
-                "get_document_info",
-                "read_document_range",
-                "get_document_version",
-                "get_unsaved_changes",
-                "get_document_diff",
-            },
-            names);
+        var names = registry.ListTools(session).Select(tool => tool.Name).ToArray();
+
+        // Exactly the registered tools that need no scope beyond Read; the scopes themselves are pinned by McpToolCatalogTests.
+        var expected = registry.ListTools(full).Select(tool => tool.Name).Where(name => McpToolCatalog.Find(name)!.RequiredScopes == McpScopes.Read).ToArray();
+        CollectionAssert.AreEqual(expected, names);
+        CollectionAssert.Contains(names, "read_document");
+        CollectionAssert.DoesNotContain(names, "apply_edits");
     }
 
     [TestMethod]

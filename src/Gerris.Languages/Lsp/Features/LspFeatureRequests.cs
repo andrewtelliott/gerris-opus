@@ -12,7 +12,7 @@ namespace Gerris.Languages.Lsp.Features;
 internal sealed record FeatureResponse(DocumentVersion Version, TextSnapshot Snapshot, JsonElement Result);
 
 /// <summary>
-/// The shared steps of the feature requests: the capability gate, the <c>textDocument/position</c> parameters, and the
+/// The shared steps of the feature requests: the capability gate, the <c>textDocument</c> parameters, and the
 /// stale check. A result is returned only while the document still has the version it was asked for.
 /// </summary>
 internal static class LspFeatureRequests
@@ -56,24 +56,52 @@ internal static class LspFeatureRequests
         Action<Utf8JsonWriter>? writeExtra,
         CancellationToken cancellationToken)
     {
-        var (version, snapshot) = document.Current;
-        var position = LspPositionConversion.FromOffset(snapshot, offset, capabilities.PositionEncoding);
+        var current = document.Current;
+        var position = LspPositionConversion.FromOffset(current.Snapshot, offset, capabilities.PositionEncoding);
         if (!position.IsSuccess)
         {
             return position.Error!;
         }
 
+        return await SendDocumentAsync(
+            client,
+            method,
+            document,
+            current,
+            path,
+            writer =>
+            {
+                writer.WriteStartObject("position");
+                writer.WriteNumber("line", position.Value.Line);
+                writer.WriteNumber("character", position.Value.Character);
+                writer.WriteEndObject();
+                writeExtra?.Invoke(writer);
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sends a request whose parameters are the <c>textDocument</c> identifier plus the members <paramref name="writeParams"/>
+    /// writes (none when null). <paramref name="current"/> is the version and text the request is made for, so a caller
+    /// that computed positions from it cannot be out of step with the version it sends. The response is discarded with
+    /// <see cref="ErrorCodes.StaleVersion"/> when the document has moved on before it arrives.
+    /// </summary>
+    public static async Task<OperationResult<FeatureResponse>> SendDocumentAsync(
+        LspClient client,
+        string method,
+        Document document,
+        (DocumentVersion Version, TextSnapshot Snapshot) current,
+        AbsolutePath path,
+        Action<Utf8JsonWriter>? writeParams,
+        CancellationToken cancellationToken)
+    {
         string uri = LspFileUri.ToUri(path).AbsoluteUri;
         var parameters = Build(writer =>
         {
             writer.WriteStartObject("textDocument");
             writer.WriteString("uri", uri);
             writer.WriteEndObject();
-            writer.WriteStartObject("position");
-            writer.WriteNumber("line", position.Value.Line);
-            writer.WriteNumber("character", position.Value.Character);
-            writer.WriteEndObject();
-            writeExtra?.Invoke(writer);
+            writeParams?.Invoke(writer);
         });
 
         var response = await client.RequestAsync(method, parameters, null, cancellationToken).ConfigureAwait(false);
@@ -82,7 +110,7 @@ internal static class LspFeatureRequests
             return response.Error!;
         }
 
-        if (document.Version != version)
+        if (document.Version != current.Version)
         {
             return OperationResult<FeatureResponse>.Failure(
                 ErrorCodes.StaleVersion,
@@ -90,7 +118,7 @@ internal static class LspFeatureRequests
                 new Dictionary<string, string> { ["reason"] = "stale_version" });
         }
 
-        return OperationResult<FeatureResponse>.Success(new FeatureResponse(version, snapshot, response.Value));
+        return OperationResult<FeatureResponse>.Success(new FeatureResponse(current.Version, current.Snapshot, response.Value));
     }
 
     /// <summary>Builds a parameters object. The returned element is a deep copy, independent of the writer's buffer.</summary>
