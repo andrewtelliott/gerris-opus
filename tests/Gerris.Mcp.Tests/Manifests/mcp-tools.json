@@ -103,7 +103,7 @@
     {
       "name": "attach_debugger",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-262",
       "description": "Attach the debugger to a running process.",
       "scopes": [
@@ -113,7 +113,36 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "configurationName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "configurationName"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "configurationName"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "sessions",
+            "type": "array",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "begin_transaction",
@@ -305,7 +334,7 @@
     {
       "name": "cancel_operation",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-278",
       "description": "Cancel an asynchronous operation; the caller must be allowed to call the tool that started it.",
       "scopes": [
@@ -314,7 +343,62 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "description": "Id returned when the operation started."
+          }
+        },
+        "required": [
+          "operationId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "operationId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "id",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "tool",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "exitCode",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "error",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "result",
+            "type": "object",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "cancel_test_run",
@@ -611,13 +695,53 @@
     {
       "name": "continue_execution",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-263",
       "description": "Resume a stopped thread or session.",
       "scopes": [
         "Debug"
       ],
-      "hints": []
+      "hints": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "threadId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "allThreadsContinued",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "copy_path",
@@ -1129,7 +1253,7 @@
     {
       "name": "find_declaration",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-259",
       "description": "Locate the declaration of the symbol at a position.",
       "scopes": [
@@ -1138,12 +1262,74 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "droppedItems",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "find_definition",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-259",
       "description": "Locate the definition of the symbol at a position.",
       "scopes": [
@@ -1152,7 +1338,69 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "droppedItems",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "find_files",
@@ -1222,7 +1470,7 @@
     {
       "name": "find_implementation",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-259",
       "description": "Locate implementations of the symbol at a position.",
       "scopes": [
@@ -1231,12 +1479,74 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "droppedItems",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "find_references",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-259",
       "description": "Locate references to the symbol at a position, paged.",
       "scopes": [
@@ -1245,7 +1555,73 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          },
+          "includeDeclaration": {
+            "type": "boolean",
+            "description": "Whether the declaration is among the references. Defaults to true."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "droppedItems",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_active_services",
@@ -1938,7 +2314,7 @@
     {
       "name": "get_completions",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-258",
       "description": "Request completions at a position from the language server.",
       "scopes": [
@@ -1947,7 +2323,74 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "isIncomplete",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "replaceStart",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_current_branch",
@@ -2010,7 +2453,7 @@
     {
       "name": "get_debug_status",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-261",
       "description": "Report one debug session\u0027s state.",
       "scopes": [
@@ -2019,12 +2462,79 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "sessionId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "sessionId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "id",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "type",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "request",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "active",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "stopGeneration",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_debugger_capabilities",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-261",
       "description": "Report what a debug adapter or session supports.",
       "scopes": [
@@ -2033,7 +2543,44 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "sessionId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "sessionId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_diagnostics",
@@ -2722,7 +3269,7 @@
     {
       "name": "get_hover_information",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-258",
       "description": "Request hover information at a position from the language server.",
       "scopes": [
@@ -2731,7 +3278,69 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page of hover text."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "isMarkdown",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "text",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_language_configuration",
@@ -2896,7 +3505,7 @@
     {
       "name": "get_operation_status",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-278",
       "description": "Report an asynchronous operation\u0027s state and result.",
       "scopes": [
@@ -2905,7 +3514,62 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "description": "Id returned when the operation started."
+          }
+        },
+        "required": [
+          "operationId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "operationId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "id",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "tool",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "exitCode",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "error",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "result",
+            "type": "object",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_parent_node",
@@ -3224,7 +3888,7 @@
     {
       "name": "get_signature_help",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-258",
       "description": "Request signature help at a position from the language server.",
       "scopes": [
@@ -3233,7 +3897,60 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "label",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "activeParameter",
+            "type": "object",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_stack_frame",
@@ -3822,7 +4539,7 @@
     {
       "name": "get_type_definition",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-259",
       "description": "Locate the type definition of the symbol at a position.",
       "scopes": [
@@ -3831,7 +4548,69 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 offset of the caret in the document."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "position"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "version",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "droppedItems",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_unsaved_changes",
@@ -4181,7 +4960,7 @@
     {
       "name": "list_debug_configurations",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-261",
       "description": "List the available debug configurations.",
       "scopes": [
@@ -4190,12 +4969,49 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "diagnosticCount",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "list_debug_sessions",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-261",
       "description": "List debug sessions.",
       "scopes": [
@@ -4204,12 +5020,44 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_debug_threads",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-263",
       "description": "List the threads of a debug session.",
       "scopes": [
@@ -4218,7 +5066,42 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_files",
@@ -4726,7 +5609,7 @@
     {
       "name": "pause_execution",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-263",
       "description": "Pause a running thread or session.",
       "scopes": [
@@ -4734,7 +5617,42 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "threadId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "preview_replacement",
@@ -5624,7 +6542,7 @@
     {
       "name": "restart_debugging",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-262",
       "description": "Restart a debug session.",
       "scopes": [
@@ -5634,7 +6552,71 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "sessionId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "sessionId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "id",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "type",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "request",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "active",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "stopGeneration",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "restart_language_provider",
@@ -6322,7 +7304,7 @@
     {
       "name": "start_debugging",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-262",
       "description": "Launch a program under the debugger from a debug configuration.",
       "scopes": [
@@ -6332,45 +7314,194 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "configurationName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "configurationName"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "configurationName"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "sessions",
+            "type": "array",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "step_into",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-263",
       "description": "Step into the next call on a stopped thread.",
       "scopes": [
         "Debug"
       ],
-      "hints": []
+      "hints": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "threadId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "allThreadsContinued",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "step_out",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-263",
       "description": "Step out of the current function on a stopped thread.",
       "scopes": [
         "Debug"
       ],
-      "hints": []
+      "hints": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "threadId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "allThreadsContinued",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "step_over",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-263",
       "description": "Step over the next statement on a stopped thread.",
       "scopes": [
         "Debug"
       ],
-      "hints": []
+      "hints": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "threadId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "allThreadsContinued",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "stop_debugging",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-262",
       "description": "End a debug session.",
       "scopes": [
@@ -6379,7 +7510,36 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "sessionId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "sessionId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "sessionId",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "stop_process",

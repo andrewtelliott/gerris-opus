@@ -1,5 +1,6 @@
 {
   "id": "yaml",
+  "languageServer": { "command": "yaml-language-server", "args": ["--stdio"] },
   "name": "YAML",
   "extensions": [".yaml", ".yml"],
   "comments": { "line": "#" },

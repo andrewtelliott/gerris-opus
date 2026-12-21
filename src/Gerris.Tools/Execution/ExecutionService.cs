@@ -1,6 +1,7 @@
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Platform.Processes;
+using Gerris.Tools.Terminals;
 
 namespace Gerris.Tools.Execution;
 
@@ -81,6 +82,35 @@ public sealed class ExecutionService : IDisposable
         return _isTrusted(_root) ? Launch(command) : Untrusted();
     }
 
+    /// <summary>
+    /// Starts <paramref name="command"/> in a new integrated-terminal session: the program runs in a pseudo-terminal, so
+    /// text typed in the session reaches it, and its output and exit code are read from the session. Its argument
+    /// array is passed as-is, never through a shell. Same trust and working-directory checks as <see cref="Start"/>.
+    /// </summary>
+    /// <returns><c>permission_denied</c> when untrusted, <c>invalid_argument</c> when the command is not an
+    /// integrated-terminal command, <c>outside_workspace</c> or <c>not_found</c> for a bad working directory, and the
+    /// terminal service's own errors (<c>limit_exceeded</c>, <c>not_found</c> for a missing program, …).</returns>
+    public OperationResult<TerminalSession> StartInTerminal(ExecutionCommand command, TerminalService terminals)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(terminals);
+        if (!_isTrusted(_root))
+        {
+            return OperationResult<TerminalSession>.Failure(ErrorCodes.PermissionDenied, "This workspace is not trusted for running commands; nothing was started.");
+        }
+
+        if (command.Console != ExecutionConsole.IntegratedTerminal)
+        {
+            return OperationResult<TerminalSession>.Failure(
+                ErrorCodes.InvalidArgument, $"Command '{command.Id}' does not run in the integrated terminal; use Start.");
+        }
+
+        var spec = ResolveProcess(command);
+        return spec.IsSuccess
+            ? terminals.Create(new TerminalStartOptions(Shell: spec.Value, Title: command.Id))
+            : OperationResult<TerminalSession>.Failure(spec.Error);
+    }
+
     /// <summary>Starts one of the fixed dependency commands; nothing starts unless the request is trusted.</summary>
     public OperationResult<ExecutionOperation> StartDependencyAction(DependencyAction action, string? workingDirectory = null)
     {
@@ -159,23 +189,41 @@ public sealed class ExecutionService : IDisposable
         Task.WaitAll([.. running.Select(o => o.Completion)], DisposeWait);
     }
 
-    private OperationResult<ExecutionOperation> Launch(ExecutionCommand command)
+    /// <summary>The process to run for a command, with its working directory checked now (links are re-resolved per start).</summary>
+    private OperationResult<ProcessSpec> ResolveProcess(ExecutionCommand command)
     {
         // Re-resolved at every start: a link may have been retargeted since the command was declared.
         var directory = _root.Resolve(command.WorkingDirectory ?? ".");
         if (!directory.IsSuccess)
         {
-            return OperationResult<ExecutionOperation>.Failure(directory.Error);
+            return OperationResult<ProcessSpec>.Failure(directory.Error);
         }
 
         var path = directory.Value.Absolute.Value;
         if (!Directory.Exists(path))
         {
-            return OperationResult<ExecutionOperation>.Failure(ErrorCodes.NotFound, $"Working directory '{command.WorkingDirectory}' is not a directory.");
+            return OperationResult<ProcessSpec>.Failure(ErrorCodes.NotFound, $"Working directory '{command.WorkingDirectory}' is not a directory.");
         }
 
         var environment = command.Environment.Count == 0 ? null : command.Environment.ToDictionary(pair => pair.Key, pair => (string?)pair.Value);
-        var spec = new ProcessSpec(command.Executable, command.Arguments, path, environment);
+        return OperationResult.Success(new ProcessSpec(command.Executable, command.Arguments, path, environment));
+    }
+
+    private OperationResult<ExecutionOperation> Launch(ExecutionCommand command)
+    {
+        if (command.Console == ExecutionConsole.IntegratedTerminal)
+        {
+            return OperationResult<ExecutionOperation>.Failure(
+                ErrorCodes.InvalidArgument, $"Command '{command.Id}' runs in the integrated terminal; use StartInTerminal.");
+        }
+
+        var resolved = ResolveProcess(command);
+        if (!resolved.IsSuccess)
+        {
+            return OperationResult<ExecutionOperation>.Failure(resolved.Error);
+        }
+
+        var spec = resolved.Value;
         ExecutionOperation operation;
         lock (_gate)
         {

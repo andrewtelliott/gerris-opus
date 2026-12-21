@@ -45,6 +45,11 @@ public static class SettingsEditor
             return OperationResult<Unit>.Failure(ErrorCodes.InvalidArgument, $"'{name}' is not a setting that can be changed.");
         }
 
+        if (!BuiltInNames.Contains(name))
+        {
+            return OperationResult<Unit>.Failure(ErrorCodes.InvalidArgument, $"'{name}' is not a known setting.");
+        }
+
         var settings = store.Load().Settings;
         var node = Full(settings);
         node[name] = JsonNode.Parse(value.GetRawText());
@@ -57,6 +62,9 @@ public static class SettingsEditor
 
         return store.Save(parsed);
     }
+
+    /// <summary>Top-level names of the built-in settings. Extra fields carried in a file are not settable through this.</summary>
+    private static readonly HashSet<string> BuiltInNames = Full(EditorSettings.Default).Select(static pair => pair.Key).ToHashSet(StringComparer.Ordinal);
 
     private static JsonObject Full(EditorSettings settings)
     {

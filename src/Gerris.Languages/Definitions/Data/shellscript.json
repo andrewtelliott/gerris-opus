@@ -1,5 +1,6 @@
 {
   "id": "shellscript",
+  "languageServer": { "command": "bash-language-server", "args": ["start"] },
   "name": "Shell Script",
   "extensions": [".sh", ".bash"],
   "fileNames": [".bashrc", ".bash_profile"],

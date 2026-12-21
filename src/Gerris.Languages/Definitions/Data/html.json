@@ -1,5 +1,6 @@
 {
   "id": "html",
+  "languageServer": { "command": "vscode-html-language-server", "args": ["--stdio"] },
   "name": "HTML",
   "extensions": [".html", ".htm"],
   "grammar": "html",
