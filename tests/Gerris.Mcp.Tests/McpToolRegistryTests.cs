@@ -1,4 +1,5 @@
 using Gerris.Core.Results;
+using Gerris.Core.Security;
 using Gerris.Engine;
 using Gerris.TestKit;
 using ModelContextProtocol;
@@ -30,6 +31,29 @@ public sealed class McpToolRegistryTests
         var rows = new[] { new McpToolRegistration("no_such_tool", ObjectSchema, Unused) };
 
         Assert.ThrowsExactly<ArgumentException>(() => McpToolRegistry.Create(rows));
+    }
+
+    [TestMethod]
+    public async Task Call_HandlerEchoesConfiguredSecret_OutputHasMarkerInTextAndStructuredContent()
+    {
+        const string secret = "tok-7f3c9a1e52";
+        using var temp = TempWorkspace.Create();
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Full));
+        var failing = McpToolAdapters.Sync(_ => McpResults.Failure(new OperationError(
+            ErrorCodes.InvalidState,
+            $"bad credential {secret}",
+            new Dictionary<string, string> { ["detail"] = secret })));
+        var registry = McpToolRegistry.Create(
+            [new McpToolRegistration("get_workspace", ObjectSchema, failing)],
+            new SecretRedactor([secret]));
+
+        var result = await registry.Call(session, "get_workspace", null, CancellationToken.None);
+
+        var text = result.Content.OfType<TextContentBlock>().Single().Text;
+        Assert.DoesNotContain(secret, text);
+        Assert.Contains(SecretRedactor.Marker, text);
+        Assert.IsFalse(result.StructuredContent?.GetRawText().Contains(secret, StringComparison.Ordinal) ?? false);
     }
 
     [TestMethod]

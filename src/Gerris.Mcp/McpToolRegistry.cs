@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Gerris.Core.Results;
+using Gerris.Core.Security;
 using Gerris.Core.Workspaces;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
@@ -111,10 +112,12 @@ public sealed class McpToolRegistry
 
     private readonly List<(McpToolInfo Info, Tool Tool, McpToolHandler Handler)> _tools;
     private readonly Dictionary<string, int> _index;
+    private readonly SecretRedactor? _redactor;
 
-    private McpToolRegistry(List<(McpToolInfo, Tool, McpToolHandler)> tools)
+    private McpToolRegistry(List<(McpToolInfo, Tool, McpToolHandler)> tools, SecretRedactor? redactor)
     {
         _tools = tools;
+        _redactor = redactor;
         _index = new Dictionary<string, int>(tools.Count, StringComparer.Ordinal);
         for (var i = 0; i < tools.Count; i++)
         {
@@ -123,8 +126,9 @@ public sealed class McpToolRegistry
     }
 
     /// <summary>Builds the registry in registration order.</summary>
+    /// <param name="redactor">When set, every tool result leaving <see cref="Call"/> has its secrets replaced (G-290).</param>
     /// <exception cref="ArgumentException">A name is not a catalog tool, or is registered twice.</exception>
-    public static McpToolRegistry Create(IEnumerable<McpToolRegistration> registrations)
+    public static McpToolRegistry Create(IEnumerable<McpToolRegistration> registrations, SecretRedactor? redactor = null)
     {
         ArgumentNullException.ThrowIfNull(registrations);
         var tools = new List<(McpToolInfo, Tool, McpToolHandler)>();
@@ -152,7 +156,7 @@ public sealed class McpToolRegistry
             tools.Add((info, tool, registration.Handler));
         }
 
-        return new McpToolRegistry(tools);
+        return new McpToolRegistry(tools, redactor);
     }
 
     /// <summary>The tools <paramref name="session"/> may call, in registration order.</summary>
@@ -179,6 +183,27 @@ public sealed class McpToolRegistry
     /// <exception cref="McpProtocolException">No tool of that name is registered (JSON-RPC -32602).</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled; it is not mapped to a tool error.</exception>
     public async ValueTask<CallToolResult> Call(
+        McpSession session,
+        string name,
+        IDictionary<string, JsonElement>? arguments,
+        CancellationToken cancellationToken)
+    {
+        var result = await Invoke(session, name, arguments, cancellationToken).ConfigureAwait(false);
+        return _redactor is null ? result : Redact(result, _redactor);
+    }
+
+    private static CallToolResult Redact(CallToolResult result, SecretRedactor redactor)
+    {
+        var content = result.Content
+            .Select(block => block is TextContentBlock text ? new TextContentBlock { Text = redactor.Redact(text.Text) ?? string.Empty } : block)
+            .ToList();
+        var structured = result.StructuredContent is { } value
+            ? JsonElement.Parse(redactor.Redact(value.GetRawText()) ?? "null")
+            : (JsonElement?)null;
+        return new CallToolResult { Content = content, IsError = result.IsError, StructuredContent = structured };
+    }
+
+    private async ValueTask<CallToolResult> Invoke(
         McpSession session,
         string name,
         IDictionary<string, JsonElement>? arguments,
