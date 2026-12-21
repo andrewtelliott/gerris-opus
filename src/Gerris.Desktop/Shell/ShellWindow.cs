@@ -64,7 +64,9 @@ internal sealed class ShellWindow : Window
         Tabs = new EditorTabs(engine, Editor);
         DockPanel.SetDock(Tabs, Dock.Top);
         EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
-        BottomPanel = Region("BottomPanel", "TERMINAL", new TerminalPanel(engine.Terminals));
+        var bottom = new BottomTabs { Name = "BottomPanel" };
+        bottom.AddTab("terminal", "TERMINAL", new TerminalPanel(engine.Terminals, new PlatformTextClipboard(this)));
+        BottomPanel = bottom;
 
         // The sashes lie over the edge of the pane they resize, so the regions stay directly adjacent.
         ExplorerSash = new GridSplitter

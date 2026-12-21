@@ -195,6 +195,175 @@ public sealed class TerminalPanelTests
         });
     }
 
+    [TestMethod]
+    public void Wheel_ScrollsBackIntoHistory_AndStopsAtTheHistoryCap()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness(new TerminalLimits(ScreenHistoryRows: 20));
+            var (session, shell) = StartShell(harness);
+            shell.Emit(Lines(0, 100));
+            WaitFor(session, () => session.Screen.Capture().HistoryRows == 20);
+
+            Wheel(harness, 100);
+
+            Assert.AreEqual(20, harness.Panel.Display.ScrollOffset);
+        });
+    }
+
+    [TestMethod]
+    public void ShiftPageUpAndDown_ScrollByOnePageAndSendNothing()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            var (session, shell) = StartShell(harness);
+            shell.Emit(Lines(0, 100));
+            WaitFor(session, () => session.Screen.Capture().HistoryRows > 0);
+
+            harness.Window.KeyPress(Key.PageUp, RawInputModifiers.Shift, PhysicalKey.None, null);
+            Assert.AreEqual(session.Size.Rows - 1, harness.Panel.Display.ScrollOffset);
+
+            harness.Window.KeyPress(Key.PageDown, RawInputModifiers.Shift, PhysicalKey.None, null);
+            Assert.AreEqual(0, harness.Panel.Display.ScrollOffset);
+            Assert.AreEqual(string.Empty, shell.Input);
+        });
+    }
+
+    [TestMethod]
+    public void Output_WhileScrolledUp_KeepsTheSameLinesInView()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            var (session, shell) = StartShell(harness);
+            shell.Emit(Lines(0, 60));
+            WaitFor(session, () => session.Screen.Capture().HistoryRows >= 20);
+            Wheel(harness, 5);
+            var offset = harness.Panel.Display.ScrollOffset;
+            var top = TopRow(session, offset);
+
+            // The trailing "tail" has no newline: seeing it means every line above it has scrolled.
+            shell.Emit(Lines(60, 70) + "tail");
+            WaitFor(session, () => ScreenText(session).Contains("tail", StringComparison.Ordinal));
+
+            Assert.AreEqual(offset + 10, harness.Panel.Display.ScrollOffset);
+            Assert.AreEqual(top, TopRow(session, harness.Panel.Display.ScrollOffset));
+        });
+    }
+
+    [TestMethod]
+    public void Typing_WhileScrolledUp_ReturnsTheViewToTheBottomAndSendsTheKey()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            var (session, shell) = StartShell(harness);
+            shell.Emit(Lines(0, 100));
+            WaitFor(session, () => session.Screen.Capture().HistoryRows > 0);
+            Wheel(harness, 5);
+            Assert.AreEqual(15, harness.Panel.Display.ScrollOffset);
+
+            harness.Window.KeyTextInput("x");
+
+            Assert.AreEqual(0, harness.Panel.Display.ScrollOffset);
+            Assert.AreEqual("x", shell.Input);
+        });
+    }
+
+    [TestMethod]
+    public void CtrlShiftV_PastesTheClipboardWithNewlinesAsCarriageReturns()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            var (_, shell) = StartShell(harness);
+            harness.Clipboard.Text = "one\ntwo\r\nthree";
+
+            harness.Window.KeyPress(Key.V, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.None, null);
+
+            Assert.AreEqual("one\rtwo\rthree", shell.Input);
+        });
+    }
+
+    [TestMethod]
+    public void CommandV_PastesTheClipboard()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            var (_, shell) = StartShell(harness);
+            harness.Clipboard.Text = "echo hi";
+
+            harness.Window.KeyPress(Key.V, RawInputModifiers.Meta, PhysicalKey.None, null);
+
+            Assert.AreEqual("echo hi", shell.Input);
+        });
+    }
+
+    [TestMethod]
+    public void Paste_InBracketedPasteMode_IsWrappedAndCannotEndTheBracketEarly()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            var (session, shell) = StartShell(harness);
+            shell.Emit("\x1b[?2004h");
+            WaitFor(session, () => session.Screen.BracketedPasteMode);
+            harness.Clipboard.Text = "a\x1b[201~b\x1b\x1b[201~[201~c";
+
+            harness.Window.KeyPress(Key.V, RawInputModifiers.Meta, PhysicalKey.None, null);
+
+            Assert.AreEqual("\x1b[200~abc\x1b[201~", shell.Input);
+        });
+    }
+
+    [TestMethod]
+    public void Paste_EmptyClipboard_SendsNothing()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            var (_, shell) = StartShell(harness);
+            harness.Clipboard.Text = null;
+
+            harness.Window.KeyPress(Key.V, RawInputModifiers.Meta, PhysicalKey.None, null);
+
+            Assert.AreEqual(string.Empty, shell.Input);
+        });
+    }
+
+    private static (TerminalSession Session, FakeTerminal Shell) StartShell(PanelHarness harness)
+    {
+        var session = harness.Service.Create().Value!;
+        UiSession.Pump();
+        return (session, harness.Launcher.Terminals[^1]);
+    }
+
+    private static string Lines(int from, int to) =>
+        string.Concat(Enumerable.Range(from, to - from).Select(i => $"line {i:D3}\r\n"));
+
+    private static void Wheel(PanelHarness harness, double notches)
+    {
+        var point = harness.Panel.Display.TranslatePoint(new Point(10, 10), harness.Window)!.Value;
+        harness.Window.MouseWheel(point, new Vector(0, notches));
+        UiSession.Pump();
+    }
+
+    /// <summary>The text of the top row of the view scrolled back by <paramref name="offset"/>.</summary>
+    private static string TopRow(TerminalSession session, int offset)
+    {
+        var snapshot = session.Screen.Capture(offset);
+        var text = new StringBuilder();
+        for (var column = 0; column < snapshot.Size.Columns; column++)
+        {
+            var cell = snapshot.Cells.Span[column].Text;
+            text.Append(cell.Length == 0 ? " " : cell);
+        }
+
+        return text.ToString().TrimEnd();
+    }
+
     private static Button Click(Button button)
     {
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -261,16 +430,18 @@ public sealed class TerminalPanelTests
     /// <summary>A panel on a window, its service on fake terminals; disposing closes the window and the service.</summary>
     private sealed class PanelHarness : IDisposable
     {
-        public PanelHarness()
+        public PanelHarness(TerminalLimits? limits = null)
         {
-            Service = new TerminalService(Launcher.Start);
-            Panel = new TerminalPanel(Service);
+            Service = new TerminalService(Launcher.Start, limits);
+            Panel = new TerminalPanel(Service, Clipboard);
             Window = new Window { Width = 640, Height = 320, Content = Panel };
             Window.Show();
             UiSession.Pump();
         }
 
         public FakeTerminalLauncher Launcher { get; } = new();
+
+        public FakeClipboard Clipboard { get; } = new();
 
         public TerminalService Service { get; }
 

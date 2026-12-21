@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Gerris.Core;
 using Gerris.Core.Results;
+using Gerris.Desktop.Editing;
 using Gerris.Platform.Terminals;
 using Gerris.Tools.Terminals;
 
@@ -34,15 +35,22 @@ internal sealed class TerminalCanvas : Control
 
     private static readonly FontFamily Monospace = new("Menlo, Consolas, Courier New, monospace");
 
+    private const string PasteStart = "\x1b[200~";
+    private const string PasteEnd = "\x1b[201~";
+
     private readonly StringBuilder _run = new();
+    private readonly ITextClipboard _clipboard;
     private TerminalSession? _session;
     private int _scrollOffset;
+    private int _historyRows;
     private int _redrawQueued;
     private double _cellWidth;
     private double _cellHeight;
 
-    public TerminalCanvas()
+    /// <param name="clipboard">What paste reads from.</param>
+    public TerminalCanvas(ITextClipboard clipboard)
     {
+        _clipboard = clipboard;
         Focusable = true;
         ClipToBounds = true;
     }
@@ -68,6 +76,7 @@ internal sealed class TerminalCanvas : Control
 
             _session = value;
             _scrollOffset = 0;
+            _historyRows = value?.Screen.Capture(0).HistoryRows ?? 0;
             if (_session is not null)
             {
                 _session.Changed += OnSessionChanged;
@@ -76,6 +85,49 @@ internal sealed class TerminalCanvas : Control
 
             InvalidateVisual();
         }
+    }
+
+    /// <summary>How many rows the view is scrolled back into history; 0 shows the live screen. Clamped to the history.</summary>
+    internal int ScrollOffset => _session is null ? 0 : Snapshot().ScrollOffset;
+
+    /// <summary>The snapshot drawn now. Output that scrolls new lines into history moves a scrolled-back view by the same count, so the lines in view stay put.</summary>
+    private TerminalScreenSnapshot Snapshot()
+    {
+        var screen = _session!.Screen;
+        var snapshot = screen.Capture(_scrollOffset);
+        if (snapshot.HistoryRows != _historyRows)
+        {
+            if (_scrollOffset > 0)
+            {
+                _scrollOffset = Math.Max(0, _scrollOffset + snapshot.HistoryRows - _historyRows);
+            }
+
+            _historyRows = snapshot.HistoryRows;
+            snapshot = screen.Capture(_scrollOffset);
+        }
+
+        _scrollOffset = snapshot.ScrollOffset;
+        return snapshot;
+    }
+
+    /// <summary>Command+V (Meta) or Ctrl+Shift+V.</summary>
+    private static bool IsPasteGesture(KeyModifiers modifiers) =>
+        modifiers == KeyModifiers.Meta || modifiers == (KeyModifiers.Control | KeyModifiers.Shift);
+
+    /// <summary>
+    /// The text as the terminal receives a paste: newlines become carriage returns. Any end-of-paste marker in the text
+    /// is removed, repeatedly (removing one can join two into another); inside bracketed paste the text is framed so it
+    /// cannot end the bracket early.
+    /// </summary>
+    private static string PasteBytes(string text, bool bracketed)
+    {
+        var body = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\n', '\r');
+        while (body.Contains(PasteEnd, StringComparison.Ordinal))
+        {
+            body = body.Replace(PasteEnd, string.Empty, StringComparison.Ordinal);
+        }
+
+        return bracketed ? PasteStart + body + PasteEnd : body;
     }
 
     public override void Render(DrawingContext context)
@@ -88,8 +140,7 @@ internal sealed class TerminalCanvas : Control
             return;
         }
 
-        var snapshot = _session.Screen.Capture(_scrollOffset);
-        _scrollOffset = snapshot.ScrollOffset;
+        var snapshot = Snapshot();
         var cells = snapshot.Cells.Span;
         var columns = snapshot.Size.Columns;
         for (var row = 0; row < snapshot.Size.Rows; row++)
@@ -122,11 +173,23 @@ internal sealed class TerminalCanvas : Control
             return;
         }
 
-        // Ctrl+C is the interrupt; other keys the terminal does not map pass on to the window (shortcuts, focus).
-        if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Control)
+        // Shift+PageUp/PageDown scroll the view and are not sent. Ctrl+C is the interrupt; paste is Command+V or Ctrl+Shift+V.
+        // Other keys the terminal does not map pass on to the window (shortcuts, focus).
+        if (e.KeyModifiers == KeyModifiers.Shift && (e.Key == Key.PageUp || e.Key == Key.PageDown))
+        {
+            e.Handled = true;
+            var page = Math.Max(1, _session.Size.Rows - 1);
+            ScrollBy(e.Key == Key.PageUp ? page : -page);
+        }
+        else if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Control)
         {
             e.Handled = true;
             Report(_session.Interrupt());
+        }
+        else if (e.Key == Key.V && IsPasteGesture(e.KeyModifiers))
+        {
+            e.Handled = true;
+            _ = PasteAsync(_session);
         }
         else if (TerminalKeys.Encode(e.Key, e.KeyModifiers, _session.Screen.ApplicationCursorKeys) is { } bytes)
         {
@@ -169,8 +232,28 @@ internal sealed class TerminalCanvas : Control
         }
 
         e.Handled = true;
-        _scrollOffset = Math.Max(0, _scrollOffset + (int)Math.Round(e.Delta.Y * 3));
+        ScrollBy((int)Math.Round(e.Delta.Y * 3));
+    }
+
+    /// <summary>Moves the view into history (positive rows) or back toward the live screen (negative); the position is clamped to the history when drawn.</summary>
+    private void ScrollBy(int rows)
+    {
+        // Sync the history count first, so output that arrives after this scroll is measured from here.
+        Snapshot();
+        _scrollOffset = Math.Max(0, _scrollOffset + rows);
         InvalidateVisual();
+    }
+
+    /// <summary>Pastes the clipboard text into <paramref name="session"/>, the session that had focus when paste was pressed.</summary>
+    private async Task PasteAsync(TerminalSession session)
+    {
+        var text = await _clipboard.GetTextAsync();
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        Report(session.Write(PasteBytes(text, session.Screen.BracketedPasteMode)));
     }
 
     /// <summary>Output arrives on any thread; the repaint is posted once until it runs.</summary>

@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Gerris.Core.Results;
+using Gerris.Desktop.Editing;
 using Gerris.Tools.Terminals;
 
 namespace Gerris.Desktop.Terminals;
@@ -19,11 +20,12 @@ internal sealed class TerminalPanel : Grid
     private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal };
     private readonly TextBlock _status = new() { Name = "Status", Margin = new Thickness(12, 2), FontSize = 11 };
 
-    public TerminalPanel(TerminalService service)
+    public TerminalPanel(TerminalService service, ITextClipboard clipboard)
     {
         ArgumentNullException.ThrowIfNull(service);
+        ArgumentNullException.ThrowIfNull(clipboard);
         _service = service;
-        Display = new TerminalCanvas();
+        Display = new TerminalCanvas(clipboard);
         Display.Rejected += message => _status.Text = message;
 
         var newButton = new Button { Name = "NewTerminal", Content = "+", Margin = new Thickness(4, 2) };
