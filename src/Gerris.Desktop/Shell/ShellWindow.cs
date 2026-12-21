@@ -15,6 +15,7 @@ using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Explorer;
 using Gerris.Desktop.Navigation;
+using Gerris.Desktop.Search;
 using Gerris.Desktop.Session;
 using Gerris.Desktop.Terminals;
 using Gerris.Engine;
@@ -32,6 +33,7 @@ internal sealed class ShellWindow : Window
 {
     public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
+    public const string FindInFilesCommand = "gerris.view.find-in-files";
     public const string NavigateBackCommand = "gerris.view.navigate-back";
     public const string NavigateForwardCommand = "gerris.view.navigate-forward";
     public const string CommandPaletteCommand = "gerris.view.command-palette";
@@ -86,6 +88,9 @@ internal sealed class ShellWindow : Window
         DockPanel.SetDock(Tabs, Dock.Top);
         EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
         var bottom = new BottomTabs { Name = "BottomPanel" };
+        Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
+        bottom.AddTab("search", "SEARCH", Search);
+        // Added last, so TERMINAL is the selected tab at start. Its shell is started only by its own New Terminal.
         bottom.AddTab("terminal", "TERMINAL", new TerminalPanel(engine.Terminals, new PlatformTextClipboard(this)));
         BottomPanel = bottom;
 
@@ -133,6 +138,7 @@ internal sealed class ShellWindow : Window
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
         RegisterUiCommand(ToggleExplorerCommand, "Toggle Explorer", "View", () => Succeed(ToggleExplorer));
         RegisterUiCommand(ToggleBottomPanelCommand, "Toggle Panel", "View", () => Succeed(ToggleBottomPanel));
+        RegisterUiCommand(FindInFilesCommand, "Find in Files", "View", () => Succeed(ShowFindInFiles));
         RegisterUiCommand(NavigateBackCommand, "Navigate Back", "View", () => AsUnit(Navigation.Back()));
         RegisterUiCommand(NavigateForwardCommand, "Navigate Forward", "View", () => AsUnit(Navigation.Forward()));
         RegisterUiCommand(CommandPaletteCommand, "Show Command Palette", "View", () => Succeed(Palette.Toggle));
@@ -166,7 +172,10 @@ internal sealed class ShellWindow : Window
 
     public CodeEditor Editor { get; } = new();
 
-    public Control BottomPanel { get; }
+    public BottomTabs BottomPanel { get; }
+
+    /// <summary>The search tool in the bottom panel's SEARCH tab.</summary>
+    internal SearchPanel Search { get; }
 
     /// <summary>Dragged (or moved with the arrow keys) to resize the explorer pane.</summary>
     public GridSplitter ExplorerSash { get; }
@@ -189,6 +198,18 @@ internal sealed class ShellWindow : Window
         ShowPane(ExplorerPane, ExplorerSash, show);
         _explorerColumn.MinWidth = show ? ExplorerMinWidth : 0;
         _explorerColumn.Width = show ? _explorerWidth : new GridLength(0);
+    }
+
+    /// <summary>Shows the bottom panel with its SEARCH tab selected and focuses the query (Command+Shift+F).</summary>
+    private void ShowFindInFiles()
+    {
+        if (!BottomPanel.IsVisible)
+        {
+            ToggleBottomPanel();
+        }
+
+        BottomPanel.AddTab("search", "SEARCH", Search);
+        Search.FocusQuery();
     }
 
     /// <summary>Collapses the bottom panel, or reopens it at the height it had.</summary>

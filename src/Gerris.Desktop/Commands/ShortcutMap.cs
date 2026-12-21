@@ -43,6 +43,7 @@ internal sealed class ShortcutMap
             map.Bind(Key.Right, KeyModifiers.Alt, ShellWindow.NavigateForwardCommand);
         }
 
+        map.Bind(Key.F, command | KeyModifiers.Shift, ShellWindow.FindInFilesCommand);
         return map;
     }
 
