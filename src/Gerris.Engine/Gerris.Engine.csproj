@@ -7,4 +7,9 @@
     <ProjectReference Include="..\Gerris.Debugging\Gerris.Debugging.csproj" />
     <ProjectReference Include="..\Gerris.Tools\Gerris.Tools.csproj" />
   </ItemGroup>
+  <!-- The debug adapter process seam (EngineOptions.AdapterProcessStarter) is reached by the MCP and desktop test suites. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Gerris.Mcp.Tests" />
+    <InternalsVisibleTo Include="Gerris.Desktop.Tests" />
+  </ItemGroup>
 </Project>
