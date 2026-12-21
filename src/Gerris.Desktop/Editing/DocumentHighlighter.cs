@@ -9,11 +9,11 @@ using Gerris.Languages.Syntax.Injection;
 namespace Gerris.Desktop.Editing;
 
 /// <summary>The shared highlighting services an editor uses: the parser, the tree query and the TextMate tokenizer.</summary>
-internal sealed record EditorHighlighting(SyntaxParser Parser, TreeSitterHighlighter TreeSitter, FallbackHighlighter Fallback);
+internal sealed record EditorHighlighting(Func<Document, CancellationToken, Task<OperationResult<SyntaxLease>>> Lease, SyntaxParser Parser, TreeSitterHighlighter TreeSitter, FallbackHighlighter Fallback);
 
 /// <summary>
 /// The highlight spans of one open document, for the colorizer. Tree-sitter spans cover the visible range: the
-/// document is parsed through its <see cref="SyntaxSession"/> (one incremental parse per burst of edits), and only
+/// document's tree comes from its engine lease (one incremental parse per burst of edits), and only
 /// the viewport is queried, on the thread pool. In HTML and Razor documents the embedded regions (script, style, C#)
 /// are parsed with their own grammars and replace the host's spans inside them. TextMate spans are tokenized line by
 /// line on the thread pool, in chunks that are published as they finish; a change invalidates the lines from its
@@ -36,33 +36,34 @@ internal sealed class DocumentHighlighter : IDisposable
     private readonly TreeSitterHighlighter _treeSitter;
     private readonly ViewportHighlighter _viewport;
     private readonly FallbackHighlighter _fallback;
-    private readonly Func<string, SyntaxSession> _createSession;
+    private readonly Func<CancellationToken, Task<OperationResult<SyntaxLease>>> _lease;
+    private readonly CancellationTokenSource _lifetime = new();
     private readonly List<FallbackLineState?> _textMateStates = [];
     private readonly List<List<HighlightSpan>> _textMateSpans = [];
     private Dictionary<int, List<HighlightSpan>> _treeSpans = new();
     private HighlightSelection? _selection;
     private string? _grammar;
-    private SyntaxSession? _session;
     private DocumentVersion _latest;
     private DocumentVersion? _textMateVersion;
     private int _textMateGeneration;
     private int _generation;
     private bool _disposed;
 
-    /// <param name="parser">Parses the host and embedded regions. Not disposed by this class.</param>
+    /// <param name="lease">Leases the document's syntax tree for its current language from the engine. Not disposed by this class.</param>
+    /// <param name="parser">Parses the embedded regions. Not disposed by this class.</param>
     /// <param name="treeSitter">Queries the trees. Not disposed by this class.</param>
-    /// <param name="fallback">Tokenizes TextMate lines. Not disposed by this class.</param>
-    /// <param name="createSession">Makes the syntax session for a grammar id; the default creates one per document and grammar.</param>
-    public DocumentHighlighter(SyntaxParser parser, TreeSitterHighlighter treeSitter, FallbackHighlighter fallback, Func<string, SyntaxSession>? createSession = null)
+    /// <param name="fallback">Selects and tokenizes TextMate lines. Not disposed by this class.</param>
+    public DocumentHighlighter(Func<CancellationToken, Task<OperationResult<SyntaxLease>>> lease, SyntaxParser parser, TreeSitterHighlighter treeSitter, FallbackHighlighter fallback)
     {
+        ArgumentNullException.ThrowIfNull(lease);
         ArgumentNullException.ThrowIfNull(parser);
         ArgumentNullException.ThrowIfNull(treeSitter);
         ArgumentNullException.ThrowIfNull(fallback);
+        _lease = lease;
         _parser = parser;
         _treeSitter = treeSitter;
         _viewport = new ViewportHighlighter(treeSitter);
         _fallback = fallback;
-        _createSession = createSession ?? (grammar => new SyntaxSession(parser, grammar));
     }
 
     /// <summary>Raised on the UI thread when spans were stored, so the view should repaint.</summary>
@@ -72,22 +73,21 @@ internal sealed class DocumentHighlighter : IDisposable
     public HighlightEngine Engine => _selection?.Engine ?? HighlightEngine.Plain;
 
     /// <summary>
-    /// Sets the language. <paramref name="selection"/> comes from <see cref="FallbackHighlighter.Select(LanguageDefinition)"/>
-    /// for <paramref name="language"/>. A new language gets a new session and discards the results still running.
+    /// Sets the language. The selection is computed on the thread pool; a language set while it runs replaces it, and
+    /// the superseded result is dropped. A new language discards the results still running and the TextMate spans.
     /// </summary>
-    public void SetLanguage(LanguageDefinition? language, HighlightSelection? selection)
+    public async Task SetLanguageAsync(LanguageDefinition? language)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        _generation++;
-        _session?.Dispose();
-        _session = null;
-        _selection = selection;
-        _grammar = selection?.Engine == HighlightEngine.TreeSitter ? language?.Grammar : null;
-        if (_grammar is not null)
+        var generation = ++_generation;
+        var selection = language is null ? null : await Task.Run(() => _fallback.Select(language));
+        if (_disposed || generation != _generation)
         {
-            _session = _createSession(_grammar);
+            return;
         }
 
+        _selection = selection;
+        _grammar = selection?.Engine == HighlightEngine.TreeSitter ? language?.Grammar : null;
         ResetTextMate();
     }
 
@@ -109,10 +109,11 @@ internal sealed class DocumentHighlighter : IDisposable
 
         _latest = version;
         var generation = _generation;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
         return _selection?.Engine switch
         {
-            HighlightEngine.TreeSitter => await UpdateTreeAsync(version, snapshot, change, visible, generation, ct),
-            HighlightEngine.TextMate => await UpdateTextMateAsync(version, snapshot, change, visible, generation, ct),
+            HighlightEngine.TreeSitter => await UpdateTreeAsync(version, snapshot, visible, generation, linked.Token),
+            HighlightEngine.TextMate => await UpdateTextMateAsync(version, snapshot, change, visible, generation, linked.Token),
             _ => OperationResult<Unit>.Success(Unit.Value),
         };
     }
@@ -133,21 +134,15 @@ internal sealed class DocumentHighlighter : IDisposable
         }
 
         _disposed = true;
-        _session?.Dispose();
-        _session = null;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
         _treeSpans = new();
         ResetTextMate();
     }
 
-    private async Task<OperationResult<Unit>> UpdateTreeAsync(DocumentVersion version, TextSnapshot snapshot, DocumentChange? change, TextRange visible, int generation, CancellationToken ct)
+    private async Task<OperationResult<Unit>> UpdateTreeAsync(DocumentVersion version, TextSnapshot snapshot, TextRange visible, int generation, CancellationToken ct)
     {
-        var session = _session;
-        if (session is null)
-        {
-            return OperationResult<Unit>.Success(Unit.Value);
-        }
-
-        var lease = await session.RequestAsync(version, snapshot, change, ct);
+        var lease = await _lease(ct);
         if (!lease.IsSuccess)
         {
             // A document over the syntax size limit stays plain; that is not an error to show.

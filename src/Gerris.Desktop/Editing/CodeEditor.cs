@@ -15,6 +15,7 @@ using AvaloniaEdit.Editing;
 using Gerris.Core.Documents;
 using Gerris.Core.Settings;
 using Gerris.Core.Text;
+using System.Diagnostics;
 using Gerris.Desktop.Appearance;
 using Document = Gerris.Core.Documents.Document;
 
@@ -184,7 +185,7 @@ internal sealed class CodeEditor : Decorator
             return;
         }
 
-        var highlighter = new DocumentHighlighter(services.Parser, services.TreeSitter, services.Fallback);
+        var highlighter = new DocumentHighlighter(ct => services.Lease(session.Document, ct), services.Parser, services.TreeSitter, services.Fallback);
         _highlighter = highlighter;
         Colorizer.SetSpans(line => highlighter.SpansOf(line.LineNumber - 1));
         highlighter.Changed += OnHighlightsChanged;
@@ -209,17 +210,37 @@ internal sealed class CodeEditor : Decorator
         Colorizer.SetSpans(NoSpans);
     }
 
-    private void OnLanguageChanged()
+    private void OnLanguageChanged() => Background(ChangeLanguageAsync);
+
+    private async Task ChangeLanguageAsync()
     {
-        if (_highlighter is not { } highlighter || Session is not { } session || _highlighting is not { } services)
+        if (_highlighter is not { } highlighter || Session is not { } session)
         {
             return;
         }
 
-        var language = session.Language;
-        highlighter.SetLanguage(language, language is null ? null : services.Fallback.Select(language));
+        await highlighter.SetLanguageAsync(session.Language);
         _lastRequest = null;
-        Highlight(null);
+        await HighlightAsync(null);
+    }
+
+    /// <summary>
+    /// Runs highlighting work that no caller awaits. An exception is traced rather than left to escape: an async void
+    /// handler would take the process down. A cancelled update (the document closed while it ran) is expected and dropped.
+    /// </summary>
+    private static async void Background(Func<Task> work)
+    {
+        try
+        {
+            await work();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError($"Syntax highlighting failed: {e}");
+        }
     }
 
     private void OnReplayed(DocumentChange change) => Highlight(change);
@@ -235,7 +256,9 @@ internal sealed class CodeEditor : Decorator
     /// (scrolling, a repeated layout pass) asks again only when the visible range moved. Nothing is asked while a
     /// replay is writing the mirror; the replay asks after it.
     /// </summary>
-    private async void Highlight(DocumentChange? change)
+    private void Highlight(DocumentChange? change) => Background(() => HighlightAsync(change));
+
+    private async Task HighlightAsync(DocumentChange? change)
     {
         if (_highlighter is not { } highlighter || Session is not { } session || session.Mirror.IsReplaying || VisibleRange() is not { } visible)
         {
