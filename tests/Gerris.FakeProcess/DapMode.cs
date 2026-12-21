@@ -51,6 +51,11 @@ internal static class DapMode
                     Respond(requestSeq, command, Capabilities);
                     Event("initialized", null);
                     return true;
+                case "launch":
+                    // The adapter's own pid, so a test can check that the process is gone once the session ends.
+                    Respond(requestSeq, command, null);
+                    Event("output", $"{{\"category\":\"console\",\"output\":\"pid:{Environment.ProcessId}\\n\"}}");
+                    return true;
                 case "setBreakpoints":
                 {
                     var path = arguments.GetProperty("source").GetProperty("path").GetString();
