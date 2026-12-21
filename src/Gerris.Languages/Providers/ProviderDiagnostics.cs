@@ -74,17 +74,19 @@ public static class ProviderDiagnostics
         ArgumentNullException.ThrowIfNull(language);
         ArgumentNullException.ThrowIfNull(libraries);
         return new LanguageProviderReport(language.Id, language.DisplayName, [
-            Command(PrerequisiteKind.LanguageServer, "language server", language.LanguageServer, language.Origin, workspace, searchPath),
+            Command(PrerequisiteKind.LanguageServer, "language server", "languageServer", language.LanguageServer, language.Origin, workspace, searchPath),
             Command(PrerequisiteKind.DebugAdapter, language.DebugAdapter is { } adapter ? $"debug adapter for type '{adapter.Type}'" : "debug adapter",
-                language.DebugAdapter?.Provider, language.Origin, workspace, searchPath),
+                "debugAdapter", language.DebugAdapter?.Provider, language.Origin, workspace, searchPath),
             Grammar(language.Grammar, libraries),
         ]);
     }
 
     /// <param name="what">The prerequisite as a person names it, e.g. "debug adapter for type 'coreclr'".</param>
+    /// <param name="configKey">The language definition key that declares the command, named in the message.</param>
     private static ProviderPrerequisite Command(
         PrerequisiteKind kind,
         string what,
+        string configKey,
         ProviderCommand? command,
         DefinitionOrigin origin,
         ProviderWorkspace? workspace,
@@ -93,7 +95,7 @@ public static class ProviderDiagnostics
         if (command is null)
         {
             return new ProviderPrerequisite(kind, PrerequisiteState.NotConfigured, string.Empty, null, null,
-                $"No {what} is configured for this language.");
+                $"No {what} is configured for this language. Declare it as \"{configKey}\" in its language definition.");
         }
 
         var resolved = ProviderExecutableResolver.Resolve(command, origin, workspace, searchPath);
@@ -106,7 +108,8 @@ public static class ProviderDiagnostics
         var error = resolved.Error!;
         var reason = error.Details?.GetValueOrDefault("reason");
         var state = error.Code == ErrorCodes.PermissionDenied ? PrerequisiteState.Refused : PrerequisiteState.Missing;
-        return new ProviderPrerequisite(kind, state, command.Command, null, reason, $"{Capitalize(what)} cannot start: {error.Message}");
+        return new ProviderPrerequisite(kind, state, command.Command, null, reason,
+            $"{Capitalize(what)} cannot start: {error.Message} Its command is set by \"{configKey}\" in the language definition.");
     }
 
     private static ProviderPrerequisite Grammar(string? grammarId, NativeLibraryLocator libraries)

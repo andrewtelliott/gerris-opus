@@ -33,6 +33,15 @@ The adapter is declared in a user language definition in the data directory (`de
 
 Targeted filter: `FullyQualifiedName~DebugAdapterEndToEndTests|FullyQualifiedName~Stdio_DebugProfileUserAdapter|FullyQualifiedName~Stdio_HostExitWithSessionRunning|FullyQualifiedName~DebugAdapterRealProcessTests`
 
+## Missing adapter (point 4)
+
+- A type no definition declares: the start fails with `ProviderUnavailable`, naming the type, the config key `debugAdapter` and the definitions folder (`reason=adapter_not_configured`).
+- A declared command that does not resolve: `ProviderDiagnostics` reports the debug adapter prerequisite as `missing` with the type, the command and `"debugAdapter"` in its message. A language with no `debugAdapter` reports `not_configured` with the same key named. The language server prerequisite names `"languageServer"` the same way.
+- `get_language_provider_setup_guidance` returns those prerequisites. Test: `McpLanguageProviderToolsTests.GetLanguageProviderSetupGuidance_MissingDebugAdapter_NamesTypeCommandAndConfigKey`.
+- Tests: `tests/Gerris.Architecture.Tests/DebugAdapterConfigurationTests.cs` (`Attach_MissingCommand_ProviderUnavailableNamesTypeCommandAndConfigKey`, `Describe_MissingDebugAdapter_ReportsTypeAndCommandInDebugPrerequisite`); `tests/Gerris.Mcp.Tests/McpLanguageProviderToolsTests.cs`.
+- Results: `Gerris.Languages.Tests` Passed 757, Failed 0; `Gerris.Architecture.Tests` Passed 94, Failed 0; `Gerris.Mcp.Tests` Passed 533, Failed 0. Zero build warnings.
+- Not covered: a language whose type is undeclared yet is named by a launch configuration. `ProviderDiagnostics` describes declared adapters per language; the undeclared-type case is the engine's `ProviderUnavailable` above.
+
 ## Platform checks not run
 
 - Windows x64/ARM64: not run (B5).

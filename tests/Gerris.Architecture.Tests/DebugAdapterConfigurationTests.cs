@@ -85,6 +85,7 @@ public sealed class DebugAdapterConfigurationTests
         Assert.AreEqual(PrerequisiteState.Missing, prerequisite.State);
         StringAssert.Contains(prerequisite.Message, "'demo-dap'");
         StringAssert.Contains(prerequisite.Message, command);
+        StringAssert.Contains(prerequisite.Message, "\"debugAdapter\"");
     }
 
     private static void WriteDefinition(TempWorkspace temp, string type, string command, string argumentsJson) =>
