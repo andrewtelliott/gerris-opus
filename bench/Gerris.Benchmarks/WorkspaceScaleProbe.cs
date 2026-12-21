@@ -40,6 +40,9 @@ internal static class WorkspaceScaleProbe
 
         Step(steps, "tree first page (depth 3, limit 5000)", () => files.TreePage(".", 3, WorkspaceFiles.MaxPageSize, null).IsSuccess);
 
+        Step(steps, "walk only: enumerate all files, no match (G-306 split)", () => WorkspaceWalker.Files(workspaceRoot, exclusions).Count() > 0);
+        var listed = WorkspaceWalker.Files(workspaceRoot, exclusions).Select(f => f.Path.Name).ToList();
+        Step(steps, "match only over in-memory list (cached-index estimate, 'file')", () => listed.Count(n => n.Contains("file", StringComparison.OrdinalIgnoreCase)) >= 0);
         Step(steps, "file-name search 'file' (max 200)", () => search.FindFiles(new FileNameQuery("file"), 200).IsSuccess);
 
         Step(steps, "content search 'class' (page of 200 files)", () => search.SearchPage(new SearchQuery("class"), 200, null).IsSuccess);

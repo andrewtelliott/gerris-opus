@@ -17,3 +17,20 @@ Observations:
 - `PeakWorkingSet64` is 0 on macOS, so no peak figure is reported. Footprint values are single samples after each step.
 - Single pass, no warm-up, load not controlled. Not an official run, and the verdict is not set.
 - Not measured: the app's own folder tree expand with watching on, and UI time.
+
+## Why file-name search costs more than content search (warm cache)
+
+`WorkspaceScaleProbe` now times the walk alone and the match alone on the 100k tree (`artifacts/bench/g306-split.json`, two runs):
+
+| step | ms (run 1 / run 2) |
+|---|---|
+| walk only: `WorkspaceWalker.Files` enumerates all 100k files | 580 / 763 |
+| match only over an in-memory list of the same names ('file') | 6 / 6.4 |
+| file-name search 'file' (`FindFiles`, max 200) | 441 / 427 |
+| content search 'class' (page of 200 files) | 220 / 225 |
+
+Cause: `FindFiles` walks the whole workspace on every call. It never stops early, because it has to count every match for the truncation flag. The walk is the cost, not the matching. The content search stops after one page of 200 files, so it does less walking.
+
+The 1565 ms first-run figure above was cold filesystem cache. The warm figure is about 430 ms.
+
+Per-keystroke target: under 100 ms. Matching over a cached list is about 6 ms, so the fix is a per-workspace cached file index, rebuilt on watcher change. That is a design change in Core and is not made in this commit. Decision needed from Main.

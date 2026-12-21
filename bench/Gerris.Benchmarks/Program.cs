@@ -24,6 +24,7 @@ using Gerris.Core.Text;
 //   viewport <bytes>                    headless Skia render timings of AvaloniaEdit's TextEditor
 //   workspace <dir>                     one-pass engine scale probe on a real tree (G-306)
 //   cycles <file> <n>                   repeated open/edit/close engine cycles with footprint per cycle (G-308)
+//   engine-cycles <mode> <file> <dataDir> <n> <every>  long-run cycles, checkpoints of footprint/managed/threads/reachable objects (G-308)
 //   concurrent <file> <readers> <edits> writer edits with stale-version checks under reader load (G-309)
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 switch (args.FirstOrDefault())
@@ -42,10 +43,12 @@ switch (args.FirstOrDefault())
         return WorkspaceScaleProbe.Run(args[1]);
     case "concurrent" when args.Length == 4:
         return ConcurrencyProbe.Run(args[1], int.Parse(args[2], CultureInfo.InvariantCulture), int.Parse(args[3], CultureInfo.InvariantCulture));
+    case "engine-cycles" when args.Length == 6:
+        return EngineCycleProbe.Run(args[1], args[2], args[3], int.Parse(args[4], CultureInfo.InvariantCulture), int.Parse(args[5], CultureInfo.InvariantCulture));
     case "cycles" when args.Length == 3:
         return WorkspaceCycleProbe.Run(args[1], int.Parse(args[2], CultureInfo.InvariantCulture));
     default:
-        Console.Error.WriteLine("usage: Gerris.Benchmarks bdn|verify|memory <kind> <file>|viewport <bytes>|workspace <dir>|cycles <file> <n>|concurrent <file> <readers> <edits>");
+        Console.Error.WriteLine("usage: Gerris.Benchmarks bdn|verify|memory <kind> <file>|viewport <bytes>|workspace <dir>|cycles <file> <n>|concurrent <file> <readers> <edits>|engine-cycles <mode> <file> <dataDir> <n> <every>");
         return 2;
 }
 
