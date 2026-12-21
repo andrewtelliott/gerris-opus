@@ -640,13 +640,53 @@
     {
       "name": "continue_execution",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-263",
       "description": "Resume a stopped thread or session.",
       "scopes": [
         "Debug"
       ],
-      "hints": []
+      "hints": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "threadId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "allThreadsContinued",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "copy_path",
@@ -4411,7 +4451,7 @@
     {
       "name": "list_debug_threads",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-263",
       "description": "List the threads of a debug session.",
       "scopes": [
@@ -4420,7 +4460,42 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_files",
@@ -4928,7 +5003,7 @@
     {
       "name": "pause_execution",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-263",
       "description": "Pause a running thread or session.",
       "scopes": [
@@ -4936,7 +5011,42 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "threadId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "preview_replacement",
@@ -6632,35 +6742,155 @@
     {
       "name": "step_into",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-263",
       "description": "Step into the next call on a stopped thread.",
       "scopes": [
         "Debug"
       ],
-      "hints": []
+      "hints": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "threadId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "allThreadsContinued",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "step_out",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-263",
       "description": "Step out of the current function on a stopped thread.",
       "scopes": [
         "Debug"
       ],
-      "hints": []
+      "hints": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "threadId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "allThreadsContinued",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "step_over",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-263",
       "description": "Step over the next statement on a stopped thread.",
       "scopes": [
         "Debug"
       ],
-      "hints": []
+      "hints": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "threadId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "allThreadsContinued",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "stop_debugging",
