@@ -21,8 +21,20 @@ Platform scope: in-memory and fake-process tests on macOS ARM64.
 
 Results: `Gerris.Languages.Tests` full: Passed 757, Failed 0. `Gerris.Architecture.Tests` full: Passed 91, Failed 0. Zero build warnings in both.
 
+## End-to-end with a real process (point 3)
+
+The adapter is declared in a user language definition in the data directory (`debugAdapter` type `demo-dap`, command `Gerris.FakeProcess`, args `dap:demo-output`). `.gerris/debug.json` launches it on a trusted project with a breakpoint on line 2. No `AdapterProcessStarter` seam is used. The adapter reports its pid as console output; the tests check it is alive while the session is stopped and gone afterwards.
+
+- `tests/Gerris.Architecture.Tests/DebugAdapterEndToEndTests.cs`: breakpoint verified and stop; a variable set and the output after continue; closing the workspace ends the pid; host exit ends the pid. Engine-level. (`Stop` ending the pid is checked in the headless and Desktop tests.)
+- `tests/Gerris.Headless.Tests/HeadlessStdioTests.cs`: `Stdio_DebugProfileUserAdapter_BreakpointStopOutputAndStopEndToEnd` (MCP `set_breakpoint`, `start_debugging`, `wait_for_debug_event`, `get_debug_output`, `stop_debugging`) and `Stdio_HostExitWithSessionRunning_AdapterProcessGone` (stdin EOF).
+- `tests/Gerris.Desktop.Tests/DebugAdapterRealProcessTests.cs`: `Toolbar_UserAdapter_StartBreakpointStopEndsTheAdapterProcess`, Start and Stop through the toolbar buttons.
+- Commits: `2646401`, `a8cd761`, `ce9564c` (start-time breakpoint statuses), `eca2497` (flow test), `9c432c6` (headless), `18b9153` (Desktop).
+- Results: Architecture `DebugAdapterEndToEndTests` Passed 3, Failed 0. Headless full Passed 44, Failed 0. Desktop full Passed 724, Failed 0. Gerris.Debugging.Tests full Passed 427, Failed 0. Zero build warnings in each.
+
+Targeted filter: `FullyQualifiedName~DebugAdapterEndToEndTests|FullyQualifiedName~Stdio_DebugProfileUserAdapter|FullyQualifiedName~Stdio_HostExitWithSessionRunning|FullyQualifiedName~DebugAdapterRealProcessTests`
+
 ## Platform checks not run
 
 - Windows x64/ARM64: not run (B5).
-- No real debug adapter process was started; the seam tests use a fake command. The real-process end-to-end test is G-188's remaining work.
-- The `src/Gerris.Mcp` and `src/Gerris.Desktop` projects compile against the new `DebugAdapter` type but were not built in this change.
+- No real debug adapter binary (netcoredbg, debugpy) was run; every real-process test uses `Gerris.FakeProcess`.
+- The Mcp and Desktop projects build clean; the Desktop toolbar test is the only UI-level real-process run.
