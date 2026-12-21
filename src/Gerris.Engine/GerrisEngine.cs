@@ -81,7 +81,8 @@ public sealed class GerrisEngine : IDisposable
             () => Workspaces.Current,
             new DebugAdapterCatalog(_debugAdapters.Keys.Select(type => new DebugAdapterDefinition(type, type, [], []))));
         LanguageServers = new LanguageServerHost();
-        LanguageSessions = new LanguageSessions(Languages, LanguageServers, IsTrusted);
+        LanguageSessions = new LanguageSessions(Languages, LanguageServers, Trust);
+        LanguageSessions.Faulted += error => Events.Publish(new EngineEvent("language_session_failed", error.Message));
         Git = new GitCli();
     }
 
@@ -243,7 +244,7 @@ public sealed class GerrisEngine : IDisposable
         workspace.Documents.Closed += closed =>
         {
             Syntax.Release(closed.Document);
-            _ = LanguageSessions.DocumentClosedAsync(workspace.Root, closed.Location.Absolute);
+            LanguageSessions.DocumentClosed(workspace.Root, closed.Location.Absolute);
         };
     }
 

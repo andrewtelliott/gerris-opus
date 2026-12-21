@@ -1,5 +1,6 @@
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
+using Gerris.Core.Security;
 using Gerris.Core.Workspaces;
 using Gerris.Languages.Definitions;
 using Gerris.Languages.Lsp;
@@ -12,8 +13,9 @@ namespace Gerris.Engine;
 /// (workspace root, language), so the UI and MCP act on one server and one document state. Creating a session starts
 /// nothing; the server starts on the session's first request. The provider of a document is its language definition's
 /// <c>LanguageServer</c>; a language without one fails with <c>provider_unavailable</c> and <c>reason = no_server</c>.
-/// Trust is read on every lookup: an untrusted root fails with <c>permission_denied</c> and its sessions are closed, so
-/// a revoked trust stops that root's servers at the next use.
+/// Trust comes from the trust store: a lookup for an untrusted root fails with <c>permission_denied</c>, and a revoke
+/// closes that root's sessions at once, without waiting for a lookup. Background closes that fail are reported through
+/// <see cref="Faulted"/>; the failing session is forgotten either way.
 /// </summary>
 public sealed class LanguageSessions : IAsyncDisposable
 {
@@ -25,7 +27,7 @@ public sealed class LanguageSessions : IAsyncDisposable
 
     private readonly LanguageRegistry _languages;
     private readonly LanguageServerHost _host;
-    private readonly Func<WorkspaceRoot, bool> _isTrusted;
+    private readonly WorkspaceTrustStore? _trust;
     private readonly object _gate = new();
     private readonly Dictionary<(string Root, string Language), LanguageServerSession> _sessions = new();
     private bool _disposed;
@@ -33,43 +35,52 @@ public sealed class LanguageSessions : IAsyncDisposable
     /// <summary>Creates the registry; nothing starts until <see cref="GetAsync"/>.</summary>
     /// <param name="languages">Language definitions; the server of a document is its language's <c>LanguageServer</c>.</param>
     /// <param name="host">Starts, shares and stops the server processes.</param>
-    /// <param name="isTrusted">The engine's trust decision for a workspace root, read on every lookup.</param>
-    public LanguageSessions(LanguageRegistry languages, LanguageServerHost host, Func<WorkspaceRoot, bool> isTrusted)
+    /// <param name="trust">The trust store; null (no data directory) means no workspace is trusted.</param>
+    public LanguageSessions(LanguageRegistry languages, LanguageServerHost host, WorkspaceTrustStore? trust)
     {
         _languages = languages ?? throw new ArgumentNullException(nameof(languages));
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        _isTrusted = isTrusted ?? throw new ArgumentNullException(nameof(isTrusted));
+        _trust = trust;
+        if (_trust is not null)
+        {
+            _trust.Changed += OnTrustChanged;
+        }
     }
 
     /// <summary>
-    /// The session that serves <paramref name="path"/> in <paramref name="root"/>, created on first use and returned
-    /// unchanged afterwards. Fails with <c>permission_denied</c> (and closes the root's sessions) when the root is not
-    /// trusted, and with <c>provider_unavailable</c> (<c>reason = no_server</c>) when the language has no server.
+    /// Raised when a background close fails: a session's <c>didClose</c> or its disposal on a revoke. The session is
+    /// forgotten before the close starts, so the failure has no further effect on lookups.
     /// </summary>
-    public async Task<OperationResult<LanguageServerSession>> GetAsync(WorkspaceRoot root, AbsolutePath path)
+    public event Action<Exception>? Faulted;
+
+    /// <summary>
+    /// The session that serves <paramref name="path"/> in <paramref name="root"/>, created on first use and returned
+    /// unchanged afterwards. Fails with <c>permission_denied</c> when the root is not trusted, and with
+    /// <c>provider_unavailable</c> (<c>reason = no_server</c>) when the language has no server.
+    /// </summary>
+    public Task<OperationResult<LanguageServerSession>> GetAsync(WorkspaceRoot root, AbsolutePath path)
     {
         ArgumentNullException.ThrowIfNull(root);
-        if (!_isTrusted(root))
+        if (!IsTrusted(root))
         {
-            await CloseWorkspaceAsync(root).ConfigureAwait(false);
-            return OperationResult<LanguageServerSession>.Failure(ErrorCodes.PermissionDenied,
+            return Task.FromResult(OperationResult<LanguageServerSession>.Failure(ErrorCodes.PermissionDenied,
                 "The workspace is not trusted, so its language servers do not start.",
-                new Dictionary<string, string> { ["reason"] = WorkspaceUntrusted });
+                new Dictionary<string, string> { ["reason"] = WorkspaceUntrusted }));
         }
 
         var language = _languages.Detect(path.Value);
         if (language.LanguageServer is not { } command)
         {
-            return OperationResult<LanguageServerSession>.Failure(ErrorCodes.ProviderUnavailable,
+            return Task.FromResult(OperationResult<LanguageServerSession>.Failure(ErrorCodes.ProviderUnavailable,
                 $"Language '{language.Id}' has no language server configured.",
-                new Dictionary<string, string> { ["reason"] = NoServer, ["language"] = language.Id });
+                new Dictionary<string, string> { ["reason"] = NoServer, ["language"] = language.Id }));
         }
 
         lock (_gate)
         {
             if (_disposed)
             {
-                return OperationResult<LanguageServerSession>.Failure(ErrorCodes.InvalidState, "The language sessions are closed.");
+                return Task.FromResult(OperationResult<LanguageServerSession>.Failure(ErrorCodes.InvalidState, "The language sessions are closed."));
             }
 
             var key = (root.Path.Value, language.Id);
@@ -80,31 +91,33 @@ public sealed class LanguageSessions : IAsyncDisposable
                 _sessions.Add(key, session);
             }
 
-            return OperationResult<LanguageServerSession>.Success(session);
+            return Task.FromResult(OperationResult<LanguageServerSession>.Success(session));
         }
     }
 
-    /// <summary>Forwards a close of <paramref name="path"/> to the sessions of <paramref name="root"/> that hold it open.</summary>
-    public async Task DocumentClosedAsync(WorkspaceRoot root, AbsolutePath path)
+    /// <summary>
+    /// Forwards a close of <paramref name="path"/> to the sessions of <paramref name="root"/>. Runs in the background; a
+    /// failure is raised through <see cref="Faulted"/>.
+    /// </summary>
+    public void DocumentClosed(WorkspaceRoot root, AbsolutePath path)
     {
         foreach (var session in SessionsOf(root))
         {
-            await session.CloseDocumentAsync(path).ConfigureAwait(false);
+            Observe(session.CloseDocumentAsync(path));
         }
     }
 
     /// <summary>Stops and forgets every session of <paramref name="root"/>; the next lookup starts a new one.</summary>
-    public async Task CloseWorkspaceAsync(WorkspaceRoot root)
-    {
-        foreach (var session in TakeSessionsOf(root))
-        {
-            await session.DisposeAsync().ConfigureAwait(false);
-        }
-    }
+    public Task CloseWorkspaceAsync(WorkspaceRoot root) => CloseAllAsync(TakeSessionsOf(root));
 
-    /// <summary>Stops every session and refuses further lookups.</summary>
+    /// <summary>Stops every session and refuses further lookups; unsubscribes from the trust store.</summary>
     public async ValueTask DisposeAsync()
     {
+        if (_trust is not null)
+        {
+            _trust.Changed -= OnTrustChanged;
+        }
+
         List<LanguageServerSession> taken;
         lock (_gate)
         {
@@ -114,6 +127,29 @@ public sealed class LanguageSessions : IAsyncDisposable
         }
 
         foreach (var session in taken)
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private bool IsTrusted(WorkspaceRoot root) => _trust?.IsTrusted(root) ?? false;
+
+    private void OnTrustChanged(WorkspaceRoot root)
+    {
+        if (!IsTrusted(root))
+        {
+            // The sessions leave the registry here, before the close starts, so a grant right after can not reach them.
+            Observe(CloseWorkspaceAsync(root));
+        }
+    }
+
+    private void Observe(Task task) => task.ContinueWith(
+        done => Faulted?.Invoke(done.Exception!.GetBaseException()),
+        TaskContinuationOptions.OnlyOnFaulted);
+
+    private static async Task CloseAllAsync(List<LanguageServerSession> sessions)
+    {
+        foreach (var session in sessions)
         {
             await session.DisposeAsync().ConfigureAwait(false);
         }
