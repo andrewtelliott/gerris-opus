@@ -238,10 +238,8 @@ public sealed class GerrisEngine : IDisposable
             services.Add(Describe(nameof(Breakpoints), Breakpoints));
         }
 
-        if (Recovery is not null)
-        {
-            services.Add(Describe(nameof(Recovery), Recovery));
-        }
+        // Always listed: whether a journal is open depends on the data directory and on other sessions, not on the host.
+        services.Add(new ServiceDescription(nameof(Recovery), typeof(RecoveryJournal).FullName!));
 
         return services;
     }
