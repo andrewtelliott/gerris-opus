@@ -10,6 +10,7 @@ using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Desktop.Editing;
+using Gerris.Desktop.Navigation;
 using Gerris.Engine;
 
 namespace Gerris.Desktop.Shell;
@@ -24,6 +25,8 @@ internal sealed class ShellWindow : Window
 {
     public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
+    public const string NavigateBackCommand = "gerris.view.navigate-back";
+    public const string NavigateForwardCommand = "gerris.view.navigate-forward";
 
     /// <summary>The sizes dragging a sash cannot go below.</summary>
     public const double ExplorerMinWidth = 160;
@@ -51,6 +54,8 @@ internal sealed class ShellWindow : Window
 
         ExplorerPane = Region("ExplorerPane", "EXPLORER", _workspaceLabel);
         Tabs = new EditorTabs(engine, Editor);
+        Navigation = new NavigationController(engine, Tabs, Editor);
+        QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
         DockPanel.SetDock(Tabs, Dock.Top);
         EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
         BottomPanel = Region("BottomPanel", "OUTPUT", new Panel());
@@ -89,12 +94,15 @@ internal sealed class ShellWindow : Window
         Place(layout, BottomPanel, column: 1, row: 1);
         Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 2);
         Place(layout, BottomSash, column: 1, row: 1);
+        layout.Children.Add(QuickOpen);
         Content = layout;
 
         // Tunnelled from the window: the shortcuts work wherever the focus is, the editor included.
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
         RegisterViewCommand(ToggleExplorerCommand, "Toggle Explorer", ToggleExplorer);
         RegisterViewCommand(ToggleBottomPanelCommand, "Toggle Panel", ToggleBottomPanel);
+        RegisterViewCommand(NavigateBackCommand, "Navigate Back", () => Navigation.Back());
+        RegisterViewCommand(NavigateForwardCommand, "Navigate Forward", () => Navigation.Forward());
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
         ShowWorkspace();
@@ -106,6 +114,12 @@ internal sealed class ShellWindow : Window
 
     /// <summary>The tab strip above the editor; documents are opened into the editor through it.</summary>
     public EditorTabs Tabs { get; }
+
+    /// <summary>Records and restores the caret positions the back and forward commands move between.</summary>
+    public NavigationController Navigation { get; }
+
+    /// <summary>The quick file picker (Command+P).</summary>
+    public QuickOpenPopup QuickOpen { get; }
 
     public CodeEditor Editor { get; } = new();
 
@@ -188,6 +202,9 @@ internal sealed class ShellWindow : Window
                 break;
             case Key.J:
                 ToggleBottomPanel();
+                break;
+            case Key.P:
+                QuickOpen.ShowPicker();
                 break;
             default:
                 return;
