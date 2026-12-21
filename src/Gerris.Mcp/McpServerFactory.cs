@@ -8,8 +8,9 @@ namespace Gerris.Mcp;
 public static class McpServerFactory
 {
     /// <summary>
-    /// Sets the server identity and tool handlers: <c>tools/list</c> answers with the session's tools and
-    /// <c>tools/call</c> routes through <paramref name="registry"/>. Both stream and HTTP hosts use this.
+    /// Sets the server identity and handlers: <c>tools/list</c> answers with the session's tools and <c>tools/call</c>
+    /// routes through <paramref name="registry"/>; <c>resources/*</c> is answered by the registry's read path, so tool
+    /// and resource results share one redaction exit. Both stream and HTTP hosts use this.
     /// </summary>
     public static void Configure(McpServerOptions options, McpSession session, McpToolRegistry registry)
     {
@@ -18,12 +19,15 @@ public static class McpServerFactory
         ArgumentNullException.ThrowIfNull(registry);
 
         options.ServerInfo = new Implementation { Name = "gerris", Version = typeof(McpServerFactory).Assembly.GetName().Version?.ToString() ?? "0.0.0" };
-        options.Capabilities = new ServerCapabilities { Tools = new ToolsCapability() };
+        options.Capabilities = new ServerCapabilities { Tools = new ToolsCapability(), Resources = new ResourcesCapability() };
         options.Handlers = new McpServerHandlers
         {
             ListToolsHandler = (_, _) => ValueTask.FromResult(new ListToolsResult { Tools = registry.ListTools(session) }),
             CallToolHandler = (request, cancellationToken) => registry.Call(
                 session, request.Params!.Name, request.Params.Arguments, cancellationToken),
+            ListResourcesHandler = (request, _) => ValueTask.FromResult(McpResources.ListResources(session, request.Params?.Cursor)),
+            ListResourceTemplatesHandler = (_, _) => ValueTask.FromResult(McpResources.ListTemplates(session)),
+            ReadResourceHandler = (request, _) => ValueTask.FromResult(registry.ReadResource(session, request.Params!.Uri)),
         };
     }
 

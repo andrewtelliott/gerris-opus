@@ -99,16 +99,16 @@ internal static class SyntaxTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("get_syntax_tree", TreeSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.SyntaxTreeArgs, TreeBody, ct)),
-        new("get_syntax_node", NodeSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.SyntaxNodeArgs, NodeBody, ct)),
-        new("get_enclosing_node", EnclosingSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.EnclosingArgs, EnclosingBody, ct)),
-        new("get_parent_node", NodeSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.SyntaxNodeArgs, ParentBody, ct)),
-        new("get_child_nodes", ChildNodesSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.ChildNodesArgs, ChildrenBody, ct)),
-        new("query_syntax_tree", QuerySchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.QuerySyntaxArgs, QueryBody, ct)),
-        new("get_syntax_errors", ListSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.SyntaxListArgs, ErrorsBody, ct)),
-        new("get_comments", ListSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.SyntaxListArgs, CommentsBody, ct)),
-        new("get_syntax_tokens", TokensSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.SyntaxTokensArgs, TokensBody, ct)),
-        new("get_supported_languages", LanguagesSchema, (call, ct) => LanguagesAsync(call, ct)),
+        new("get_syntax_tree", TreeSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.SyntaxTreeArgs, TreeBody, ct), SyntaxJsonContext.Default.SyntaxTreeResult),
+        new("get_syntax_node", NodeSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.SyntaxNodeArgs, NodeBody, ct), SyntaxJsonContext.Default.SyntaxNodeResult),
+        new("get_enclosing_node", EnclosingSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.EnclosingArgs, EnclosingBody, ct), SyntaxJsonContext.Default.SyntaxNodeResult),
+        new("get_parent_node", NodeSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.SyntaxNodeArgs, ParentBody, ct), SyntaxJsonContext.Default.SyntaxParentResult),
+        new("get_child_nodes", ChildNodesSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.ChildNodesArgs, ChildrenBody, ct), SyntaxJsonContext.Default.SyntaxChildrenResult),
+        new("query_syntax_tree", QuerySchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.QuerySyntaxArgs, QueryBody, ct), SyntaxJsonContext.Default.SyntaxQueryPage),
+        new("get_syntax_errors", ListSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.SyntaxListArgs, ErrorsBody, ct), SyntaxJsonContext.Default.SyntaxFindingsResult),
+        new("get_comments", ListSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.SyntaxListArgs, CommentsBody, ct), SyntaxJsonContext.Default.SyntaxFindingsResult),
+        new("get_syntax_tokens", TokensSchema, (call, ct) => WithLease(call, SyntaxJsonContext.Default.SyntaxTokensArgs, TokensBody, ct), SyntaxJsonContext.Default.SyntaxTokensResult),
+        new("get_supported_languages", LanguagesSchema, (call, ct) => LanguagesAsync(call, ct), SyntaxJsonContext.Default.SupportedLanguagesResult),
     ];
 
     /// <summary>Opens the document, leases its shared syntax tree for the call, and runs <paramref name="body"/> over it.</summary>

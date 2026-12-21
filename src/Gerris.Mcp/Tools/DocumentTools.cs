@@ -45,8 +45,8 @@ internal static class DocumentTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("read_document", ReadDocumentSchema, McpToolAdapters.Sync(ReadDocument)),
-        new("apply_edits", ApplyEditsSchema, McpToolAdapters.Sync(ApplyEdits)),
+        new("read_document", ReadDocumentSchema, McpToolAdapters.Sync(ReadDocument), McpJsonContext.Default.DocumentText),
+        new("apply_edits", ApplyEditsSchema, McpToolAdapters.Sync(ApplyEdits), McpJsonContext.Default.DocumentVersionResult),
     ];
 
     private static CallToolResult ReadDocument(McpToolCall call) =>

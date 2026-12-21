@@ -28,8 +28,8 @@ internal static class DocumentDiffTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("get_unsaved_changes", UnsavedSchema, McpToolAdapters.Sync(UnsavedChanges)),
-        new("get_document_diff", DiffSchema, McpToolAdapters.Sync(Diff)),
+        new("get_unsaved_changes", UnsavedSchema, McpToolAdapters.Sync(UnsavedChanges), DocumentToolsJsonContext.Default.DocumentListResult),
+        new("get_document_diff", DiffSchema, McpToolAdapters.Sync(Diff), DocumentToolsJsonContext.Default.DocumentDiffResult),
     ];
 
     private static CallToolResult UnsavedChanges(McpToolCall call) =>
