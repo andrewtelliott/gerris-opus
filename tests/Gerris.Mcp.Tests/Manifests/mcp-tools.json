@@ -334,7 +334,7 @@
     {
       "name": "cancel_operation",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-278",
       "description": "Cancel an asynchronous operation; the caller must be allowed to call the tool that started it.",
       "scopes": [
@@ -343,7 +343,47 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "description": "Id returned when the operation started."
+          }
+        },
+        "required": [
+          "operationId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "operationId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "id",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "tool",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "result",
+            "type": "object",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "cancel_test_run",
@@ -3029,7 +3069,7 @@
     {
       "name": "get_operation_status",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-278",
       "description": "Report an asynchronous operation\u0027s state and result.",
       "scopes": [
@@ -3038,7 +3078,47 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "description": "Id returned when the operation started."
+          }
+        },
+        "required": [
+          "operationId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "operationId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "id",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "tool",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "result",
+            "type": "object",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_parent_node",
