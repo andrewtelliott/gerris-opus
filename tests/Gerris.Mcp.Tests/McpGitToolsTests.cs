@@ -641,6 +641,7 @@ public sealed class McpGitToolsTests
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var temp = TempWorkspace.Create();
+        using var data = TempWorkspace.Create();
         var workspace = await CreateRepositoryAsync(temp);
         temp.WriteText("fake-gpg.sh", "#!/bin/sh\necho refused >&2\nexit 1\n");
         var fakeGpg = temp.PathOf("fake-gpg.sh");
@@ -648,7 +649,7 @@ public sealed class McpGitToolsTests
         await GitAsync(temp.Root, "config", "gpg.program", fakeGpg);
         await GitAsync(temp.Root, "config", "commit.gpgsign", "true");
         temp.WriteText("ws/tracked.txt", "two\n");
-        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        using var engine = CreateEngine(data.Root, workspace, trusted: true);
         await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
         var id = await WorkspaceIdAsync(client, cts.Token);
         AssertSucceeded(await client.CallToolAsync("stage_files", Args(id, ("paths", new[] { "tracked.txt" })), cancellationToken: cts.Token));
@@ -667,12 +668,13 @@ public sealed class McpGitToolsTests
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var temp = TempWorkspace.Create();
+        using var data = TempWorkspace.Create();
         var workspace = await CreateRepositoryAsync(temp);
         var marker = temp.PathOf("hook-ran.txt");
         temp.WriteText(".git/hooks/pre-commit", $"#!/bin/sh\ntouch \"{marker}\"\n");
         File.SetUnixFileMode(temp.PathOf(".git/hooks/pre-commit"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         temp.WriteText("ws/tracked.txt", "two\n");
-        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        using var engine = CreateEngine(data.Root, workspace, trusted: true);
         await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
         var id = await WorkspaceIdAsync(client, cts.Token);
         AssertSucceeded(await client.CallToolAsync("stage_files", Args(id, ("paths", new[] { "tracked.txt" })), cancellationToken: cts.Token));
@@ -681,6 +683,45 @@ public sealed class McpGitToolsTests
 
         AssertSucceeded(result);
         Assert.IsTrue(File.Exists(marker));
+    }
+
+    [TestMethod]
+    [SupportedOSPlatform("macos")]
+    [SupportedOSPlatform("linux")]
+    public async Task CommitChanges_ExecutablePreCommitHookUntrusted_RefusesWithPermissionDeniedAndRunsNoHook()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        using var data = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        var marker = temp.PathOf("hook-ran.txt");
+        temp.WriteText(".git/hooks/pre-commit", $"#!/bin/sh\ntouch \"{marker}\"\n");
+        File.SetUnixFileMode(temp.PathOf(".git/hooks/pre-commit"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        temp.WriteText("ws/tracked.txt", "two\n");
+        using var engine = CreateEngine(data.Root, workspace, trusted: false);
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+        var id = await WorkspaceIdAsync(client, cts.Token);
+        AssertSucceeded(await client.CallToolAsync("stage_files", Args(id, ("paths", new[] { "tracked.txt" })), cancellationToken: cts.Token));
+        var head = (await GitOutputAsync(temp.Root, "rev-parse", "HEAD")).Trim();
+
+        var result = await client.CallToolAsync("commit_changes", Args(id, ("message", "hooked")), cancellationToken: cts.Token);
+
+        Assert.AreEqual(ErrorCodes.PermissionDenied, McpTestHost.CodeOf(result));
+        Assert.IsFalse(File.Exists(marker));
+        Assert.AreEqual(head, (await GitOutputAsync(temp.Root, "rev-parse", "HEAD")).Trim());
+    }
+
+    /// <summary>An engine with a trust store in <paramref name="dataDirectory"/>; the workspace is granted trust when <paramref name="trusted"/>.</summary>
+    private static GerrisEngine CreateEngine(string dataDirectory, string workspace, bool trusted)
+    {
+        var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DataDirectory: dataDirectory));
+        if (trusted)
+        {
+            var root = engine.Workspaces.Open(workspace, watch: false).Value.Root;
+            Assert.IsTrue(engine.Trust!.Grant(root).IsSuccess);
+        }
+
+        return engine;
     }
 
     /// <summary>Creates a repository at <c>temp.Root</c> whose first commit holds <c>outside.txt</c> at the root and <c>ws/tracked.txt</c>; returns the workspace directory <c>ws</c>.</summary>

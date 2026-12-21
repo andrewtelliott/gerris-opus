@@ -113,8 +113,15 @@ public static class GitWorkspaceView
         string workTree,
         string? prefix,
         string message,
+        bool trusted,
         CancellationToken cancellationToken = default)
     {
+        var gate = await GitHooks.RequireTrustAsync(git, workTree, trusted, GitTrustedOperation.Commit, cancellationToken).ConfigureAwait(false);
+        if (!gate.IsSuccess)
+        {
+            return OperationResult<string>.Failure(gate.Error);
+        }
+
         var status = await ReadStatusAsync(git, workTree, cancellationToken).ConfigureAwait(false);
         if (!status.IsSuccess)
         {

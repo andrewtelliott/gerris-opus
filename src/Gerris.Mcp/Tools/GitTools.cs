@@ -109,11 +109,11 @@ internal static class GitTools
         new("get_commit", RevisionSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitRevisionArgs, GetCommit, ct)),
         new("get_commit_history", HistorySchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitHistoryArgs, GetCommitHistory, ct)),
         new("get_commit_diff", RevisionSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitRevisionArgs, GetCommitDiff, ct)),
-        new("create_branch", BranchSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitBranchArgs, CreateBranch, ct)),
-        new("switch_branch", BranchSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitBranchArgs, SwitchBranch, ct)),
-        new("stage_files", PathsSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPathsArgs, StageFiles, ct)),
-        new("unstage_files", PathsSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPathsArgs, UnstageFiles, ct)),
-        new("commit_changes", CommitSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitCommitArgs, CommitChanges, ct)),
+        new("create_branch", BranchSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitBranchArgs, (args, ws, c) => CreateBranch(args, ws, Trusted(call, ws), c), ct)),
+        new("switch_branch", BranchSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitBranchArgs, (args, ws, c) => SwitchBranch(args, ws, Trusted(call, ws), c), ct)),
+        new("stage_files", PathsSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPathsArgs, (args, ws, c) => StageFiles(args, ws, Trusted(call, ws), c), ct)),
+        new("unstage_files", PathsSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPathsArgs, (args, ws, c) => UnstageFiles(args, ws, Trusted(call, ws), c), ct)),
+        new("commit_changes", CommitSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitCommitArgs, (args, ws, c) => CommitChanges(args, ws, Trusted(call, ws), c), ct)),
     ];
 
     private static async ValueTask<CallToolResult> GetGitStatus(GitPagedArgs args, Workspace workspace, CancellationToken ct)
@@ -288,29 +288,10 @@ internal static class GitTools
     private static async ValueTask<CallToolResult> GetCommitDiff(GitRevisionArgs args, Workspace workspace, CancellationToken ct) =>
         await PatchAsync(workspace, GitDiffScope.Commit, args.Revision, null, args.Cursor, ct).ConfigureAwait(false);
 
-    private static async ValueTask<CallToolResult> CreateBranch(GitBranchArgs args, Workspace workspace, CancellationToken ct)
-    {
-        var repository = await RepositoryAsync(workspace, ct).ConfigureAwait(false);
-        return repository.IsSuccess
-            ? McpResults.From(await GitBranches.CreateAsync(Git, Root(workspace), args.Name, ct).ConfigureAwait(false))
-            : McpResults.Failure(repository.Error);
-    }
+    /// <summary>Whether the engine trusts the workspace root; the trust gate of <see cref="GitHooks"/> reads it.</summary>
+    private static bool Trusted(McpToolCall call, Workspace workspace) => call.Session.Engine.IsTrusted(workspace.Root);
 
-    private static async ValueTask<CallToolResult> SwitchBranch(GitBranchArgs args, Workspace workspace, CancellationToken ct)
-    {
-        var repository = await RepositoryAsync(workspace, ct).ConfigureAwait(false);
-        return repository.IsSuccess
-            ? McpResults.From(await GitBranches.SwitchAsync(Git, Root(workspace), args.Name, ct).ConfigureAwait(false))
-            : McpResults.Failure(repository.Error);
-    }
-
-    private static async ValueTask<CallToolResult> StageFiles(GitPathsArgs args, Workspace workspace, CancellationToken ct) =>
-        await ChangeIndexAsync(args, workspace, (paths, root) => GitIndex.StageAsync(Git, root, paths, ct), ct).ConfigureAwait(false);
-
-    private static async ValueTask<CallToolResult> UnstageFiles(GitPathsArgs args, Workspace workspace, CancellationToken ct) =>
-        await ChangeIndexAsync(args, workspace, (paths, root) => GitIndex.UnstageAsync(Git, root, paths, ct), ct).ConfigureAwait(false);
-
-    private static async ValueTask<CallToolResult> CommitChanges(GitCommitArgs args, Workspace workspace, CancellationToken ct)
+    private static async ValueTask<CallToolResult> CreateBranch(GitBranchArgs args, Workspace workspace, bool trusted, CancellationToken ct)
     {
         var repository = await RepositoryAsync(workspace, ct).ConfigureAwait(false);
         if (!repository.IsSuccess)
@@ -318,14 +299,50 @@ internal static class GitTools
             return McpResults.Failure(repository.Error);
         }
 
-        var commit = await GitWorkspaceView.CommitAsync(Git, Root(workspace), repository.Value.WorkspacePrefix, args.Message, ct).ConfigureAwait(false);
+        var gate = await GitHooks.RequireTrustAsync(Git, Root(workspace), trusted, GitTrustedOperation.CreateBranch, ct).ConfigureAwait(false);
+        return gate.IsSuccess
+            ? McpResults.From(await GitBranches.CreateAsync(Git, Root(workspace), args.Name, ct).ConfigureAwait(false))
+            : McpResults.Failure(gate.Error);
+    }
+
+    private static async ValueTask<CallToolResult> SwitchBranch(GitBranchArgs args, Workspace workspace, bool trusted, CancellationToken ct)
+    {
+        var repository = await RepositoryAsync(workspace, ct).ConfigureAwait(false);
+        if (!repository.IsSuccess)
+        {
+            return McpResults.Failure(repository.Error);
+        }
+
+        var gate = await GitHooks.RequireTrustAsync(Git, Root(workspace), trusted, GitTrustedOperation.Switch, ct).ConfigureAwait(false);
+        return gate.IsSuccess
+            ? McpResults.From(await GitBranches.SwitchAsync(Git, Root(workspace), args.Name, ct).ConfigureAwait(false))
+            : McpResults.Failure(gate.Error);
+    }
+
+    private static async ValueTask<CallToolResult> StageFiles(GitPathsArgs args, Workspace workspace, bool trusted, CancellationToken ct) =>
+        await ChangeIndexAsync(args, workspace, trusted, GitTrustedOperation.Stage, (paths, root) => GitIndex.StageAsync(Git, root, paths, ct), ct).ConfigureAwait(false);
+
+    private static async ValueTask<CallToolResult> UnstageFiles(GitPathsArgs args, Workspace workspace, bool trusted, CancellationToken ct) =>
+        await ChangeIndexAsync(args, workspace, trusted, GitTrustedOperation.Unstage, (paths, root) => GitIndex.UnstageAsync(Git, root, paths, ct), ct).ConfigureAwait(false);
+
+    private static async ValueTask<CallToolResult> CommitChanges(GitCommitArgs args, Workspace workspace, bool trusted, CancellationToken ct)
+    {
+        var repository = await RepositoryAsync(workspace, ct).ConfigureAwait(false);
+        if (!repository.IsSuccess)
+        {
+            return McpResults.Failure(repository.Error);
+        }
+
+        var commit = await GitWorkspaceView.CommitAsync(Git, Root(workspace), repository.Value.WorkspacePrefix, args.Message, trusted, ct).ConfigureAwait(false);
         return Respond(commit, hash => new GitHashResult(hash), GitJsonContext.Default.GitHashResult);
     }
 
-    /// <summary>Runs an index change over the validated workspace paths (after the repository check).</summary>
+    /// <summary>Runs an index change over the validated workspace paths (after the repository and trust checks).</summary>
     private static async ValueTask<CallToolResult> ChangeIndexAsync(
         GitPathsArgs args,
         Workspace workspace,
+        bool trusted,
+        GitTrustedOperation operation,
         Func<IReadOnlyList<string>, string, Task<OperationResult<Unit>>> change,
         CancellationToken ct)
     {
@@ -338,6 +355,12 @@ internal static class GitTools
         if (!repository.IsSuccess)
         {
             return McpResults.Failure(repository.Error);
+        }
+
+        var gate = await GitHooks.RequireTrustAsync(Git, Root(workspace), trusted, operation, ct).ConfigureAwait(false);
+        if (!gate.IsSuccess)
+        {
+            return McpResults.Failure(gate.Error);
         }
 
         var paths = new string[args.Paths.Length];
