@@ -248,7 +248,9 @@ internal sealed record LanguageIdArgs(string LanguageId);
 /// <summary>Source-generated JSON contract for the configuration tools (NativeAOT-safe; same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(ConfigPageArgs))]
 [JsonSerializable(typeof(CommandIdArgs))]
 [JsonSerializable(typeof(ExecuteArgs))]

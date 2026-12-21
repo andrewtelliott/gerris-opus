@@ -107,7 +107,9 @@ internal sealed record EventsArgs(long? AfterSequence, int? MaxCount);
 /// <summary>Source-generated JSON contract for the system tools (NativeAOT-safe; unknown members are errors).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(EditorStatus))]
 [JsonSerializable(typeof(Capabilities))]
 [JsonSerializable(typeof(MemoryUsage))]
