@@ -2103,8 +2103,8 @@
             "nullable": false
           },
           {
-            "name": "requiredScope",
-            "type": "string",
+            "name": "requiredScopes",
+            "type": "array",
             "nullable": true
           }
         ]
@@ -2518,7 +2518,7 @@
     {
       "name": "get_debug_output",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-264",
       "description": "Read a debug session\u0027s captured output, paged.",
       "scopes": [
@@ -2527,7 +2527,68 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "afterSequence": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxEntries": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "entries",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "missedEntries",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "oldestRetained",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "latest",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "truncated",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_debug_status",
@@ -8030,7 +8091,7 @@
     {
       "name": "wait_for_debug_event",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-264",
       "description": "Wait, up to a timeout, for the next debug event after a cursor.",
       "scopes": [
@@ -8039,7 +8100,70 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "afterSequence": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "events",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "lost",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "oldestRetained",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "latest",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "timedOut",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "write_terminal",

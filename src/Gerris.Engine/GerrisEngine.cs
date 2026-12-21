@@ -108,6 +108,11 @@ public sealed class GerrisEngine : IDisposable
         LanguageSessions = new LanguageSessions(Languages, LanguageServers, Trust, idleMinutes == 0 ? null : TimeSpan.FromMinutes(idleMinutes), Time);
         LanguageSessions.Faulted += error => Events.Publish(new EngineEvent("language_session_failed", error.Message));
         Git = new GitCli();
+        DebugCommands.Register(
+            Commands,
+            Debugging,
+            name => DebugConfigurations.Current.Entries.FirstOrDefault(entry => entry.Name == name)?.Configuration,
+            () => Breakpoints);
     }
 
     public EngineOptions Options { get; }
@@ -149,8 +154,7 @@ public sealed class GerrisEngine : IDisposable
 
     /// <summary>
     /// Unsaved text of open documents, kept under the data directory so a crash does not lose it. Null without a data
-    /// directory, or when <see cref="RecoveryError"/> says the directory is in use by another running session (that
-    /// session owns the journal; this engine must not claim its entries as a crash).
+    /// directory, or when <see cref="RecoveryError"/> says the journal could not be opened.
     /// </summary>
     public RecoveryJournal? Recovery { get; }
 
@@ -346,7 +350,25 @@ public sealed class GerrisEngine : IDisposable
             return ValueTask.FromResult(OperationResult<DebugAdapterConnection>.Failure(spec.Error));
         }
 
-        return ValueTask.FromResult(_startAdapterProcess(spec.Value));
+        var adapter = _startAdapterProcess(spec.Value);
+        if (!adapter.IsSuccess || root is null)
+        {
+            return ValueTask.FromResult(adapter);
+        }
+
+        // One launcher per session: the connection's release disposes it, which ends the terminals the adapter's
+        // runInTerminal requests started, so the debuggee ends with the session.
+        var connection = adapter.Value;
+        var launcher = new RunInTerminalLauncher(root, IsTrusted, Terminals);
+        return ValueTask.FromResult(OperationResult.Success(new DebugAdapterConnection(
+            connection.FromAdapter,
+            connection.ToAdapter,
+            async () =>
+            {
+                launcher.Dispose();
+                await connection.DisposeAsync().ConfigureAwait(false);
+            },
+            request => launcher.Launch(request.Cwd, request.Arguments, request.Environment, request.Title))));
     }
 
     private static ServiceDescription Describe(string name, object service) => new(name, service.GetType().FullName!);

@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Engine;
@@ -50,7 +51,8 @@ internal sealed class WorkspaceOwnership : IDisposable
             }
         }
 
-        Changed?.Invoke();
+        // The owner can change on any thread that closes or opens a workspace; subscribers touch UI, so raise it there.
+        Dispatcher.UIThread.Post(() => Changed?.Invoke());
     }
 
     public void Dispose()

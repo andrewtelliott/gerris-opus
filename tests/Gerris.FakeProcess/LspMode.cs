@@ -18,10 +18,8 @@ namespace Gerris.FakeProcess;
 /// </remarks>
 internal static class LspMode
 {
-    private const string PlainCapabilities = """{"capabilities":{"completionProvider":{}}}""";
-
     private const string RecordingCapabilities =
-        """{"capabilities":{"completionProvider":{},"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":true}}}}""";
+        """{"capabilities":{"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":true}},"completionProvider":{},"hoverProvider":true,"signatureHelpProvider":{},"definitionProvider":true,"referencesProvider":true}}""";
 
     private const string WatcherRegistration =
         """{"jsonrpc":"2.0","id":1000,"method":"client/registerCapability","params":{"registrations":[{"id":"demo-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.demo"}]}}]}}""";
@@ -29,6 +27,8 @@ internal static class LspMode
     public static void Run(Stream input, Stream output, string label, string? logPath = null)
     {
         var encodedLabel = JsonEncodedText.Encode(label).ToString();
+        var text = string.Empty;
+        var uri = string.Empty;
         while (ReadFrame(input) is { } payload)
         {
             using var document = JsonDocument.Parse(payload);
@@ -55,18 +55,44 @@ internal static class LspMode
                     }
                 }
 
+                // Full-sync documents: the text is the whole document, so the last copy seen is the current one.
+                if (method is "textDocument/didOpen" or "textDocument/didChange")
+                {
+                    var parameters = root.GetProperty("params");
+                    text = ReadDocumentText(parameters, method);
+                    if (method == "textDocument/didOpen")
+                    {
+                        uri = parameters.GetProperty("textDocument").GetProperty("uri").GetString() ?? string.Empty;
+                    }
+                }
+
                 continue;
             }
 
             var result = method switch
             {
-                "initialize" => logPath is null ? PlainCapabilities : RecordingCapabilities,
+                "initialize" => logPath is null
+                    ? """{"capabilities":{"textDocumentSync":1,"completionProvider":{},"hoverProvider":true,"signatureHelpProvider":{},"definitionProvider":true,"referencesProvider":true}}"""
+                    : RecordingCapabilities,
                 "textDocument/completion" => $"{{\"isIncomplete\":false,\"items\":[{{\"label\":\"{encodedLabel}\"}}]}}",
+                "textDocument/hover" => $"{{\"contents\":{{\"kind\":\"plaintext\",\"value\":{JsonSerializer.Serialize(text)}}}}}",
+                "textDocument/signatureHelp" => $"{{\"signatures\":[{{\"label\":{JsonSerializer.Serialize(text)}}}],\"activeSignature\":0}}",
+                "textDocument/definition" or "textDocument/references" => $"[{{\"uri\":{JsonSerializer.Serialize(TargetUri(text, uri))},\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\"line\":0,\"character\":3}}}}}}]",
                 _ => "null",
             };
             WriteFrame(output, $"{{\"jsonrpc\":\"2.0\",\"id\":{id.GetRawText()},\"result\":{result}}}");
         }
     }
+
+    // The location answered by definition/references: the document itself, or a file outside any workspace when the
+    // text starts with "outside-target" (so a test can ask for an external target by editing the document).
+    private static string TargetUri(string text, string documentUri) =>
+        text.StartsWith("outside-target", StringComparison.Ordinal) ? "file:///outside/elsewhere.demo" : documentUri;
+
+    private static string ReadDocumentText(JsonElement parameters, string? method) =>
+        method == "textDocument/didOpen"
+            ? parameters.GetProperty("textDocument").GetProperty("text").GetString() ?? string.Empty
+            : parameters.GetProperty("contentChanges").EnumerateArray().Last().GetProperty("text").GetString() ?? string.Empty;
 
     /// <summary>Next frame payload, or null at a clean end of stream between frames.</summary>
     private static string? ReadFrame(Stream input)

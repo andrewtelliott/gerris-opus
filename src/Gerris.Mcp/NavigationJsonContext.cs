@@ -20,8 +20,14 @@ internal sealed class NavigationArgs : ICaretArguments
     public bool? IncludeDeclaration { get; init; }
 }
 
+/// <summary>
+/// One location as the client sees it: the workspace-relative <see cref="Path"/> when the target is inside the
+/// workspace, and no URI, so a target outside the workspace is masked (<see cref="Path"/> null, <see cref="IsExternal"/>).
+/// </summary>
+internal sealed record NavigationItem(string? Path, bool IsExternal, SourcePosition Start, SourcePosition End);
+
 /// <summary>The locations of one page of a navigation request, at the document version the request used.</summary>
-internal sealed record NavigationResult(string Path, long Version, int DroppedItems, IReadOnlyList<NavigationLocation> Items, string? NextCursor);
+internal sealed record NavigationResult(string Path, long Version, int DroppedItems, IReadOnlyList<NavigationItem> Items, string? NextCursor);
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -30,5 +36,5 @@ internal sealed record NavigationResult(string Path, long Version, int DroppedIt
     RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(NavigationArgs))]
 [JsonSerializable(typeof(NavigationResult))]
-[JsonSerializable(typeof(NavigationLocation))]
+[JsonSerializable(typeof(NavigationItem))]
 internal sealed partial class NavigationJsonContext : JsonSerializerContext;

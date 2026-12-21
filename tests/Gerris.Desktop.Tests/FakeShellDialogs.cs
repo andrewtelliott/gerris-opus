@@ -14,6 +14,8 @@ internal sealed class FakeShellDialogs : IShellDialogs
 
     public Queue<string?> SavePicks { get; } = new();
 
+    public Queue<string?> FolderPicks { get; } = new();
+
     public Queue<CloseDecision> CloseAnswers { get; } = new();
 
     public Queue<bool> OverwriteAnswers { get; } = new();
@@ -33,6 +35,12 @@ internal sealed class FakeShellDialogs : IShellDialogs
     {
         Asked.Add($"save-as:{suggestedName}");
         return Task.FromResult(SavePicks.Count > 0 ? SavePicks.Dequeue() : null);
+    }
+
+    public Task<string?> PickFolderAsync()
+    {
+        Asked.Add("open-folder");
+        return Task.FromResult(FolderPicks.Count > 0 ? FolderPicks.Dequeue() : null);
     }
 
     public Task<CloseDecision> AskCloseAsync(string documentName)
