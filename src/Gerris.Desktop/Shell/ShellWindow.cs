@@ -15,6 +15,7 @@ using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Explorer;
 using Gerris.Desktop.Navigation;
+using Gerris.Desktop.Recovery;
 using Gerris.Desktop.Search;
 using Gerris.Desktop.Session;
 using Gerris.Desktop.Terminals;
@@ -54,6 +55,7 @@ internal sealed class ShellWindow : Window
     private const double SashThickness = 6;
 
     private readonly GerrisEngine _engine;
+    private readonly IShellDialogs _dialogs;
     private readonly ShortcutMap _shortcuts;
     private readonly TextBlock _workspaceLabel = new() { Margin = new Thickness(12, 4), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ColumnDefinition _explorerColumn = new(260, GridUnitType.Pixel) { MinWidth = ExplorerMinWidth };
@@ -86,7 +88,8 @@ internal sealed class ShellWindow : Window
         Tabs = new EditorTabs(engine, Editor);
         Navigation = new NavigationController(engine, Tabs, Editor);
         QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
-        Files = new FileCommands(engine, Tabs, Editor, dialogs ?? new WindowShellDialogs(this));
+        _dialogs = dialogs ?? new WindowShellDialogs(this);
+        Files = new FileCommands(engine, Tabs, Editor, _dialogs);
         Tabs.ConfirmClose = Files.ConfirmCloseAsync;
         Explorer = new ExplorerTree(engine, Tabs, Editor);
         ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel));
@@ -240,6 +243,12 @@ internal sealed class ShellWindow : Window
         _session = store;
         ShellSession.Restore(_engine, Tabs, Editor, store.Load());
     }
+
+    /// <summary>
+    /// Offers the open workspace's unsaved text from an earlier session (see <see cref="RecoveryPrompt"/>). The app calls
+    /// it once the window is shown, since the prompt is a modal dialog owned by the window.
+    /// </summary>
+    public Task OfferRecoveryAsync() => RecoveryPrompt.OfferAsync(_engine, Tabs, _dialogs);
 
     /// <summary>
     /// Closing with unsaved tabs first resolves them one by one (save, discard or cancel); a cancel keeps the window

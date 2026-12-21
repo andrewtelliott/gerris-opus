@@ -27,6 +27,7 @@ public sealed partial class App : Application
         {
             var shell = CreateMainWindow();
             shell.AttachSession(new SessionStore(Path.Combine(UserData.Folder, "session.json")));
+            shell.Opened += async (_, _) => await shell.OfferRecoveryAsync();
             var appearance = LoadAppearance();
             Appearance = appearance;
             appearance.Attach(shell.Editor);
