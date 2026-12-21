@@ -46,6 +46,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private readonly LspDiagnosticsStore _diagnostics = new();
     private Running? _running;
     private OperationError? _failure;
+    private (ServerConnection Connection, OperationError Error)? _closed;
     private bool _disposed;
 
     /// <summary>Starts the server named by <paramref name="adapter"/> through <paramref name="host"/> for <paramref name="workspace"/>.</summary>
@@ -296,12 +297,27 @@ public sealed class LanguageServerSession : IAsyncDisposable
         }
 
         var running = new Running(connection, client);
-        List<Tracked> documents;
+        List<Tracked> documents = [];
+        OperationError? closedError = null;
         lock (_gate)
         {
-            _running = running;
-            _failure = null;
-            documents = _documents.Values.ToList();
+            // The server may have exited between initialization and here. Its close found nothing running, so check it now.
+            if (_closed is { } closed && closed.Connection == connection)
+            {
+                closedError = closed.Error;
+            }
+            else
+            {
+                _running = running;
+                _failure = null;
+                documents = _documents.Values.ToList();
+            }
+        }
+
+        if (closedError is not null)
+        {
+            await Teardown(running).ConfigureAwait(false);
+            return Record<Running>(closedError);
         }
 
         var reopened = new List<(Tracked Tracked, LspDocumentSync Sync)>(documents.Count);
@@ -344,6 +360,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
         List<Tracked> tracked = [];
         lock (_gate)
         {
+            _closed = (connection, error);
             if (_running?.Connection == connection)
             {
                 _running = null;
