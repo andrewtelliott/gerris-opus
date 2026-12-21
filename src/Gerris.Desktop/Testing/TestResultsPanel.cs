@@ -8,6 +8,7 @@ using Avalonia.VisualTree;
 using Gerris.Core.Paths;
 using Gerris.Core.Workspaces;
 using Gerris.Desktop.Build;
+using Gerris.Desktop.Git;
 using Gerris.Engine;
 using Gerris.Tools.Testing;
 
@@ -145,15 +146,22 @@ internal sealed class TestResultsPanel : Grid
 
     private async void LoadTrustAsync(WorkspaceRoot root, int generation)
     {
-        var trusted = await Task.Run(() => _engine.IsTrusted(root));
-        if (generation != _generation)
+        try
         {
-            return;
-        }
+            var trusted = await Task.Run(() => _engine.IsTrusted(root));
+            if (generation != _generation)
+            {
+                return;
+            }
 
-        _trusted = trusted;
-        _trust.IsVisible = !trusted;
-        Refresh();
+            _trusted = trusted;
+            _trust.IsVisible = !trusted;
+            Refresh();
+        }
+        catch (Exception ex) when (generation == _generation)
+        {
+            _status.Text = $"Could not read the trust state of this folder: {ex.Message}";
+        }
     }
 
     private void Refresh()
@@ -206,11 +214,21 @@ internal sealed class TestResultsPanel : Grid
 
     private async void ReadSnapshotAsync(TestRun run, int generation)
     {
-        var snapshot = await Task.Run(run.Snapshot);
-        _snapshotInFlight = false;
-        if (generation == _generation)
+        try
         {
-            Show(snapshot);
+            var snapshot = await Task.Run(run.Snapshot);
+            if (generation == _generation)
+            {
+                Show(snapshot);
+            }
+        }
+        catch (Exception ex) when (generation == _generation)
+        {
+            _status.Text = $"Could not read the test results: {ex.Message}";
+        }
+        finally
+        {
+            _snapshotInFlight = false;
         }
 
         if (_snapshotDirty)
@@ -260,17 +278,24 @@ internal sealed class TestResultsPanel : Grid
 
     private async void RunTests()
     {
-        var result = await PanelCommands.InvokeResultAsync(_engine, TestCommands.RunId);
-        if (!result.IsSuccess)
+        try
         {
-            _status.Text = result.Error!.Message;
-            return;
-        }
+            var result = await PanelCommands.InvokeResultAsync(_engine, TestCommands.RunId);
+            if (!result.IsSuccess)
+            {
+                _status.Text = result.Error!.Message;
+                return;
+            }
 
-        if (result.Value is { ValueKind: JsonValueKind.Object } value
-            && value.TryGetProperty("runId", out var id) && id.GetString() is { } runId)
+            if (result.Value is { ValueKind: JsonValueKind.Object } value
+                && value.TryGetProperty("runId", out var id) && id.GetString() is { } runId)
+            {
+                _startedIds.Add(runId);
+            }
+        }
+        catch (Exception ex)
         {
-            _startedIds.Add(runId);
+            _status.Text = ex.Message;
         }
     }
 
@@ -298,28 +323,38 @@ internal sealed class TestResultsPanel : Grid
 
     private async void Invoke(string commandId)
     {
-        var error = await PanelCommands.InvokeAsync(_engine, commandId);
-        if (error is not null)
+        try
         {
-            _status.Text = error;
+            var error = await PanelCommands.InvokeAsync(_engine, commandId);
+            if (error is not null)
+            {
+                _status.Text = error;
+            }
+        }
+        catch (Exception ex)
+        {
+            _status.Text = ex.Message;
         }
     }
 
+    // The same UI-only command the Git panel and the debug toolbar use, so every "Trust this folder" button agrees.
     private async void GrantTrust()
     {
-        if (_engine.Workspaces.Current is not { } workspace)
+        try
         {
-            return;
-        }
+            var error = await PanelCommands.InvokeAsync(_engine, GitPanel.TrustFolderCommand);
+            if (error is not null)
+            {
+                _status.Text = error;
+                return;
+            }
 
-        var error = await PanelCommands.GrantTrustAsync(_engine, workspace.Root);
-        if (error is not null)
+            Rebind();
+        }
+        catch (Exception ex)
         {
-            _status.Text = error;
-            return;
+            _status.Text = ex.Message;
         }
-
-        Rebind();
     }
 
     private static string Describe(TestRunSnapshot snapshot)

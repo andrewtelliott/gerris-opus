@@ -23,8 +23,8 @@ internal static class TestCommands
 
     public static void Register(GerrisEngine engine)
     {
-        engine.Commands.Register(new CommandDescriptor(RunId, "Test: Run", "Test", RequiredScope: Scope), (_, arguments, _) => RunAsync(engine, arguments));
-        engine.Commands.Register(new CommandDescriptor(CancelId, "Test: Cancel", "Test", RequiredScope: Scope), (_, _, _) => ValueTask.FromResult(CancelAsync(engine)));
+        engine.Commands.Register(new CommandDescriptor(RunId, "Test: Run", "Test", [Scope]), (_, arguments, _) => RunAsync(engine, arguments));
+        engine.Commands.Register(new CommandDescriptor(CancelId, "Test: Cancel", "Test", [Scope]), (_, _, _) => ValueTask.FromResult(CancelAsync(engine)));
     }
 
     private static async ValueTask<OperationResult<JsonElement?>> RunAsync(GerrisEngine engine, JsonElement? arguments)
