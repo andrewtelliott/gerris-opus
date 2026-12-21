@@ -31,6 +31,9 @@ public sealed class WorkspaceFiles(WorkspaceRoot root, IgnoreRules exclusions)
 {
     public const int MaxPageSize = 5000;
 
+    /// <summary>Upper bound on the entries one <see cref="TreePage"/> walk may visit before it refuses.</summary>
+    public const int MaxTreeScan = 20000;
+
     private static readonly EnumerationOptions OneLevel = new()
     {
         RecurseSubdirectories = false,
@@ -164,6 +167,97 @@ public sealed class WorkspaceFiles(WorkspaceRoot root, IgnoreRules exclusions)
         }
 
         return OperationResult.Success(new FilePage(entries, hasMore ? EncodeCursor(directoryKey, selected[^1].Key) : null));
+    }
+
+    /// <summary>
+    /// Up to <paramref name="limit"/> entries below <paramref name="path"/> (the directory itself excluded), at most
+    /// <paramref name="maxDepth"/> levels deep (1 = direct children), ordered ordinally by workspace path.
+    /// <paramref name="cursor"/> is the last path of the previous page; entries after it are never skipped. Links are
+    /// listed but never descended into; exclusions apply at every level. A walk that visits more than
+    /// <see cref="MaxTreeScan"/> entries fails with <c>limit_exceeded</c>: list a subdirectory or lower the depth.
+    /// </summary>
+    public OperationResult<FilePage> TreePage(string path, int maxDepth, int limit, string? cursor)
+    {
+        if (limit is < 1 or > MaxPageSize)
+        {
+            return OperationResult<FilePage>.Failure(ErrorCodes.InvalidArgument, $"Page size must be between 1 and {MaxPageSize}.");
+        }
+
+        if (maxDepth < 1)
+        {
+            return OperationResult<FilePage>.Failure(ErrorCodes.InvalidArgument, "Depth must be at least 1.");
+        }
+
+        var resolved = root.Resolve(path);
+        if (!resolved.IsSuccess)
+        {
+            return OperationResult<FilePage>.Failure(resolved.Error);
+        }
+
+        var directory = resolved.Value.Absolute.Value;
+        if (!Directory.Exists(directory))
+        {
+            return File.Exists(directory)
+                ? OperationResult<FilePage>.Failure(ErrorCodes.InvalidArgument, $"'{resolved.Value.Relative}' is a file, not a directory.")
+                : OperationResult<FilePage>.Failure(ErrorCodes.NotFound, $"'{path}' does not exist.");
+        }
+
+        var found = new List<FileEntry>();
+        try
+        {
+            Walk(resolved.Value.Relative, directory, maxDepth, found);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return OperationResult<FilePage>.Failure(OperationError.FromException(exception));
+        }
+
+        if (found.Count > MaxTreeScan)
+        {
+            return OperationResult<FilePage>.Failure(ErrorCodes.LimitExceeded,
+                $"More than {MaxTreeScan} entries under '{resolved.Value.Relative}' within depth {maxDepth}: list a subdirectory or lower the depth.");
+        }
+
+        found.Sort(static (a, b) => string.CompareOrdinal(a.Path.Value, b.Path.Value));
+        var start = cursor is null ? 0 : found.FindIndex(e => string.CompareOrdinal(e.Path.Value, cursor) > 0);
+        if (start < 0)
+        {
+            start = found.Count;
+        }
+
+        var take = Math.Min(limit, found.Count - start);
+        var page = found.GetRange(start, take);
+        var hasMore = start + take < found.Count;
+        return OperationResult.Success(new FilePage(page, hasMore ? page[^1].Path.Value : null));
+    }
+
+    private void Walk(WorkspacePath dir, string fullDir, int depth, List<FileEntry> found)
+    {
+        foreach (var key in new FileSystemEnumerable<Key>(fullDir, (ref FileSystemEntry e) => new Key(e.IsDirectory, e.FileName.ToString()), OneLevel))
+        {
+            if (found.Count > MaxTreeScan)
+            {
+                return;
+            }
+
+            if (!WorkspacePath.TryParse(dir.IsRoot ? key.Name : dir.Value + "/" + key.Name, root.Rules, out var child, out _)
+                || exclusions.IsExcluded(child, key.IsDirectory))
+            {
+                continue;
+            }
+
+            var fullChild = Path.Combine(fullDir, key.Name);
+            if (Describe(child, fullChild, key.IsDirectory) is not { } entry)
+            {
+                continue;
+            }
+
+            found.Add(entry);
+            if (depth > 1 && entry.Kind == FileEntryKind.Directory && !entry.IsLink)
+            {
+                Walk(child, fullChild, depth - 1, found);
+            }
+        }
     }
 
     /// <summary>Stats one entry (no content access); null if it vanished meanwhile.</summary>
