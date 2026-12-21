@@ -102,6 +102,9 @@ public sealed class McpSession
         }
     }
 
+    /// <summary>The id of the language <paramref name="path"/> is recognised as; <c>plaintext</c> when no definition matches.</summary>
+    public string LanguageIdOf(string path) => _engine.Languages.Detect(path).Id;
+
     /// <summary>Resolves an id this session issued to the workspace it names, after the checks in the class remarks.</summary>
     public OperationResult<Workspace> Resolve(string workspaceId)
     {
