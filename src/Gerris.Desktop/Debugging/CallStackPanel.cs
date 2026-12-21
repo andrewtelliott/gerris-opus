@@ -8,20 +8,31 @@ using Gerris.Desktop.Shell;
 namespace Gerris.Desktop.Debugging;
 
 /// <summary>
-/// The call stack: the session's threads and the frames of the selected thread. Selecting a frame updates
+/// The call stack: the session's threads and the frames of the selected thread. Frames load in pages of
+/// <see cref="FramePageSize"/> and at most <see cref="MaxFrames"/> are listed. Selecting a frame updates
 /// <see cref="DebugSelection"/> and opens its source at the frame's line. Results of a refresh that a newer refresh
 /// has overtaken are dropped, so a frame from a previous stop is never listed.
 /// </summary>
 internal sealed class CallStackPanel : DockPanel
 {
+    /// <summary>Frames requested per page.</summary>
+    public const int FramePageSize = 100;
+
+    /// <summary>The most frames the list holds; a deeper stack is shown up to this many.</summary>
+    public const int MaxFrames = 1000;
+
     private readonly DebugSelection _selection;
     private readonly EditorTabs _tabs;
     private readonly CodeEditor _editor;
     private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
     private readonly ListBox _threads = new() { Name = "CallStackThreads", MaxHeight = 120 };
     private readonly ListBox _frames = new() { Name = "CallStackFrames" };
+    private readonly Button _more = new() { Name = "CallStackMore", Content = "Load more frames", IsVisible = false };
     private readonly TextBlock _status = new() { Name = "CallStackStatus", FontSize = 11, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    private readonly List<FrameRow> _loadedFrames = [];
     private long _refresh;
+    private int _threadId;
+    private int _nextFrame;
     private bool _suppress;
 
     /// <summary>Creates the panel. The editor receives the caret when a frame's source is opened.</summary>
@@ -34,15 +45,17 @@ internal sealed class CallStackPanel : DockPanel
         var stack = new StackPanel();
         stack.Children.Add(_threads);
         stack.Children.Add(_frames);
+        stack.Children.Add(_more);
         stack.Children.Add(_status);
         Children.Add(stack);
 
         _threads.SelectionChanged += (_, _) => OnThreadPicked();
         _frames.SelectionChanged += (_, _) => OnFramePicked();
+        _more.Click += (_, _) => LoadMoreAsync();
         _selection.Changed += () => _dispatcher.Post(() => Refresh());
     }
 
-    /// <summary>Lists the threads and the selected thread's frames. Nothing is listed when there is no stopped session.</summary>
+    /// <summary>Lists the threads and the selected thread's first page of frames. Nothing is listed when there is no stopped session.</summary>
     public async void Refresh()
     {
         var refresh = Interlocked.Increment(ref _refresh);
@@ -77,7 +90,7 @@ internal sealed class CallStackPanel : DockPanel
             return;
         }
 
-        var page = await session.StackTraceAsync(threadId.Value, 0, 0);
+        var page = await session.StackTraceAsync(threadId.Value, 0, FramePageSize);
         if (refresh != _refresh)
         {
             return;
@@ -89,11 +102,51 @@ internal sealed class CallStackPanel : DockPanel
             return;
         }
 
+        _threadId = threadId.Value;
+        _loadedFrames.Clear();
+        _loadedFrames.AddRange(page.Value.Frames.Select(f => new FrameRow(f)));
+        _nextFrame = page.Value.StartFrame + page.Value.Frames.Count;
+        ShowFrames(page.Value.HasMore);
+    }
+
+    /// <summary>Appends the next page of the thread's frames, up to <see cref="MaxFrames"/>.</summary>
+    private async void LoadMoreAsync()
+    {
+        var session = _selection.Session;
+        if (session is null || _loadedFrames.Count >= MaxFrames)
+        {
+            return;
+        }
+
+        var refresh = _refresh;
+        var page = await session.StackTraceAsync(_threadId, _nextFrame, FramePageSize);
+        if (refresh != _refresh)
+        {
+            return;
+        }
+
+        if (page.Error is { } error)
+        {
+            _status.Text = error.Message;
+            return;
+        }
+
+        _loadedFrames.AddRange(page.Value.Frames.Select(f => new FrameRow(f)));
+        _nextFrame = page.Value.StartFrame + page.Value.Frames.Count;
+        ShowFrames(page.Value.HasMore);
+    }
+
+    private void ShowFrames(bool hasMore)
+    {
         _suppress = true;
-        _frames.ItemsSource = page.Value.Frames.Select(f => new FrameRow(f)).ToList();
-        _frames.SelectedItem = _frames.ItemsSource.Cast<FrameRow>().FirstOrDefault(r => r.Frame.Handle == _selection.Frame);
+        _frames.ItemsSource = _loadedFrames.ToList();
+        _frames.SelectedItem = _loadedFrames.FirstOrDefault(r => r.Frame.Handle == _selection.Frame);
         _suppress = false;
-        _status.Text = page.Value.Frames.Count == 0 ? "No stack frames." : string.Empty;
+        var capped = _loadedFrames.Count >= MaxFrames;
+        _more.IsVisible = hasMore && !capped;
+        _status.Text = _loadedFrames.Count == 0
+            ? "No stack frames."
+            : capped && hasMore ? $"Showing the first {MaxFrames} frames." : string.Empty;
     }
 
     private void OnThreadPicked()
@@ -149,6 +202,8 @@ internal sealed class CallStackPanel : DockPanel
         _threads.ItemsSource = Array.Empty<ThreadRow>();
         _frames.ItemsSource = Array.Empty<FrameRow>();
         _suppress = false;
+        _loadedFrames.Clear();
+        _more.IsVisible = false;
         _status.Text = message;
     }
 

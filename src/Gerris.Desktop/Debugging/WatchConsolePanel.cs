@@ -22,6 +22,9 @@ internal sealed class WatchConsolePanel : DockPanel
     /// <summary>Byte limit for one output page.</summary>
     public const int OutputPageBytes = 64 * 1024;
 
+    /// <summary>Characters the console keeps; older text is dropped from its top.</summary>
+    public const int ConsoleMaxChars = 64 * 1024;
+
     private readonly GerrisEngine _engine;
     private readonly DebugSelection _selection;
     private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
@@ -63,6 +66,7 @@ internal sealed class WatchConsolePanel : DockPanel
         _consoleInput.KeyDown += (_, e) => Submit(e, _consoleInput, EvaluateConsole);
         _trust.Click += (_, _) => GrantTrust();
         _selection.Changed += () => _dispatcher.Post(Refresh);
+        _selection.VariablesChanged += () => _dispatcher.Post(Refresh);
     }
 
     /// <summary>Evaluates every watch in the selected frame and reads new console output, for the current session.</summary>
@@ -123,7 +127,7 @@ internal sealed class WatchConsolePanel : DockPanel
             return;
         }
 
-        _console.Text += $"> {expression}{Environment.NewLine}{result.Value.Result}{Environment.NewLine}";
+        AppendConsole($"> {expression}{Environment.NewLine}{result.Value.Result}{Environment.NewLine}");
     }
 
     private void GrantTrust()
@@ -148,7 +152,7 @@ internal sealed class WatchConsolePanel : DockPanel
 
     private async Task RefreshWatchesAsync()
     {
-        if (_watchList is null)
+        if (_watchList is null || _selection.Session?.State != DebugSessionState.Stopped)
         {
             return;
         }
@@ -157,9 +161,11 @@ internal sealed class WatchConsolePanel : DockPanel
         if (refreshed.Error is { } error)
         {
             ShowStatus(error.Message);
+            _trust.IsVisible = error.Code == ErrorCodes.PermissionDenied;
             return;
         }
 
+        _trust.IsVisible = false;
         _watchValues = refreshed.Value;
         Show();
     }
@@ -182,7 +188,7 @@ internal sealed class WatchConsolePanel : DockPanel
 
         foreach (var entry in page.Value.Entries)
         {
-            _console.Text += entry.Text;
+            AppendConsole(entry.Text);
         }
 
         _outputCursor = page.Value.NextCursor;
@@ -190,6 +196,12 @@ internal sealed class WatchConsolePanel : DockPanel
         {
             ShowStatus($"{page.Value.MissedEntries} older output lines were dropped.");
         }
+    }
+
+    private void AppendConsole(string text)
+    {
+        var combined = _console.Text + text;
+        _console.Text = combined.Length > ConsoleMaxChars ? combined[^ConsoleMaxChars..] : combined;
     }
 
     private void Show()

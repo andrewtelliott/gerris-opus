@@ -39,6 +39,7 @@ internal sealed class VariablesPanel : DockPanel
         _list.KeyDown += OnListKeyDown;
         _editor.KeyDown += OnEditorKeyDown;
         _selection.Changed += () => _dispatcher.Post(() => Refresh());
+        _selection.VariablesChanged += () => _dispatcher.Post(() => Refresh());
     }
 
     /// <summary>Reads the scopes of the selected frame and lists their variables. Nothing is listed without a selected frame.</summary>
@@ -79,12 +80,23 @@ internal sealed class VariablesPanel : DockPanel
     public async Task ToggleAsync(Row row)
     {
         var session = _selection.Session;
-        if (session is null || !row.HasChildren)
+        if (session is null)
         {
             return;
         }
 
         var refresh = _refresh;
+        if (row.IsMore)
+        {
+            await LoadAsync(refresh, session, [row.Owner!]);
+            return;
+        }
+
+        if (!row.HasChildren)
+        {
+            return;
+        }
+
         if (row.Expanded)
         {
             Collapse(row);
@@ -136,7 +148,7 @@ internal sealed class VariablesPanel : DockPanel
             return;
         }
 
-        Refresh();
+        _selection.NotifyVariablesChanged();
     }
 
     private async Task LoadAsync(long refresh, DebugSession session, IReadOnlyList<Row> containers)
@@ -163,7 +175,13 @@ internal sealed class VariablesPanel : DockPanel
 
     private void Insert(Row container, VariablesPage page)
     {
-        // Past the container's earlier children and whatever they expanded into, so a later page lands after them.
+        // The 'load more' row this page replaces goes first; the page lands after the children already loaded.
+        var more = _rows.FindIndex(r => r.Owner == container);
+        if (more >= 0)
+        {
+            _rows.RemoveAt(more);
+        }
+
         var at = _rows.IndexOf(container) + 1;
         while (at < _rows.Count && _rows[at].Depth > container.Depth)
         {
@@ -177,6 +195,10 @@ internal sealed class VariablesPanel : DockPanel
 
         container.Loaded += page.Variables.Count;
         container.HasMore = page.HasMore;
+        if (container.HasMore)
+        {
+            _rows.Insert(at, Row.MoreRow(container));
+        }
     }
 
     private void Collapse(Row row)
@@ -210,6 +232,10 @@ internal sealed class VariablesPanel : DockPanel
         switch (e.Key)
         {
             case Key.Right:
+                _ = ToggleAsync(row);
+                e.Handled = true;
+                break;
+            case Key.Enter when row.IsMore:
                 _ = ToggleAsync(row);
                 e.Handled = true;
                 break;
@@ -273,12 +299,20 @@ internal sealed class VariablesPanel : DockPanel
 
         public bool HasChildren => Variable is null ? Reference is not null : Variable.HasChildren;
 
+        /// <summary>For a 'load more' row: the expanded variable whose next page it loads; null otherwise.</summary>
+        public Row? Owner { get; private init; }
+
+        public bool IsMore => Owner is not null;
+
         internal static Row ScopeRow(string name, VariablesHandle reference) =>
             new(name, string.Empty, 0, reference, null, null, isScope: true);
 
         internal static Row VariableRow(DebugVariable variable, int depth, VariablesHandle parent) =>
             new(variable.Name, variable.Value, depth, variable.HasChildren ? variable.Children : null, variable, parent, isScope: false);
 
-        public override string ToString() => IsScope ? Name : $"{Name} = {Value}";
+        internal static Row MoreRow(Row owner) =>
+            new("… load more", string.Empty, owner.Depth + 1, null, null, null, isScope: false) { Owner = owner };
+
+        public override string ToString() => IsScope || IsMore ? Name : $"{Name} = {Value}";
     }
 }

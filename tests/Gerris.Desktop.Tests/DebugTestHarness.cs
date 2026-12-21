@@ -37,7 +37,8 @@ internal sealed class FakeDebugAdapter
         using var document = JsonDocument.Parse(raw);
         var root = document.RootElement;
         Assert.AreEqual("request", root.GetProperty("type").GetString(), raw);
-        var request = new FakeRequest(root.GetProperty("seq").GetInt32(), root.GetProperty("command").GetString()!);
+        var arguments = root.TryGetProperty("arguments", out var argumentsElement) ? argumentsElement.Clone() : default;
+        var request = new FakeRequest(root.GetProperty("seq").GetInt32(), root.GetProperty("command").GetString()!, arguments);
         if (expectedCommand is not null)
         {
             Assert.AreEqual(expectedCommand, request.Command, $"Unexpected request: {raw}");
@@ -48,6 +49,9 @@ internal sealed class FakeDebugAdapter
 
     public Task RespondAsync(FakeRequest request, string? body = null) =>
         SendAsync(seq => $$"""{"seq":{{seq}},"type":"response","request_seq":{{request.Seq}},"success":true,"command":"{{request.Command}}"{{(body is null ? string.Empty : $",\"body\":{body}")}}}""");
+
+    public Task RespondFailureAsync(FakeRequest request, string message) =>
+        SendAsync(seq => $$"""{"seq":{{seq}},"type":"response","request_seq":{{request.Seq}},"success":false,"command":"{{request.Command}}","message":"{{message}}"}""");
 
     public Task EventAsync(string name, string? body = null) =>
         SendAsync(seq => $$"""{"seq":{{seq}},"type":"event","event":"{{name}}"{{(body is null ? string.Empty : $",\"body\":{body}")}}}""");
@@ -67,8 +71,25 @@ internal sealed class FakeDebugAdapter
     }
 }
 
-/// <summary>A request as the fake adapter received it.</summary>
-internal sealed record FakeRequest(int Seq, string Command);
+/// <summary>A request as the fake adapter received it; <see cref="Arguments"/> is default when the request had none.</summary>
+internal sealed record FakeRequest(int Seq, string Command, JsonElement Arguments = default);
+
+/// <summary>Answers the next <paramref name="count"/> requests whatever their command, in arrival order, and returns them.</summary>
+internal static class FakeDebugAdapterExtensions
+{
+    public static async Task<List<FakeRequest>> ServeAsync(this FakeDebugAdapter adapter, int count, Func<FakeRequest, string> body)
+    {
+        var served = new List<FakeRequest>();
+        for (var i = 0; i < count; i++)
+        {
+            var request = await adapter.ReceiveAsync();
+            served.Add(request);
+            await adapter.RespondAsync(request, body(request));
+        }
+
+        return served;
+    }
+}
 
 /// <summary>Shared arrangement for session tests against <see cref="FakeDebugAdapter"/>.</summary>
 internal static class DebugTestHarness
