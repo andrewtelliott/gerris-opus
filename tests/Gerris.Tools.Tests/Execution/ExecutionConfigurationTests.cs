@@ -283,6 +283,8 @@ public sealed class ExecutionConfigurationTests
         [ValidCommand + """, "description": null """, Codes.InvalidType, ".description"],
         [ValidCommand + """, "shell": true """, Codes.UnknownProperty, ".shell"],
         [ValidCommand + """, "trusted": true """, Codes.UnknownProperty, ".trusted"],
+        [ValidCommand + """, "console": "pty" """, Codes.InvalidConsole, ".console"],
+        [ValidCommand + """, "console": 1 """, Codes.InvalidType, ".console"],
     ];
 
     [TestMethod]
@@ -446,6 +448,21 @@ public sealed class ExecutionConfigurationTests
 
         AssertSingleDiagnostic(result, Codes.Unreadable, "$");
         Assert.IsEmpty(result.Configuration.Commands);
+    }
+
+    [TestMethod]
+    public void Read_IntegratedTerminalConsole_ParsesAndRoundTripsWithoutCapturedDefault()
+    {
+        using var fixture = Fixture.Create();
+
+        var result = ExecutionConfigurationReader.Read(One(ValidCommand + """, "console": "integratedTerminal" """), fixture.Root);
+
+        Assert.IsEmpty(result.Diagnostics, Describe(result));
+        var command = result.Configuration.Commands.Single();
+        Assert.AreEqual(ExecutionConsole.IntegratedTerminal, command.Console);
+        StringAssert.Contains(ExecutionConfigurationReader.Write(result.Configuration), "\"console\": \"integratedTerminal\"");
+        Assert.AreEqual(ExecutionConsole.Captured, ExecutionConfigurationReader.Read(One(ValidCommand), fixture.Root).Configuration.Commands.Single().Console);
+        StringAssert.DoesNotMatch(ExecutionConfigurationReader.Write(ExecutionConfigurationReader.Read(One(ValidCommand), fixture.Root).Configuration), new System.Text.RegularExpressions.Regex("console"));
     }
 
     private static string One(string command) => "{ \"commands\": [ { " + command + " } ] }";
