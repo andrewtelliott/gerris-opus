@@ -99,10 +99,10 @@ internal sealed class ShellWindow : Window
 
         // Tunnelled from the window: the shortcuts work wherever the focus is, the editor included.
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
-        RegisterViewCommand(ToggleExplorerCommand, "Toggle Explorer", ToggleExplorer);
-        RegisterViewCommand(ToggleBottomPanelCommand, "Toggle Panel", ToggleBottomPanel);
-        RegisterViewCommand(NavigateBackCommand, "Navigate Back", () => Navigation.Back());
-        RegisterViewCommand(NavigateForwardCommand, "Navigate Forward", () => Navigation.Forward());
+        RegisterViewCommand(ToggleExplorerCommand, "Toggle Explorer", () => Succeed(ToggleExplorer));
+        RegisterViewCommand(ToggleBottomPanelCommand, "Toggle Panel", () => Succeed(ToggleBottomPanel));
+        RegisterViewCommand(NavigateBackCommand, "Navigate Back", () => AsUnit(Navigation.Back()));
+        RegisterViewCommand(NavigateForwardCommand, "Navigate Forward", () => AsUnit(Navigation.Forward()));
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
         ShowWorkspace();
@@ -217,20 +217,24 @@ internal sealed class ShellWindow : Window
     /// Registers a view command in the engine's one command registry (shortcut mapping and the palette find it
     /// there). It is UI-only, so MCP never sees it, and it always runs on the UI thread.
     /// </summary>
-    private void RegisterViewCommand(string id, string title, Action run) =>
-        _engine.Commands.Register(new CommandDescriptor(id, title, "View", UiOnly: true), (_, _, _) =>
+    private void RegisterViewCommand(string id, string title, Func<OperationResult<Unit>> run) =>
+        _engine.Commands.Register(new CommandDescriptor(id, title, "View", UiOnly: true), async (_, _, _) =>
         {
-            if (Dispatcher.UIThread.CheckAccess())
-            {
-                run();
-            }
-            else
-            {
-                Dispatcher.UIThread.Post(run);
-            }
-
-            return ValueTask.FromResult(OperationResult.Success<JsonElement?>(null));
+            // The result goes back to whoever invoked the command, failures included.
+            var result = Dispatcher.UIThread.CheckAccess() ? run() : await Dispatcher.UIThread.InvokeAsync(run);
+            return result.IsSuccess
+                ? OperationResult.Success<JsonElement?>(null)
+                : OperationResult<JsonElement?>.Failure(result.Error);
         });
+
+    private static OperationResult<Unit> Succeed(Action run)
+    {
+        run();
+        return OperationResult.Success();
+    }
+
+    private static OperationResult<Unit> AsUnit<T>(OperationResult<T> result) =>
+        result.IsSuccess ? OperationResult.Success() : OperationResult<Unit>.Failure(result.Error);
 
     /// <summary>Workspaces open and close on any thread (MCP included); the shell re-reads the engine on the UI thread.</summary>
     private void OnWorkspaceChanged(Workspace? workspace)

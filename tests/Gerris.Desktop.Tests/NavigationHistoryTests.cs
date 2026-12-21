@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Gerris.Core.Commands;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
@@ -226,6 +228,95 @@ public sealed class NavigationCommandsTests
             Assert.AreEqual(new CommandDescriptor(ShellWindow.NavigateBackCommand, "Navigate Back", "View", UiOnly: true), back);
             Assert.AreEqual(new CommandDescriptor(ShellWindow.NavigateForwardCommand, "Navigate Forward", "View", UiOnly: true), forward);
         });
+    }
+
+    [TestMethod]
+    public void UserActivatesAnotherTab_RecordsTheLeftCaret_AndBackRestoresIt()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "one\ntwo\nthree\nfour");
+        temp.WriteText("b.txt", "bee");
+        WithShell(temp, (shell, _) =>
+        {
+            shell.Tabs.Open("b.txt");
+            shell.Tabs.Open("a.txt");
+            ShellTesting.Settle(shell);
+            shell.Editor.Session!.GoTo(3, 2);
+
+            ShellTesting.Click(shell, shell.Tabs.Tabs.Single(tab => tab.Title == "b.txt").Header);
+            ShellTesting.Settle(shell);
+            Assert.AreEqual("b.txt", shell.Tabs.Active?.Title);
+
+            Assert.IsTrue(shell.Navigation.Back().IsSuccess);
+            ShellTesting.Settle(shell);
+            Assert.AreEqual("a.txt", shell.Tabs.Active?.Title);
+            Assert.AreEqual(9, shell.Editor.Session!.Selection.Caret, "line 3, column 2 is offset 9");
+        });
+    }
+
+    [TestMethod]
+    public void GoToLineJump_RecordsTheCaretBeforeTheJump_AndBackAndForwardRestoreIt()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "one\ntwo\nthree\nfour");
+        WithShell(temp, (shell, _) =>
+        {
+            shell.Tabs.Open("a.txt");
+            ShellTesting.Settle(shell);
+            shell.Editor.Session!.GoTo(3, 2);
+            shell.Editor.GoToLinePrompt.ShowPrompt();
+            ShellTesting.Settle(shell);
+            shell.Editor.GoToLinePrompt.Input.Text = "1";
+            PressEnter(shell);
+            Assert.AreEqual(0, shell.Editor.Session!.Selection.Caret);
+
+            Assert.IsTrue(shell.Navigation.Back().IsSuccess);
+            Assert.AreEqual(9, shell.Editor.Session!.Selection.Caret, "the jump's origin is restored");
+
+            Assert.IsTrue(shell.Navigation.Forward().IsSuccess);
+            Assert.AreEqual(0, shell.Editor.Session!.Selection.Caret, "Forward restores the jump's target and records nothing");
+        });
+    }
+
+    [TestMethod]
+    public void UserActivatesAnotherTabAfterBack_ClearsTheForwardHistory()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "one");
+        temp.WriteText("b.txt", "bee");
+        WithShell(temp, (shell, _) =>
+        {
+            shell.Tabs.Open("a.txt");
+            Assert.IsTrue(shell.Navigation.OpenNewLocation(WorkspacePath.Parse("b.txt", PathRules.Default)).IsSuccess);
+            Assert.IsTrue(shell.Navigation.Back().IsSuccess);
+            ShellTesting.Settle(shell);
+
+            ShellTesting.Click(shell, shell.Tabs.Tabs.Single(tab => tab.Title == "b.txt").Header);
+            ShellTesting.Settle(shell);
+            Assert.AreEqual("b.txt", shell.Tabs.Active?.Title);
+
+            Assert.IsFalse(shell.Navigation.Forward().IsSuccess, "the new location cleared the forward entry");
+        });
+    }
+
+    [TestMethod]
+    public void NavigateBackCommand_NothingToRestore_ReturnsTheFailureToTheCaller()
+    {
+        using var temp = TempWorkspace.Create();
+        WithShell(temp, async (_, _) =>
+        {
+            var result = await ((App)Application.Current!).Engine.Commands.InvokeAsync(
+                ShellWindow.NavigateBackCommand, null, CommandContext.Desktop, CancellationToken.None);
+
+            Assert.IsFalse(result.IsSuccess);
+            Assert.AreEqual(ErrorCodes.InvalidState, result.Error?.Code);
+        });
+    }
+
+    private static void PressEnter(ShellWindow shell)
+    {
+        shell.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.None, null);
+        shell.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.None, null);
     }
 
     private static void WithShell(TempWorkspace temp, Func<ShellWindow, Workspace, Task> body) =>

@@ -1,9 +1,11 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Primitives.PopupPositioning;
+using Avalonia;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Search;
@@ -47,6 +49,8 @@ internal sealed class QuickOpenPopup : Popup
         // Tunnel: the picker's keys are its own before the text box or anything around it interprets them.
         Input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
         Input.TextChanged += (_, _) => _query.Update(Input.Text ?? string.Empty);
+        Results.AddHandler(InputElement.TappedEvent, OnResultTapped, RoutingStrategies.Bubble);
+        Closed += OnClosed;
 
         // The box joins the visual tree when the popup's content is laid out, which is after Open returns.
         Input.AttachedToVisualTree += (_, _) => Input.Focus();
@@ -174,11 +178,23 @@ internal sealed class QuickOpenPopup : Popup
         Dismiss();
     }
 
-    private void Dismiss()
+    private void Dismiss() => Close();
+
+    /// <summary>Runs for every close, light dismiss included: the query in flight is dropped and the keyboard goes back to the editor.</summary>
+    private void OnClosed(object? sender, EventArgs e)
     {
-        Close();
         _query.Cancel();
         _editor.TextArea.Focus();
+    }
+
+    /// <summary>A click on a result row opens that file, as Enter does for the selected row.</summary>
+    private void OnResultTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is Visual source && source.FindAncestorOfType<ListBoxItem>() is { } item)
+        {
+            Results.SelectedIndex = Results.IndexFromContainer(item);
+            OpenSelected();
+        }
     }
 
     private void ShowStatus(string? message)
