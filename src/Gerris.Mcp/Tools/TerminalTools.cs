@@ -95,7 +95,8 @@ internal static class TerminalTools
                 directory = resolved.Value.Absolute.Value;
             }
 
-            var started = call.Session.Engine.Terminals.Create(new TerminalStartOptions(Shell: ScrubbedShell(), WorkingDirectory: directory));
+            var started = call.Session.Engine.Terminals.Create(
+                new TerminalStartOptions(Shell: ScrubbedShell(), WorkingDirectory: directory, Title: "Agent"), select: false);
             if (!started.IsSuccess)
             {
                 return McpResults.Failure(started.Error);

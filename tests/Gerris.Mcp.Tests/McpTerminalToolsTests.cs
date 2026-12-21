@@ -35,6 +35,28 @@ public sealed class McpTerminalToolsTests
     }
 
     [TestMethod]
+    public async Task CreateTerminal_AgentStart_NeverMovesTheUserSelection()
+    {
+        using var cts = new CancellationTokenSource(Bound);
+        using var temp = TempWorkspace.Create();
+        var (engine, _) = McpExecutionTestKit.OpenTrusted(temp, "");
+        using (engine)
+        {
+            var client = await ConnectAsync(engine, temp, McpProfile.Programmer, cts.Token);
+            var workspaceId = await McpDocumentTestKit.WorkspaceIdAsync(client, cts.Token);
+
+            await CreateAsync(client, workspaceId, cts.Token);
+            Assert.IsNull(engine.Terminals.Selected);
+
+            var user = engine.Terminals.Create().Value;
+            await CreateAsync(client, workspaceId, cts.Token);
+
+            Assert.AreSame(user, engine.Terminals.Selected);
+            Assert.HasCount(2, engine.Terminals.List().Where(info => info.Title == "Agent"));
+        }
+    }
+
+    [TestMethod]
     public async Task Terminal_InterruptRunningCommand_StopsItAndShellAcceptsInput()
     {
         using var cts = new CancellationTokenSource(Bound);
@@ -94,7 +116,7 @@ public sealed class McpTerminalToolsTests
     }
 
     [TestMethod]
-    public async Task CreateTerminal_CwdEscapingWorkspace_ReturnsInvalidArgument()
+    public async Task CreateTerminal_CwdEscapingWorkspace_ReturnsOutsideWorkspace()
     {
         using var cts = new CancellationTokenSource(Bound);
         using var temp = TempWorkspace.Create();
@@ -144,18 +166,19 @@ public sealed class McpTerminalToolsTests
             var workspaceId = await McpDocumentTestKit.WorkspaceIdAsync(client, cts.Token);
             var terminalId = (await CreateAsync(client, workspaceId, cts.Token)).GetProperty("terminalId").GetString()!;
 
-            await WriteAsync(client, workspaceId, terminalId, "echo page-marker-done\n", cts.Token);
-            var first = await AwaitOutputAsync(client, workspaceId, terminalId, "page-marker-done", cts.Token);
-            StringAssert.Contains(first, "page-marker-done");
+            // The typed command is echoed back, so type an expression: the echo holds "page-$((1+1))-done" and only the output holds "page-2-done".
+            await WriteAsync(client, workspaceId, terminalId, "echo page-$((1+1))-done\n", cts.Token);
+            var first = await AwaitOutputAsync(client, workspaceId, terminalId, "page-2-done", cts.Token);
+            StringAssert.Contains(first, "page-2-done");
 
             var page = McpExecutionTestKit.Structured(await client.CallToolAsync(
                 "read_terminal_output", TerminalArgs(workspaceId, terminalId), cancellationToken: cts.Token));
-            StringAssert.Contains(page.GetProperty("text").GetString()!, "page-marker-done");
+            StringAssert.Contains(page.GetProperty("text").GetString()!, "page-2-done");
             var next = page.GetProperty("nextCursor").GetString()!;
 
             var again = McpExecutionTestKit.Structured(await client.CallToolAsync(
                 "read_terminal_output", TerminalArgs(workspaceId, terminalId, ("cursor", next)), cancellationToken: cts.Token));
-            Assert.IsFalse(again.GetProperty("text").GetString()!.Contains("page-marker-done", StringComparison.Ordinal));
+            Assert.IsFalse(again.GetProperty("text").GetString()!.Contains("page-2-done", StringComparison.Ordinal));
             Assert.AreEqual(0, again.GetProperty("missedLines").GetInt64());
             Assert.IsFalse(again.GetProperty("truncated").GetBoolean());
 
