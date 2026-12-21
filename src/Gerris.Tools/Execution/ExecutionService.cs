@@ -1,6 +1,7 @@
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Platform.Processes;
+using Gerris.Tools.Terminals;
 
 namespace Gerris.Tools.Execution;
 
@@ -31,6 +32,12 @@ public sealed class ExecutionService : IDisposable
     public const int MaxOutputBytes = 256 * 1024;
 
     private static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long a terminal-backed operation waits for new output before it checks again for a stop.</summary>
+    private static readonly TimeSpan TerminalWait = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long a terminal-backed operation waits for the shell's exit code once its output has ended.</summary>
+    private static readonly TimeSpan ExitWait = TimeSpan.FromSeconds(10);
 
     private readonly WorkspaceRoot _root;
     private readonly Func<WorkspaceRoot, bool> _isTrusted;
@@ -79,6 +86,190 @@ public sealed class ExecutionService : IDisposable
     {
         ArgumentNullException.ThrowIfNull(command);
         return _isTrusted(_root) ? Launch(command) : Untrusted();
+    }
+
+    /// <summary>
+    /// Starts <paramref name="command"/> in a new integrated-terminal session: the program runs in a pseudo-terminal, so
+    /// text typed in the session reaches it, and its output and exit code are read from the session. Its argument
+    /// array is passed as-is, never through a shell. Same trust and working-directory checks as <see cref="Start"/>.
+    /// </summary>
+    /// <returns><c>permission_denied</c> when untrusted, <c>invalid_argument</c> when the command is not an
+    /// integrated-terminal command, <c>outside_workspace</c> or <c>not_found</c> for a bad working directory, and the
+    /// terminal service's own errors (<c>limit_exceeded</c>, <c>not_found</c> for a missing program, …).</returns>
+    public OperationResult<TerminalSession> StartInTerminal(ExecutionCommand command, TerminalService terminals)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(terminals);
+        if (!_isTrusted(_root))
+        {
+            return OperationResult<TerminalSession>.Failure(ErrorCodes.PermissionDenied, "This workspace is not trusted for running commands; nothing was started.");
+        }
+
+        if (command.Console != ExecutionConsole.IntegratedTerminal)
+        {
+            return OperationResult<TerminalSession>.Failure(
+                ErrorCodes.InvalidArgument, $"Command '{command.Id}' does not run in the integrated terminal; use Start.");
+        }
+
+        var spec = ResolveProcess(command);
+        return spec.IsSuccess
+            ? terminals.Create(new TerminalStartOptions(Shell: spec.Value, Title: command.Id), select: false)
+            : OperationResult<TerminalSession>.Failure(spec.Error);
+    }
+
+    /// <summary>
+    /// Starts the declared command <paramref name="commandId"/> in an integrated-terminal session and returns an
+    /// operation that mirrors that session: its output is read from the session, its state follows the shell's exit,
+    /// and <see cref="Stop"/> closes the session. Same lookup and trust rules as <see cref="StartDeclared"/>.
+    /// </summary>
+    /// <returns><c>not_found</c> when no valid declared command has this id, otherwise the errors of
+    /// <see cref="StartInTerminal"/>, or <c>limit_exceeded</c> / <c>invalid_state</c> for the operation list.</returns>
+    public OperationResult<ExecutionOperation> StartDeclaredInTerminal(string commandId, TerminalService terminals)
+    {
+        ArgumentNullException.ThrowIfNull(commandId);
+        ArgumentNullException.ThrowIfNull(terminals);
+        if (!_isTrusted(_root))
+        {
+            return Untrusted();
+        }
+
+        var command = ExecutionConfigurationReader.Load(_root).Configuration.Commands.FirstOrDefault(c => c.Id == commandId);
+        if (command is null)
+        {
+            return OperationResult<ExecutionOperation>.Failure(ErrorCodes.NotFound, $"No valid command with the id '{commandId}' is declared in {ExecutionConfiguration.FilePath}.");
+        }
+
+        var session = StartInTerminal(command, terminals);
+        if (!session.IsSuccess)
+        {
+            return OperationResult<ExecutionOperation>.Failure(session.Error);
+        }
+
+        ExecutionOperation operation;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                session.Value.Close();
+                return OperationResult<ExecutionOperation>.Failure(ErrorCodes.InvalidState, "The execution service is shut down.");
+            }
+
+            if (_operations.Count(o => o.IsRunning) >= MaxRunningOperations)
+            {
+                session.Value.Close();
+                return OperationResult<ExecutionOperation>.Failure(
+                    ErrorCodes.LimitExceeded, $"At most {MaxRunningOperations} operations can run at once; stop one first.");
+            }
+
+            operation = new ExecutionOperation("exec-" + (++_lastId).ToString(System.Globalization.CultureInfo.InvariantCulture), command.Id, MaxOutputBytes);
+            _operations.Add(operation);
+        }
+
+        _ = MirrorTerminalAsync(operation, session.Value);
+        return OperationResult.Success(operation);
+    }
+
+    /// <summary>
+    /// Copies the session's output into the operation until the shell has exited or the operation is stopped, then
+    /// sets the final state. Stopping closes the session, which ends the shell's process tree. Never throws.
+    /// </summary>
+    private async Task MirrorTerminalAsync(ExecutionOperation operation, TerminalSession session)
+    {
+        try
+        {
+            long cursor = 0;
+            long totalBytes = 0;
+            while (!operation.Token.IsCancellationRequested)
+            {
+                // Read the end flag before the page: output ends only once every byte is in the scrollback, so a page
+                // read after seeing the end holds all of it.
+                var ended = session.OutputEnded;
+                var page = session.ReadOutput(cursor);
+                if (!page.IsSuccess)
+                {
+                    break;
+                }
+
+                var completed = false;
+                foreach (var line in page.Value.Lines)
+                {
+                    // An open line is returned again once it grows, so it is copied only when the output has ended.
+                    if (line.End == TerminalLineEnd.Open && !ended)
+                    {
+                        continue;
+                    }
+
+                    completed |= line.End != TerminalLineEnd.Open;
+                    operation.Append(new OutputChunk(OutputStream.Stdout, line.End == TerminalLineEnd.Newline ? line.Text + "\n" : line.Text));
+                }
+
+                cursor = page.Value.NextCursor;
+                totalBytes = page.Value.TotalBytes;
+                if (ended)
+                {
+                    break;
+                }
+
+                if (!completed)
+                {
+                    await session.WaitOutputAsync(cursor, totalBytes, TerminalWait, cancellationToken: operation.Token).ConfigureAwait(false);
+                }
+            }
+
+            if (operation.Token.IsCancellationRequested || session.State == TerminalState.Closed)
+            {
+                session.Close();
+                operation.Finish(ExecutionState.Cancelled, null, null);
+            }
+            else
+            {
+                var exitCode = await AwaitExitCodeAsync(session).ConfigureAwait(false);
+                operation.Finish(
+                    exitCode is { } code && code == 0 ? ExecutionState.Succeeded : ExecutionState.Failed,
+                    exitCode,
+                    exitCode is null ? new OperationError(ErrorCodes.Timeout, "The terminal session ended without reporting an exit code.") : null);
+            }
+        }
+        catch (Exception exception)
+        {
+            operation.Finish(ExecutionState.Failed, null, OperationError.FromException(exception));
+        }
+
+        Retire();
+        operation.Complete();
+    }
+
+    /// <summary>The shell's exit code once it has exited, or null when the session closed first or the wait timed out.</summary>
+    private static async Task<int?> AwaitExitCodeAsync(TerminalSession session)
+    {
+        var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnChanged(TerminalSession _)
+        {
+            if (session.ExitCode is not null || session.State == TerminalState.Closed)
+            {
+                signal.TrySetResult();
+            }
+        }
+
+        // Subscribed before the check: an exit that lands between the two is seen by the check.
+        session.Changed += OnChanged;
+        try
+        {
+            if (session.ExitCode is null && session.State != TerminalState.Closed)
+            {
+                await signal.Task.WaitAsync(ExitWait).ConfigureAwait(false);
+            }
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+        finally
+        {
+            session.Changed -= OnChanged;
+        }
+
+        return session.ExitCode;
     }
 
     /// <summary>Starts one of the fixed dependency commands; nothing starts unless the request is trusted.</summary>
@@ -159,23 +350,41 @@ public sealed class ExecutionService : IDisposable
         Task.WaitAll([.. running.Select(o => o.Completion)], DisposeWait);
     }
 
-    private OperationResult<ExecutionOperation> Launch(ExecutionCommand command)
+    /// <summary>The process to run for a command, with its working directory checked now (links are re-resolved per start).</summary>
+    private OperationResult<ProcessSpec> ResolveProcess(ExecutionCommand command)
     {
         // Re-resolved at every start: a link may have been retargeted since the command was declared.
         var directory = _root.Resolve(command.WorkingDirectory ?? ".");
         if (!directory.IsSuccess)
         {
-            return OperationResult<ExecutionOperation>.Failure(directory.Error);
+            return OperationResult<ProcessSpec>.Failure(directory.Error);
         }
 
         var path = directory.Value.Absolute.Value;
         if (!Directory.Exists(path))
         {
-            return OperationResult<ExecutionOperation>.Failure(ErrorCodes.NotFound, $"Working directory '{command.WorkingDirectory}' is not a directory.");
+            return OperationResult<ProcessSpec>.Failure(ErrorCodes.NotFound, $"Working directory '{command.WorkingDirectory}' is not a directory.");
         }
 
         var environment = command.Environment.Count == 0 ? null : command.Environment.ToDictionary(pair => pair.Key, pair => (string?)pair.Value);
-        var spec = new ProcessSpec(command.Executable, command.Arguments, path, environment);
+        return OperationResult.Success(new ProcessSpec(command.Executable, command.Arguments, path, environment));
+    }
+
+    private OperationResult<ExecutionOperation> Launch(ExecutionCommand command)
+    {
+        if (command.Console == ExecutionConsole.IntegratedTerminal)
+        {
+            return OperationResult<ExecutionOperation>.Failure(
+                ErrorCodes.InvalidArgument, $"Command '{command.Id}' runs in the integrated terminal; use StartInTerminal.");
+        }
+
+        var resolved = ResolveProcess(command);
+        if (!resolved.IsSuccess)
+        {
+            return OperationResult<ExecutionOperation>.Failure(resolved.Error);
+        }
+
+        var spec = resolved.Value;
         ExecutionOperation operation;
         lock (_gate)
         {

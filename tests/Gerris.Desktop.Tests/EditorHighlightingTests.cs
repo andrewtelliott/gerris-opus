@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Gerris.Core.Documents;
+using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Text;
 using Gerris.Desktop.Appearance;
@@ -12,6 +13,7 @@ using Gerris.Desktop.Editing;
 using Gerris.Desktop.Shell;
 using Gerris.Languages.Definitions;
 using Gerris.Languages.Highlighting;
+using Gerris.Languages.Providers;
 using Gerris.Languages.Syntax;
 using Gerris.TestKit;
 
@@ -43,6 +45,59 @@ public sealed class EditorHighlightingTests
             Assert.IsTrue(spans.Any(s => s.Category == HighlightCategory.Comment), "the // comment must be a Comment span");
             UiSession.Pump();
             Assert.IsTrue(ShowsBrush(editor.Editor, editor.Editor.Colorizer.Palette.BrushOf(HighlightCategory.Keyword)));
+            editor.Close();
+        });
+    }
+
+    [TestMethod]
+    public void SetLanguage_TrustedWorkspaceGrammar_KeywordIsPainted()
+    {
+        UiSession.RunAsync(async () =>
+        {
+            using var workspace = TempWorkspace.Create();
+            var language = WorkspaceDemoLanguage(workspace);
+            var root = WorkspaceRoot.Open(workspace.Root).Value;
+            var syntax = new FakeSyntax();
+            var editor = Open("let name = \"gerris\"", syntax, () => new ProviderWorkspace(root, true));
+            var highlights = editor.Editor.Highlights!;
+            await WaitForAfter(highlights, () => editor.Editor.Session!.Language = language, () => highlights.SpansOf(0).Any(s => s.Category == HighlightCategory.Keyword));
+            editor.Close();
+        });
+    }
+
+    [TestMethod]
+    public void SetLanguage_UntrustedWorkspaceGrammar_StaysPlain()
+    {
+        UiSession.RunAsync(async () =>
+        {
+            using var workspace = TempWorkspace.Create();
+            var language = WorkspaceDemoLanguage(workspace);
+            var root = WorkspaceRoot.Open(workspace.Root).Value;
+            var editor = Open("let name = \"gerris\"", new FakeSyntax());
+            var highlights = editor.Editor.Highlights!;
+            await highlights.SetLanguageAsync(language, new ProviderWorkspace(root, false));
+            Assert.AreEqual(HighlightEngine.Plain, highlights.Engine);
+            Assert.AreEqual(0, highlights.SpansOf(0).Count);
+            editor.Close();
+        });
+    }
+
+    [TestMethod]
+    public void RefreshHighlighting_WorkspaceTrustedAfterOpen_KeywordIsPainted()
+    {
+        UiSession.RunAsync(async () =>
+        {
+            using var workspace = TempWorkspace.Create();
+            var language = WorkspaceDemoLanguage(workspace);
+            var root = WorkspaceRoot.Open(workspace.Root).Value;
+            var trusted = false;
+            var syntax = new FakeSyntax();
+            var editor = Open("let name = \"gerris\"", syntax, () => new ProviderWorkspace(root, trusted));
+            var highlights = editor.Editor.Highlights!;
+            editor.Editor.Session!.Language = language;
+            UiSession.Pump();
+            trusted = true;
+            await WaitForAfter(highlights, editor.Editor.RefreshHighlighting, () => highlights.SpansOf(0).Any(s => s.Category == HighlightCategory.Keyword));
             editor.Close();
         });
     }
@@ -320,7 +375,7 @@ public sealed class EditorHighlightingTests
         /// <summary>Leases made so far; only the UI thread asks.</summary>
         public int Requests { get; private set; }
 
-        public EditorHighlighting Highlighting() => new(LeaseAsync, _parser, Highlighter, Fallback);
+        public EditorHighlighting Highlighting(Func<ProviderWorkspace?>? workspace = null) => new(LeaseAsync, _parser, Highlighter, Fallback, workspace ?? (() => null));
 
         private async Task<OperationResult<SyntaxLease>> LeaseAsync(Document document, CancellationToken ct)
         {
@@ -331,7 +386,15 @@ public sealed class EditorHighlightingTests
         }
     }
 
-    private static EditorHarness Open(string text, FakeSyntax syntax) => new(text, highlighting: syntax.Highlighting());
+    private static EditorHarness Open(string text, FakeSyntax syntax, Func<ProviderWorkspace?>? workspace = null) => new(text, highlighting: syntax.Highlighting(workspace));
+
+    /// <summary>A language a workspace ships: a definition and a TextMate grammar that colours <c>let</c> as a keyword.</summary>
+    private static LanguageDefinition WorkspaceDemoLanguage(TempWorkspace workspace)
+    {
+        workspace.WriteText("ws/demo.json", """{ "id": "demo", "name": "Demo", "extensions": [".demo"] }""");
+        workspace.WriteText("ws/demo.tmLanguage.json", """{ "scopeName": "source.demo", "patterns": [ { "name": "keyword.control.demo", "match": "\\blet\\b" } ] }""");
+        return LanguageRegistry.Load(new DefinitionDirectory(workspace.PathOf("ws"), DefinitionOrigin.Workspace)).Detect("notes.demo");
+    }
 
     /// <summary>Sets the language, with its grammar on the fake lease, and waits until <paramref name="ready"/> holds.</summary>
     private static Task SetLanguageAndWaitFor(EditorHarness editor, FakeSyntax syntax, string languageId, Func<bool> ready)

@@ -25,18 +25,26 @@ public sealed class DebugAdapterConnection : IAsyncDisposable
     /// <param name="fromAdapter">The adapter's output (its stdout in single-session mode).</param>
     /// <param name="toAdapter">The adapter's input (its stdin in single-session mode).</param>
     /// <param name="release">Ends the adapter and frees what the connection holds; runs once, on dispose.</param>
-    public DebugAdapterConnection(Stream fromAdapter, Stream toAdapter, Func<ValueTask>? release = null)
+    /// <param name="runInTerminal">
+    /// Answers the adapter's <c>runInTerminal</c> requests for this session, in place of
+    /// <see cref="DebugSessionOptions.RunInTerminal"/>; null keeps the manager's options.
+    /// </param>
+    public DebugAdapterConnection(Stream fromAdapter, Stream toAdapter, Func<ValueTask>? release = null, Func<RunInTerminalRequest, OperationResult<int>>? runInTerminal = null)
     {
         ArgumentNullException.ThrowIfNull(fromAdapter);
         ArgumentNullException.ThrowIfNull(toAdapter);
         FromAdapter = fromAdapter;
         ToAdapter = toAdapter;
         _release = release;
+        RunInTerminal = runInTerminal;
     }
 
     public Stream FromAdapter { get; }
 
     public Stream ToAdapter { get; }
+
+    /// <summary>The session's <c>runInTerminal</c> handler, or null to use the manager's.</summary>
+    public Func<RunInTerminalRequest, OperationResult<int>>? RunInTerminal { get; }
 
     /// <summary>
     /// Starts the adapter as an owned child process that speaks DAP over its stdin and stdout. Its stderr is read
@@ -459,7 +467,8 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
                 return TerminatedWhileStarting(configuration);
             }
 
-            session = new DebugSession(entry.Connection.FromAdapter, entry.Connection.ToAdapter, configuration, _options);
+            var options = entry.Connection.RunInTerminal is { } runInTerminal ? _options with { RunInTerminal = runInTerminal } : _options;
+            session = new DebugSession(entry.Connection.FromAdapter, entry.Connection.ToAdapter, configuration, options);
             entry.Session = new ManagedDebugSession(entry.Id, session);
             _active ??= entry;
         }

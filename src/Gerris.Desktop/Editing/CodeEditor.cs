@@ -210,6 +210,9 @@ internal sealed class CodeEditor : Decorator
         Colorizer.SetSpans(NoSpans);
     }
 
+    /// <summary>Selects the shown document's language again, for a change the selection depends on: the trust of its workspace.</summary>
+    public void RefreshHighlighting() => OnLanguageChanged();
+
     private void OnLanguageChanged() => Background(ChangeLanguageAsync);
 
     private async Task ChangeLanguageAsync()
@@ -219,7 +222,7 @@ internal sealed class CodeEditor : Decorator
             return;
         }
 
-        await highlighter.SetLanguageAsync(session.Language);
+        await highlighter.SetLanguageAsync(session.Language, _highlighting!.Workspace());
         _lastRequest = null;
         await HighlightAsync(null);
     }

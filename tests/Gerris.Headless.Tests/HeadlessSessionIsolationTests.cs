@@ -55,7 +55,7 @@ public sealed class HeadlessSessionIsolationTests
 
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var port = FreePort();
-        var serving = Program.ServeHttpAsync(port, Token, engine, temp.Root, McpProfile.Full, registry, operations, cts.Token, () => ready.TrySetResult());
+        var serving = McpHttpHost.RunAsync(port, Token, engine, temp.Root, McpProfile.Full, registry, operations, _ => ready.TrySetResult(), cts.Token);
         await ready.Task.WaitAsync(cts.Token);
 
         var endpoint = new Uri($"http://localhost:{port}/mcp");

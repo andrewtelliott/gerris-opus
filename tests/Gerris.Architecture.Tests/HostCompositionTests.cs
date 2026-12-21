@@ -14,8 +14,9 @@ public sealed class HostCompositionTests
     [TestMethod]
     public void CreateEngine_DesktopAndHeadless_ResolveSameServiceImplementations()
     {
-        var desktop = DesktopHost.CreateEngine();
-        var headless = HeadlessHost.CreateEngine();
+        using var temp = TempWorkspace.Create();
+        using var desktop = DesktopHost.CreateEngine(temp.PathOf("desktop"));
+        using var headless = HeadlessHost.CreateEngine(temp.PathOf("headless"));
 
         Assert.AreEqual(EngineHost.Desktop, desktop.Options.Host);
         Assert.AreEqual(EngineHost.Headless, headless.Options.Host);
@@ -56,7 +57,9 @@ public sealed class HostCompositionTests
 
         Assert.AreEqual(0, process.ExitCode);
         Assert.AreEqual("Headless", json.RootElement.GetProperty("host").GetString());
-        CollectionAssert.AreEqual(DesktopHost.CreateEngine().DescribeServices().ToList(), services);
+        // The child has no --data-dir, so it is compared with an in-process headless engine that has none too.
+        using var headless = HeadlessHost.CreateEngine();
+        CollectionAssert.AreEqual(headless.DescribeServices().ToList(), services);
         Assert.Contains("Gerris.Engine", assemblies);
         Assert.IsEmpty(assemblies.Where(a => a.StartsWith("Avalonia", StringComparison.Ordinal) || a == "Gerris").ToList(),
             "Headless loaded UI assemblies: " + string.Join(", ", assemblies));
