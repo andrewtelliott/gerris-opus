@@ -19,6 +19,8 @@ using Gerris.Desktop.Search;
 using Gerris.Desktop.Session;
 using Gerris.Desktop.Terminals;
 using Gerris.Engine;
+using Gerris.Languages.Highlighting;
+using Gerris.Languages.Syntax;
 
 namespace Gerris.Desktop.Shell;
 
@@ -79,6 +81,8 @@ internal sealed class ShellWindow : Window
         Width = 1200;
         Height = 800;
 
+        Editor = new CodeEditor(highlighting: new EditorHighlighting(
+            engine.Syntax.LeaseAsync, new SyntaxParser(engine.Syntax.Grammars), engine.Syntax.Highlighter, new FallbackHighlighter(engine.Syntax.Grammars)));
         Tabs = new EditorTabs(engine, Editor);
         Navigation = new NavigationController(engine, Tabs, Editor);
         QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
@@ -171,7 +175,7 @@ internal sealed class ShellWindow : Window
     /// <summary>Gets the explorer tree of the open workspace.</summary>
     public ExplorerTree Explorer { get; }
 
-    public CodeEditor Editor { get; } = new();
+    public CodeEditor Editor { get; }
 
     public BottomTabs BottomPanel { get; }
 
