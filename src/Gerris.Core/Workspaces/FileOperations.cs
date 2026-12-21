@@ -60,6 +60,11 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
             return OperationResult<FileEntry>.Failure(from.Error);
         }
 
+        if (from.Value.Relative.GitMetadataProblem() is { } fromGit)
+        {
+            return OperationResult<FileEntry>.Failure(fromGit);
+        }
+
         if (!from.Value.Exists || from.Value.Relative.IsRoot)
         {
             return OperationResult<FileEntry>.Failure(from.Value.Relative.IsRoot ? ErrorCodes.InvalidArgument : ErrorCodes.NotFound,
@@ -70,6 +75,11 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
         if (!to.IsSuccess)
         {
             return OperationResult<FileEntry>.Failure(to.Error);
+        }
+
+        if (to.Value.Relative.GitMetadataProblem() is { } toGit)
+        {
+            return OperationResult<FileEntry>.Failure(toGit);
         }
 
         var rules = root.Rules;
@@ -175,6 +185,11 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
             return OperationResult<FileEntry>.Failure(to.Error);
         }
 
+        if (to.Value.Relative.GitMetadataProblem() is { } toGit)
+        {
+            return OperationResult<FileEntry>.Failure(toGit);
+        }
+
         var sourcePath = from.Value.Absolute.Value;
         var targetPath = to.Value.Absolute.Value;
         var isLink = new FileInfo(sourcePath).LinkTarget is not null;
@@ -226,6 +241,11 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
         if (!target.IsSuccess)
         {
             return OperationResult<Unit>.Failure(target.Error);
+        }
+
+        if (target.Value.Relative.GitMetadataProblem() is { } targetGit)
+        {
+            return OperationResult<Unit>.Failure(targetGit);
         }
 
         if (target.Value.Relative.IsRoot)
@@ -393,6 +413,11 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
         if (resolved.Value.Relative.IsRoot)
         {
             return OperationResult<ResolvedPath>.Failure(ErrorCodes.InvalidArgument, "The workspace root cannot be created or replaced.");
+        }
+
+        if (resolved.Value.Relative.GitMetadataProblem() is { } gitProblem)
+        {
+            return OperationResult<ResolvedPath>.Failure(gitProblem);
         }
 
         if (resolved.Value.Exists)

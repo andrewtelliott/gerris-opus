@@ -60,6 +60,33 @@ public sealed class SettingsEditorTests
     }
 
     [TestMethod]
+    public void Set_UnknownName_IsRefusedAndWritesNothing()
+    {
+        using var workspace = TempWorkspace.Create();
+        var store = new SettingsStore(workspace.PathOf("settings.json"));
+
+        var result = SettingsEditor.Set(store, "fontSizes", JsonSerializer.SerializeToElement(12));
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, result.Error!.Code);
+        StringAssert.Contains(result.Error.Message, "'fontSizes'");
+        Assert.IsFalse(File.Exists(store.FilePath));
+    }
+
+    [TestMethod]
+    public void Set_ExtraFieldAlreadyInFile_IsRefusedAndFileUnchanged()
+    {
+        using var workspace = TempWorkspace.Create();
+        workspace.WriteText("settings.json", """{"theme":"dark","session":{"activeFile":"a.cs"}}""");
+        var store = new SettingsStore(workspace.PathOf("settings.json"));
+        var before = File.ReadAllText(store.FilePath);
+
+        var result = SettingsEditor.Set(store, "session", JsonSerializer.SerializeToElement("x"));
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, result.Error!.Code);
+        Assert.AreEqual(before, File.ReadAllText(store.FilePath));
+    }
+
+    [TestMethod]
     public void Set_ValidValue_IsReadBackByStore()
     {
         using var workspace = TempWorkspace.Create();
