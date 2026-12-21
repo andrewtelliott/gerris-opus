@@ -21,6 +21,16 @@ public enum ExecutionCommandKind
     Custom,
 }
 
+/// <summary>Where a declared command's program runs.</summary>
+public enum ExecutionConsole
+{
+    /// <summary>Output is captured into the execution operation; the program has no terminal.</summary>
+    Captured,
+
+    /// <summary>Runs in a pseudo-terminal of the integrated terminal panel: typed input reaches the program.</summary>
+    IntegratedTerminal,
+}
+
 /// <summary>
 /// One declared command: a program and its argument array, started without a shell, so every argument reaches the
 /// program verbatim (spaces, quotes and metacharacters included).
@@ -34,6 +44,11 @@ public sealed record ExecutionCommand
 
     /// <summary>Optional text shown next to the id.</summary>
     public string? Description { get; init; }
+
+    /// <summary>Where the program runs; <see cref="ExecutionConsole.Captured"/> unless the file says <c>integratedTerminal</c>.</summary>
+    [JsonConverter(typeof(ExecutionConsoleConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ExecutionConsole Console { get; init; } = ExecutionConsole.Captured;
 
     /// <summary>The program: a name or path. How it is located, and whether it may run, is decided when it is launched.</summary>
     public required string Executable { get; init; }
@@ -86,6 +101,10 @@ public static class ExecutionDiagnosticCodes
     public const string InvalidType = "invalid_type";
 
     public const string UnknownProperty = "unknown_property";
+
+    /// <summary>A command's <c>console</c> is not a known console name.</summary>
+    public const string InvalidConsole = "invalid_console";
+
     public const string MissingProperty = "missing_property";
     public const string UnsupportedVersion = "unsupported_version";
     public const string InvalidId = "invalid_id";
@@ -146,7 +165,7 @@ public static class ExecutionConfigurationReader
 
     private static readonly string[] RootProperties = ["version", "commands"];
 
-    private static readonly string[] CommandProperties = ["id", "kind", "description", "executable", "args", "workingDirectory", "env"];
+    private static readonly string[] CommandProperties = ["id", "kind", "description", "console", "executable", "args", "workingDirectory", "env"];
 
     private static readonly JsonDocumentOptions DocumentOptions = new()
     {
@@ -346,6 +365,19 @@ public static class ExecutionConfigurationReader
 
         var description = Text("description", required: false);
 
+        var console = ExecutionConsole.Captured;
+        if (Text("console", required: false) is { } consoleName)
+        {
+            if (consoleName == "integratedTerminal")
+            {
+                console = ExecutionConsole.IntegratedTerminal;
+            }
+            else
+            {
+                Report(ExecutionDiagnosticCodes.InvalidConsole, ".console", $"'{consoleName}' is not a console: use integratedTerminal, or omit 'console' to capture output.");
+            }
+        }
+
         var executable = Text("executable", required: true);
         if (executable is not null)
         {
@@ -447,6 +479,7 @@ public static class ExecutionConfigurationReader
             Id = id!,
             Kind = kind,
             Description = description,
+            Console = console,
             Executable = executable!,
             Arguments = arguments,
             WorkingDirectory = workingDirectory,
@@ -573,6 +606,18 @@ internal sealed class ExecutionCommandKindConverter : JsonConverter<ExecutionCom
 
     public override void Write(Utf8JsonWriter writer, ExecutionCommandKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Names[(int)value]);
+}
+
+/// <summary>Writes <see cref="ExecutionConsole.IntegratedTerminal"/> as its file name; the writer omits the default.</summary>
+internal sealed class ExecutionConsoleConverter : JsonConverter<ExecutionConsole>
+{
+    public override ExecutionConsole Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.String && reader.GetString() == "integratedTerminal"
+            ? ExecutionConsole.IntegratedTerminal
+            : throw new JsonException("A console is integratedTerminal.");
+
+    public override void Write(Utf8JsonWriter writer, ExecutionConsole value, JsonSerializerOptions options) =>
+        writer.WriteStringValue("integratedTerminal");
 }
 
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]

@@ -34,6 +34,9 @@ internal sealed record InitializeRequestArguments
 
     /// <summary>"Client supports the paging of variables": adapters honor <c>start</c>/<c>count</c> of <c>variables</c> only then.</summary>
     public bool? SupportsVariablePaging { get; init; }
+
+    /// <summary>Client handles the <c>runInTerminal</c> reverse request; announced only when a handler is injected.</summary>
+    public bool? SupportsRunInTerminalRequest { get; init; }
 }
 
 /// <summary>DAP <c>Source</c>: either <c>path</c> or a positive <c>sourceReference</c> identifies it.</summary>
