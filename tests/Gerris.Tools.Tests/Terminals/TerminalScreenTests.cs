@@ -45,6 +45,19 @@ public sealed class TerminalScreenTests
     }
 
     [TestMethod]
+    public void Write_ModeSequences_ReportApplicationCursorKeysAndBracketedPaste()
+    {
+        var screen = new TerminalScreen(new TerminalSize(20, 5), 10);
+
+        screen.Write("\u001b[?1h\u001b[?2004h"u8);
+        var enabled = (screen.ApplicationCursorKeys, screen.BracketedPasteMode);
+        screen.Write("\u001b[?1l\u001b[?2004l"u8);
+
+        Assert.AreEqual((true, true), enabled);
+        Assert.AreEqual((false, false), (screen.ApplicationCursorKeys, screen.BracketedPasteMode));
+    }
+
+    [TestMethod]
     public void Write_Backspace_MovesLeftSoLaterTextOverwrites()
     {
         var screen = new TerminalScreen(new TerminalSize(20, 4), historyRows: 10);

@@ -116,6 +116,30 @@ public sealed class TerminalScreen
         }
     }
 
+    /// <summary>Whether the hosted program asked for application cursor keys (DECCKM): arrow keys then send SS3 sequences.</summary>
+    public bool ApplicationCursorKeys
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _emulator.ApplicationCursorKeys;
+            }
+        }
+    }
+
+    /// <summary>Whether the hosted program asked for bracketed paste (DECSET 2004): pasted text is then wrapped in its markers.</summary>
+    public bool BracketedPasteMode
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _emulator.BracketedPasteMode;
+            }
+        }
+    }
+
     /// <summary>
     /// Receives what the emulator answers to queries in the output (cursor position, device attributes); the
     /// owner forwards it to the program as input. Called while output is being interpreted: must not block.
