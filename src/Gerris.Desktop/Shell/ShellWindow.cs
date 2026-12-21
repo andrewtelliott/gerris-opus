@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -9,6 +10,7 @@ using Avalonia.Threading;
 using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
+using Gerris.Desktop.Commands;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Navigation;
 using Gerris.Engine;
@@ -27,6 +29,8 @@ internal sealed class ShellWindow : Window
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
     public const string NavigateBackCommand = "gerris.view.navigate-back";
     public const string NavigateForwardCommand = "gerris.view.navigate-forward";
+    public const string CommandPaletteCommand = "gerris.view.command-palette";
+    public const string QuickOpenCommand = "gerris.file.quick-open";
 
     /// <summary>The sizes dragging a sash cannot go below.</summary>
     public const double ExplorerMinWidth = 160;
@@ -37,6 +41,7 @@ internal sealed class ShellWindow : Window
     private const double SashThickness = 6;
 
     private readonly GerrisEngine _engine;
+    private readonly ShortcutMap _shortcuts;
     private readonly TextBlock _workspaceLabel = new() { Margin = new Thickness(12, 4), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ColumnDefinition _explorerColumn = new(260, GridUnitType.Pixel) { MinWidth = ExplorerMinWidth };
     private readonly RowDefinition _bottomRow = new(200, GridUnitType.Pixel) { MinHeight = BottomPanelMinHeight };
@@ -49,6 +54,12 @@ internal sealed class ShellWindow : Window
     {
         ArgumentNullException.ThrowIfNull(engine);
         _engine = engine;
+        _shortcuts = ShortcutMap.Defaults(Application.Current!.PlatformSettings!.HotkeyConfiguration.CommandModifiers);
+        foreach (var conflict in _shortcuts.Conflicts)
+        {
+            Trace.TraceWarning(conflict);
+        }
+
         Width = 1200;
         Height = 800;
 
@@ -97,12 +108,17 @@ internal sealed class ShellWindow : Window
         layout.Children.Add(QuickOpen);
         Content = layout;
 
+        Palette = new CommandPalette(engine, _shortcuts, Editor);
+        LogicalChildren.Add(Palette);
+
         // Tunnelled from the window: the shortcuts work wherever the focus is, the editor included.
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
-        RegisterViewCommand(ToggleExplorerCommand, "Toggle Explorer", () => Succeed(ToggleExplorer));
-        RegisterViewCommand(ToggleBottomPanelCommand, "Toggle Panel", () => Succeed(ToggleBottomPanel));
-        RegisterViewCommand(NavigateBackCommand, "Navigate Back", () => AsUnit(Navigation.Back()));
-        RegisterViewCommand(NavigateForwardCommand, "Navigate Forward", () => AsUnit(Navigation.Forward()));
+        RegisterUiCommand(ToggleExplorerCommand, "Toggle Explorer", "View", () => Succeed(ToggleExplorer));
+        RegisterUiCommand(ToggleBottomPanelCommand, "Toggle Panel", "View", () => Succeed(ToggleBottomPanel));
+        RegisterUiCommand(NavigateBackCommand, "Navigate Back", "View", () => AsUnit(Navigation.Back()));
+        RegisterUiCommand(NavigateForwardCommand, "Navigate Forward", "View", () => AsUnit(Navigation.Forward()));
+        RegisterUiCommand(CommandPaletteCommand, "Show Command Palette", "View", () => Succeed(Palette.Toggle));
+        RegisterUiCommand(QuickOpenCommand, "Quick Open", "File", () => Succeed(QuickOpen.ShowPicker));
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
         ShowWorkspace();
@@ -130,6 +146,9 @@ internal sealed class ShellWindow : Window
 
     /// <summary>Dragged (or moved with the arrow keys) to resize the bottom panel.</summary>
     public GridSplitter BottomSash { get; }
+
+    /// <summary>The command palette, opened by Command+Shift+P (Control+Shift+P elsewhere).</summary>
+    public CommandPalette Palette { get; }
 
     /// <summary>Collapses the explorer pane, or reopens it at the width it had.</summary>
     public void ToggleExplorer()
@@ -187,38 +206,37 @@ internal sealed class ShellWindow : Window
         sash.IsVisible = show;
     }
 
-    /// <summary>Ctrl+B and Ctrl+J (Command on macOS) toggle the explorer pane and the bottom panel.</summary>
+    /// <summary>Runs the command bound to the gesture (see <see cref="ShortcutMap"/>); unbound keys go on to the editor.</summary>
     private void OnShortcut(object? sender, KeyEventArgs e)
     {
-        if (Application.Current?.PlatformSettings is not { } platform || e.KeyModifiers != platform.HotkeyConfiguration.CommandModifiers)
+        if (_shortcuts.CommandFor(e.Key, e.KeyModifiers) is not { } commandId)
         {
             return;
         }
 
-        switch (e.Key)
-        {
-            case Key.B:
-                ToggleExplorer();
-                break;
-            case Key.J:
-                ToggleBottomPanel();
-                break;
-            case Key.P:
-                QuickOpen.ShowPicker();
-                break;
-            default:
-                return;
-        }
-
         e.Handled = true;
+        RunShortcut(commandId);
+    }
+
+    /// <summary>
+    /// Runs a shortcut's command. View commands run synchronously on the UI thread, so the layout has changed when the
+    /// key event returns. A failed command opens the palette with its error.
+    /// </summary>
+    private async void RunShortcut(string commandId)
+    {
+        var result = await _engine.Commands.InvokeAsync(commandId, null, CommandContext.Desktop, CancellationToken.None);
+        if (!result.IsSuccess)
+        {
+            Palette.ShowFailure(result.Error!);
+        }
     }
 
     /// <summary>
     /// Registers a view command in the engine's one command registry (shortcut mapping and the palette find it
     /// there). It is UI-only, so MCP never sees it, and it always runs on the UI thread.
     /// </summary>
-    private void RegisterViewCommand(string id, string title, Func<OperationResult<Unit>> run) =>
-        _engine.Commands.Register(new CommandDescriptor(id, title, "View", UiOnly: true), async (_, _, _) =>
+    private void RegisterUiCommand(string id, string title, string category, Func<OperationResult<Unit>> run) =>
+        _engine.Commands.Register(new CommandDescriptor(id, title, category, UiOnly: true), async (_, _, _) =>
         {
             // The result goes back to whoever invoked the command, failures included.
             var result = Dispatcher.UIThread.CheckAccess() ? run() : await Dispatcher.UIThread.InvokeAsync(run);
