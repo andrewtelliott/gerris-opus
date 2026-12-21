@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.TestKit;
@@ -113,9 +114,12 @@ public sealed class TestRunnerTests
     [TestCategory("Integration")]
     public async Task StartRun_RunAll_ReportsPassingAndFailingTestsFromTrx()
     {
-        var (state, cases) = await RunAsync(filter: null);
+        var snapshot = await RunAsync(filter: null);
 
-        Assert.AreEqual(ExecutionState.Failed, state);
+        Assert.AreEqual(TestRunStatus.Failed, snapshot.Status);
+        Assert.IsFalse(snapshot.Partial, "A finished run reports its TRX, not console lines.");
+        Assert.AreEqual((2, 2, 0), (snapshot.Passed, snapshot.Failed, snapshot.Skipped));
+        var cases = snapshot.Cases;
         Assert.AreEqual(4, cases.Count);
         CollectionAssert.AreEquivalent(
             new[] { "Passes_Simple", "Adds_DataDriven (1,2,3)" },
@@ -129,10 +133,10 @@ public sealed class TestRunnerTests
     [TestCategory("Integration")]
     public async Task StartRun_FilterOnOneTest_ExecutesOnlyThatTest()
     {
-        var (state, cases) = await RunAsync(filter: "Fails_Simple");
+        var snapshot = await RunAsync(filter: "Fails_Simple");
 
-        Assert.AreEqual(ExecutionState.Failed, state);
-        var only = cases.Single();
+        Assert.AreEqual(TestRunStatus.Failed, snapshot.Status);
+        var only = snapshot.Cases.Single();
         Assert.AreEqual("Fails_Simple", only.Name);
         Assert.AreEqual(TestOutcome.Failed, only.Outcome);
     }
@@ -141,12 +145,85 @@ public sealed class TestRunnerTests
     [TestCategory("Integration")]
     public async Task StartRun_FilterOnDataRowWithParenthesesAndComma_ExecutesOnlyThatRow()
     {
-        var (state, cases) = await RunAsync(filter: "Adds_DataDriven (2,2,5)");
+        var snapshot = await RunAsync(filter: "Adds_DataDriven (2,2,5)");
 
-        Assert.AreEqual(ExecutionState.Failed, state);
-        var only = cases.Single();
+        Assert.AreEqual(TestRunStatus.Failed, snapshot.Status);
+        var only = snapshot.Cases.Single();
         Assert.AreEqual("Adds_DataDriven (2,2,5)", only.Name);
         Assert.AreEqual(TestOutcome.Failed, only.Outcome);
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task StartRun_FilterOnPassingTest_ReportsCompleted()
+    {
+        var snapshot = await RunAsync(filter: "Passes_Simple");
+
+        Assert.AreEqual(TestRunStatus.Completed, snapshot.Status);
+        Assert.AreEqual((1, 0), (snapshot.Passed, snapshot.Failed));
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task StartRun_FilterMatchingNoTest_ReportsNoMatchNotCompleted()
+    {
+        var snapshot = await RunAsync(filter: "Missing_Test");
+
+        Assert.AreEqual(TestRunStatus.NoMatch, snapshot.Status);
+        Assert.AreEqual(0, snapshot.Cases.Count);
+        Assert.IsNull(snapshot.Error);
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
+    [SupportedOSPlatform("macos")]
+    [SupportedOSPlatform("linux")]
+    public async Task DiscoverAsync_FakeRunnerBlocksPastTimeout_ReturnsTimeoutAndStopsProcess()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var service = NewService(workspace);
+        var profile = FakeDotnet(workspace, "exec sleep 60");
+
+        var result = await TestRunner.DiscoverAsync(service, profile, noBuild: true, TimeSpan.FromMilliseconds(300));
+
+        Assert.AreEqual(ErrorCodes.Timeout, result.Error?.Code);
+        var operation = service.List().Single();
+        await operation.Completion.WaitAsync(Limit);
+        Assert.AreEqual(ExecutionState.Cancelled, operation.Snapshot().State);
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
+    [SupportedOSPlatform("macos")]
+    [SupportedOSPlatform("linux")]
+    public async Task DiscoverAsync_CancelledWhileRunnerBlocks_ReturnsCancelledAndStopsProcess()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var service = NewService(workspace);
+        var started = Path.Combine(workspace.Root, "started.txt");
+        var profile = FakeDotnet(workspace, $"touch '{started}'\nexec sleep 60");
+        using var cancellation = new CancellationTokenSource();
+
+        var discovery = TestRunner.DiscoverAsync(service, profile, noBuild: true, Limit, cancellation.Token);
+        await FileSignal.WaitForAsync(started, Limit);
+        cancellation.Cancel();
+        var result = await discovery;
+
+        Assert.AreEqual(ErrorCodes.Cancelled, result.Error?.Code);
+        var operation = service.List().Single();
+        Assert.AreEqual(ExecutionState.Cancelled, operation.Snapshot().State);
+    }
+
+    [SupportedOSPlatform("macos")]
+    [SupportedOSPlatform("linux")]
+    private static TestRunnerProfile FakeDotnet(TempWorkspace workspace, string body)
+    {
+        var script = Path.Combine(workspace.Root, "fake-dotnet.sh");
+        File.WriteAllText(script, "#!/bin/sh\n" + body + "\n");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return new TestRunnerProfile("mstest:fake", TestRunnerKind.MSTest, "Fake.csproj", script, ["test"], workspace.Root);
     }
 
     [TestMethod]
@@ -198,16 +275,14 @@ public sealed class TestRunnerTests
         Assert.AreEqual(@"a\(b\)\&c\|d\=e\!f\~g\\h", TestRunner.EscapeFilterValue(@"a(b)&c|d=e!f~g\h"));
     }
 
-    private static async Task<(ExecutionState State, IReadOnlyList<TestCaseResult> Cases)> RunAsync(string? filter)
+    private static async Task<TestRunSnapshot> RunAsync(string? filter)
     {
         using var results = TempWorkspace.Create();
         using var service = NewService(_workspace!);
 
-        var operation = TestRunner.StartRun(service, _profile!, results.Root, filter, noBuild: true).Value;
-        await operation.Completion.WaitAsync(Limit);
-
-        var cases = TestResultReader.ReadFile(Path.Combine(results.Root, TestRunner.TrxFileName), TestResultFormat.Trx).Value;
-        return (operation.Snapshot().State, cases);
+        var run = TestRunner.StartRun(service, _profile!, results.Root, filter, noBuild: true).Value;
+        await run.Execution.Completion.WaitAsync(Limit);
+        return run.Snapshot();
     }
 
     private static ExecutionService NewService(TempWorkspace workspace) =>

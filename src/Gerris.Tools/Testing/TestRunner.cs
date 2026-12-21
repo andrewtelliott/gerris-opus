@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Text;
 using Gerris.Core.Results;
 using Gerris.Tools.Execution;
@@ -18,6 +19,10 @@ public static class TestRunner
     public const string TrxFileName = "results.trx";
 
     private const string ListHeader = "The following Tests are available:";
+
+    /// <summary>Pins the dotnet CLI to English so that the parsed console lines and messages keep their known wording.</summary>
+    private static readonly IReadOnlyDictionary<string, string> EnglishEnvironment = new ReadOnlyDictionary<string, string>(
+        new Dictionary<string, string> { ["DOTNET_CLI_UI_LANGUAGE"] = "en", ["VSLANG"] = "1033" });
 
     /// <summary>
     /// Lists the test names of an MSTest profile with <c>dotnet test --list-tests</c>. Waits at most <paramref name="timeout"/>;
@@ -113,13 +118,13 @@ public static class TestRunner
     }
 
     /// <summary>
-    /// Starts a run of the profile. For MSTest the run writes a TRX to <paramref name="resultsDirectory"/> (see
-    /// <see cref="TrxFileName"/>) and, when <paramref name="filter"/> is set, selects only the test with that name.
-    /// Other runners run their declared arguments unchanged.
+    /// Starts a run of the profile. For MSTest the run prints per-test lines through the console logger (live results)
+    /// and writes a TRX to <paramref name="resultsDirectory"/> (see <see cref="TrxFileName"/>); when <paramref name="filter"/>
+    /// is set it selects only the test with that name. Other runners run their declared arguments unchanged.
     /// </summary>
     /// <param name="filter">The exact test name as listed by <see cref="DiscoverAsync"/> (data rows include their arguments), or null for every test.</param>
     /// <returns><c>unsupported</c> when a filter is requested for a non-MSTest profile; otherwise the execution service's errors.</returns>
-    public static OperationResult<ExecutionOperation> StartRun(
+    public static OperationResult<TestRun> StartRun(
         ExecutionService service, TestRunnerProfile profile, string resultsDirectory, string? filter, bool noBuild)
     {
         ArgumentNullException.ThrowIfNull(service);
@@ -127,13 +132,14 @@ public static class TestRunner
         ArgumentNullException.ThrowIfNull(resultsDirectory);
         if (filter is not null && profile.Runner != TestRunnerKind.MSTest)
         {
-            return Unsupported<ExecutionOperation>(profile, "test filters");
+            return Unsupported<TestRun>(profile, "test filters");
         }
 
         var arguments = new List<string>(profile.Arguments);
+        var trxPath = profile.Runner == TestRunnerKind.MSTest ? Path.Combine(resultsDirectory, TrxFileName) : null;
         if (profile.Runner == TestRunnerKind.MSTest)
         {
-            arguments.AddRange(["--logger", "trx;LogFileName=" + TrxFileName, "--results-directory", resultsDirectory]);
+            arguments.AddRange(["--logger", "console;verbosity=normal", "--logger", "trx;LogFileName=" + TrxFileName, "--results-directory", resultsDirectory]);
             if (filter is not null)
             {
                 arguments.AddRange(["--filter", "Name=" + EscapeFilterValue(filter)]);
@@ -145,7 +151,10 @@ public static class TestRunner
             }
         }
 
-        return service.Start(Command("test-run", profile.Executable, arguments, profile.WorkingDirectory));
+        var started = service.Start(Command("test-run", profile.Executable, arguments, profile.WorkingDirectory));
+        return started.IsSuccess
+            ? OperationResult.Success(new TestRun(started.Value, trxPath))
+            : OperationResult<TestRun>.Failure(started.Error!);
     }
 
     /// <summary>
@@ -177,6 +186,7 @@ public static class TestRunner
             Executable = executable,
             Arguments = arguments,
             WorkingDirectory = workingDirectory,
+            Environment = EnglishEnvironment,
         };
 
     private static OperationResult<T> Unsupported<T>(TestRunnerProfile profile, string capability) =>
