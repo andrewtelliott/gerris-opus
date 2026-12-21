@@ -5,6 +5,7 @@ using Gerris.Engine;
 using Gerris.Core.Documents;
 using Gerris.Languages.Lsp;
 using Gerris.TestKit;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Gerris.Architecture.Tests;
 
@@ -22,7 +23,7 @@ public sealed class LanguageIdleEngineTests
         temp.WriteText("proj/a.demo", "let x");
         WriteUserLanguage(temp);
         temp.WriteText("data/settings.json", """{ "languageServer": { "idleTimeoutMinutes": 1 } }""");
-        var clock = new ManualClock();
+        var clock = new FakeTimeProvider();
         using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DataDirectory: temp.PathOf("data"), Time: clock));
         var workspace = engine.Workspaces.Open(temp.PathOf("proj")).Value;
         Assert.IsTrue(engine.Trust!.Grant(workspace.Root).IsSuccess);
@@ -49,7 +50,7 @@ public sealed class LanguageIdleEngineTests
         temp.WriteText("proj/a.demo", "let x");
         WriteUserLanguage(temp);
         temp.WriteText("data/settings.json", """{ "languageServer": { "idleTimeoutMinutes": 1 } }""");
-        var clock = new ManualClock();
+        var clock = new FakeTimeProvider();
         using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DataDirectory: temp.PathOf("data"), Time: clock));
         var workspace = engine.Workspaces.Open(temp.PathOf("proj")).Value;
         Assert.IsTrue(engine.Trust!.Grant(workspace.Root).IsSuccess);
@@ -75,99 +76,5 @@ public sealed class LanguageIdleEngineTests
         var server = $", \"languageServer\": {{ \"command\": {JsonSerializer.Serialize(FakeProcess.ExecutablePath)}, \"args\": [\"lsp:demoItem\"] }}";
         temp.WriteText("data/languages/demo.json", $"{{ \"id\": \"demo\", \"name\": \"Demo\", \"extensions\": [\".demo\"]{server} }}");
         temp.WriteText("data/languages/demo.tmLanguage.json", """{ "scopeName": "source.demo", "patterns": [] }""");
-    }
-
-    // A clock whose timers fire synchronously, in due order, when Advance moves time past them.
-    private sealed class ManualClock : TimeProvider
-    {
-        private readonly object _gate = new();
-        private readonly List<ManualTimer> _timers = [];
-        private DateTimeOffset _now = new(2024, 1, 1, 0, 0, 0, TimeSpan.Zero);
-
-        public override DateTimeOffset GetUtcNow()
-        {
-            lock (_gate)
-            {
-                return _now;
-            }
-        }
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            lock (_gate)
-            {
-                var timer = new ManualTimer(this, callback, state, _now + dueTime, period);
-                _timers.Add(timer);
-                return timer;
-            }
-        }
-
-        public void Advance(TimeSpan by)
-        {
-            DateTimeOffset target;
-            lock (_gate)
-            {
-                target = _now + by;
-            }
-
-            while (NextDueBy(target) is { } timer)
-            {
-                timer.Fire();
-            }
-
-            lock (_gate)
-            {
-                _now = target;
-            }
-        }
-
-        private ManualTimer? NextDueBy(DateTimeOffset limit)
-        {
-            lock (_gate)
-            {
-                return _timers.Where(timer => timer.Due <= limit).OrderBy(timer => timer.Due).FirstOrDefault();
-            }
-        }
-
-        private void Remove(ManualTimer timer)
-        {
-            lock (_gate)
-            {
-                _timers.Remove(timer);
-            }
-        }
-
-        private sealed class ManualTimer(ManualClock clock, TimerCallback callback, object? state, DateTimeOffset due, TimeSpan period) : ITimer
-        {
-            public DateTimeOffset Due { get; private set; } = due;
-
-            public void Fire()
-            {
-                lock (clock._gate)
-                {
-                    clock._now = Due;
-                    if (period > TimeSpan.Zero)
-                    {
-                        Due += period;
-                    }
-                    else
-                    {
-                        clock._timers.Remove(this);
-                    }
-                }
-
-                callback(state);
-            }
-
-            public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
-
-            public void Dispose() => clock.Remove(this);
-
-            public ValueTask DisposeAsync()
-            {
-                Dispose();
-                return ValueTask.CompletedTask;
-            }
-        }
     }
 }

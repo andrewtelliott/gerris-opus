@@ -15,7 +15,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `clean_project` | tool | available | Execute | workspaceId, configurationId | operationId, configurationId | Destructive, OpenWorld | G-270 | Start a clean of build outputs and return its operation ID. |
 | `clear_breakpoints` | tool | not available | Debug | - | - | Destructive, Idempotent | G-265 | Remove all breakpoints, or all in one file. |
 | `close_document` | tool | available | Read | workspaceId, path | path | Destructive, Idempotent | G-249 | Close an open document; closing one with unsaved changes also requires the edit scope. |
-| `close_terminal` | tool | not available | Execute | - | - | Destructive, Idempotent | G-275 | Close a terminal and terminate its processes. |
+| `close_terminal` | tool | available | Execute | workspaceId, terminalId | - | Destructive, Idempotent | G-275 | Close a terminal and terminate its processes. |
 | `close_workspace` | tool | available | Configure | workspaceId | - | Destructive, Idempotent | G-245 | Close the workspace and release its documents, watchers and providers. |
 | `commit_changes` | tool | available | Edit | workspaceId, message | hash | - | G-274 | Create a commit from the staged changes. |
 | `commit_transaction` | tool | available | Edit | transactionId | transactionId, documents | Destructive | G-277 | Apply a transaction's edits atomically; a version conflict rejects all of them. |
@@ -24,7 +24,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `create_branch` | tool | available | Edit | workspaceId, name | - | Idempotent | G-274 | Create a branch; an existing name is rejected. |
 | `create_directory` | tool | available | Edit | workspaceId, path | path, kind, length, lastWriteUtc, isLink, unreadable | Idempotent | G-247 | Create a new directory; an existing path is rejected. |
 | `create_file` | tool | available | Edit | workspaceId, path | path, kind, length, lastWriteUtc, isLink, unreadable | Idempotent | G-247 | Create a new file; an existing path is rejected. |
-| `create_terminal` | tool | not available | Execute | - | - | Destructive, OpenWorld | G-275 | Start a terminal running a shell. |
+| `create_terminal` | tool | available | Execute | workspaceId | terminalId, title, state, exitCode, columns, rows | Destructive, OpenWorld | G-275 | Start a terminal running a shell. |
 | `debug_test` | tool | available | Debug, Execute | workspaceId, profileId, testName | runId | Destructive, OpenWorld | G-272 | Run one test under the debugger. |
 | `delete_path` | tool | available | Edit | workspaceId, path | - | Destructive, Idempotent | G-248 | Delete a file or directory. |
 | `disable_breakpoint` | tool | not available | Debug | - | - | Idempotent | G-265 | Disable a breakpoint without removing it. |
@@ -70,7 +70,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_global_variables` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-267 | List the global variables visible from a stack frame, paged. |
 | `get_hover_information` | tool | available | Read | workspaceId, path, position | path, version, isMarkdown, text, nextCursor | ReadOnly, Idempotent | G-258 | Request hover information at a position from the language server. |
 | `get_language_configuration` | tool | available | Read | languageId | id, name, extensions, fileNames, grammar, hasLanguageServer, hasDebugAdapter | ReadOnly, Idempotent | G-276 | Return one language definition. |
-| `get_language_provider_setup_guidance` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-279 | Report a language provider's prerequisites and how to set it up. |
+| `get_language_provider_setup_guidance` | tool | available | Read | workspaceId, languageId | languageId, name, prerequisites | ReadOnly, Idempotent | G-279 | Report a language provider's prerequisites and how to set it up. |
 | `get_language_server_status` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-260 | Report each language server's state and capabilities. |
 | `get_local_variables` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-267 | List the local variables of a stack frame, paged. |
 | `get_memory_usage` | tool | available | Read | - | managedHeapBytes, workingSetBytes, gen0Collections, gen1Collections, gen2Collections | ReadOnly, Idempotent | G-278 | Report process memory metrics. |
@@ -89,7 +89,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_syntax_node` | tool | available | Read | workspaceId, path, nodeId | path, version, node | ReadOnly, Idempotent | G-256 | Return one syntax node by ID. |
 | `get_syntax_tokens` | tool | available | Read | workspaceId, path | path, version, items, nextCursor | ReadOnly, Idempotent | G-257 | Return highlighting tokens for a range of a document. |
 | `get_syntax_tree` | tool | available | Read | workspaceId, path | path, version, root, children, total, nextOffset | ReadOnly, Idempotent | G-256 | Return a document's syntax tree, bounded, with its version. |
-| `get_terminal_status` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-275 | Report a terminal's state, size and exit code. |
+| `get_terminal_status` | tool | available | Read | workspaceId, terminalId | terminalId, title, state, exitCode, columns, rows | ReadOnly, Idempotent | G-275 | Report a terminal's state, size and exit code. |
 | `get_test_output` | tool | available | Read | workspaceId, runId | text, nextCursor | ReadOnly, Idempotent | G-272 | Read the captured output of a test run, paged. |
 | `get_test_results` | tool | available | Read | workspaceId, runId | items, nextCursor | ReadOnly, Idempotent | G-272 | Return structured results of a test run, paged. |
 | `get_test_status` | tool | available | Read | workspaceId, runId | status, passed, failed, skipped, partial, error | ReadOnly, Idempotent | G-272 | Report a test run's state. |
@@ -101,7 +101,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_watch_values` | tool | not available | Debug, Execute | - | - | Destructive, OpenWorld | G-269 | Evaluate the watch expressions and return their values. |
 | `get_workspace` | tool | available | Read | - | workspaceId, root | ReadOnly, Idempotent | G-245 | Describe the open workspace: root, exclusions and state. |
 | `get_workspace_tree` | tool | available | Read | workspaceId | entries, nextCursor | ReadOnly, Idempotent | G-246 | List the workspace directory tree, paged, honoring exclusions. |
-| `interrupt_terminal` | tool | not available | Execute | - | - | Destructive | G-275 | Send an interrupt to a terminal's foreground process. |
+| `interrupt_terminal` | tool | available | Execute | workspaceId, terminalId | - | Destructive | G-275 | Send an interrupt to a terminal's foreground process. |
 | `list_branches` | tool | available | Read | workspaceId | branches, nextCursor | ReadOnly, Idempotent | G-273 | List the local branches. |
 | `list_breakpoints` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-265 | List breakpoints with their state. |
 | `list_build_configurations` | tool | available | Read | workspaceId | items, nextCursor | ReadOnly, Idempotent | G-270 | List the available build configurations. |
@@ -115,7 +115,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `list_projects` | tool | available | Read | workspaceId | startupProject, truncated, projects | ReadOnly, Idempotent | G-280 | List the discovered projects and the startup project. |
 | `list_resources` | resource | resource | Read | - | - | ReadOnly, Idempotent | G-281 | List the readable workspace and document resources and resource templates. |
 | `list_run_configurations` | tool | available | Read | workspaceId | items, nextCursor | ReadOnly, Idempotent | G-280 | List the available run configurations. |
-| `list_terminals` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-275 | List terminals. |
+| `list_terminals` | tool | available | Read | workspaceId | items, nextCursor | ReadOnly, Idempotent | G-275 | List terminals. |
 | `list_test_configurations` | tool | available | Read | workspaceId | items, nextCursor | ReadOnly, Idempotent | G-272 | List the available test configurations. |
 | `move_path` | tool | available | Edit | workspaceId, source, destination | path, kind, length, lastWriteUtc, isLink, unreadable | - | G-248 | Move a file or directory to another workspace location. |
 | `open_document` | tool | available | Read | workspaceId, path | path, version, dirty, mode, encoding, lineEnding | Idempotent | G-249 | Open a file as a live document shared with the editor. |
@@ -127,7 +127,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `read_document` | tool | available | Read | workspaceId, path | path, version, text, startLine, lineCount, totalLines, hasMore | ReadOnly, Idempotent | G-250 | Read a document's current text, including unsaved changes, paged. |
 | `read_document_range` | tool | available | Read | workspaceId, path, offset, length | path, version, text, nextCursor | ReadOnly, Idempotent | G-250 | Read the text of one range of a document. |
 | `read_resource` | resource | resource | Read | - | - | ReadOnly, Idempotent | G-281 | Read one workspace or document resource by URI. |
-| `read_terminal_output` | tool | not available | Read, Execute | - | - | ReadOnly, Idempotent | G-275 | Read a terminal's bounded scrollback, paged. |
+| `read_terminal_output` | tool | available | Read, Execute | workspaceId, terminalId | text, nextCursor, missedLines, truncated, state | ReadOnly, Idempotent | G-275 | Read a terminal's bounded scrollback, paged. |
 | `redo_edit` | tool | available | Edit | workspaceId, path | path, version | Destructive | G-251 | Redo the last undone edit in a document's shared history. |
 | `reload_document` | tool | available | Edit | workspaceId, path | path, version | Destructive, Idempotent | G-252 | Reload a document from disk, replacing its text. |
 | `remove_breakpoint` | tool | not available | Debug | - | - | Destructive, Idempotent | G-265 | Remove one breakpoint. |
@@ -137,7 +137,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `replace_in_document` | tool | available | Edit | workspaceId, path, expectedVersion, pattern, replacement | path, version | Destructive | G-255 | Replace search matches in one document. |
 | `replace_in_workspace` | tool | available | Edit | workspaceId, pattern, replacement, expected | changed, totalReplacements | Destructive | G-255 | Replace search matches across workspace files from a preview. |
 | `restart_debugging` | tool | available | Debug, Execute | workspaceId, sessionId | id, name, type, request, state, active, stopGeneration, stopSequence | Destructive, OpenWorld | G-262 | Restart a debug session. |
-| `restart_language_provider` | tool | not available | Configure | - | - | Destructive | G-279 | Restart a language provider, keeping open documents. |
+| `restart_language_provider` | tool | available | Configure | workspaceId, path | - | Destructive | G-279 | Restart a language provider, keeping open documents. |
 | `rollback_transaction` | tool | available | Edit | transactionId | transactionId, state | Destructive, Idempotent | G-277 | Discard a transaction without changing any text. |
 | `run_project` | tool | available | Execute | workspaceId, configurationId | operationId, configurationId | Destructive, OpenWorld | G-271 | Start a program from a run configuration. |
 | `run_test` | tool | available | Execute | workspaceId, profileId, testName | runId | Destructive, OpenWorld | G-272 | Start a run of one test and return its operation ID. |
@@ -165,4 +165,4 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `undo_edit` | tool | available | Edit | workspaceId, path | path, version | Destructive | G-251 | Undo the last edit in a document's shared history. |
 | `unstage_files` | tool | available | Edit | workspaceId, paths | - | Destructive, Idempotent | G-274 | Unstage the selected paths. |
 | `wait_for_debug_event` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-264 | Wait, up to a timeout, for the next debug event after a cursor. |
-| `write_terminal` | tool | not available | Execute | - | - | Destructive, OpenWorld | G-275 | Send input to a terminal. |
+| `write_terminal` | tool | available | Execute | workspaceId, terminalId, text | - | Destructive, OpenWorld | G-275 | Send input to a terminal. |
