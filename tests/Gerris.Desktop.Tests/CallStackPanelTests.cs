@@ -38,6 +38,7 @@ public sealed class CallStackPanelTests
             ShellTesting.Settle(shell);
             await adapter.ServeAsync(2, request => Answer(request, file));
 
+            await UiSession.WaitUntilAsync(shell, () => ((ListBox)Find(stack, "CallStackFrames")).ItemCount > 0);
             ((ListBox)Find(stack, "CallStackFrames")).SelectedIndex = 0;
             ShellTesting.Settle(shell);
             var served = await adapter.ServeAsync(4, request => Answer(request, file));
@@ -71,6 +72,7 @@ public sealed class CallStackPanelTests
             selection.SetSession(session);
             ShellTesting.Settle(shell);
             await adapter.ServeAsync(2, request => Answer(request, file));
+            await UiSession.WaitUntilAsync(shell, () => ((ListBox)Find(stack, "CallStackFrames")).ItemCount > 0);
             ((ListBox)Find(stack, "CallStackFrames")).SelectedIndex = 0;
             ShellTesting.Settle(shell);
             await adapter.ServeAsync(4, request => Answer(request, file));
@@ -107,6 +109,7 @@ public sealed class CallStackPanelTests
             selection.SetSession(session);
             ShellTesting.Settle(shell);
             await adapter.ServeAsync(2, request => Answer(request, null));
+            await UiSession.WaitUntilAsync(shell, () => ((ListBox)Find(stack, "CallStackFrames")).ItemCount > 0);
             ((ListBox)Find(stack, "CallStackFrames")).SelectedIndex = 0;
             ShellTesting.Settle(shell);
             await adapter.ServeAsync(4, request => Answer(request, null));
@@ -140,6 +143,7 @@ public sealed class CallStackPanelTests
             selection.SetSession(session);
             ShellTesting.Settle(shell);
             await adapter.ServeAsync(2, request => Answer(request, outsideFile));
+            await UiSession.WaitUntilAsync(shell, () => ((ListBox)Find(stack, "CallStackFrames")).ItemCount > 0);
             ((ListBox)Find(stack, "CallStackFrames")).SelectedIndex = 0;
             ShellTesting.Settle(shell);
             await adapter.ServeAsync(4, request => Answer(request, outsideFile));
@@ -161,7 +165,7 @@ public sealed class CallStackPanelTests
             var shell = ShellTesting.Launch(app);
             var adapter = new FakeDebugAdapter();
             var session = DebugTestHarness.NewSession(adapter);
-            await session.StartWithAsync(adapter, """{"supportsConfigurationDoneRequest":true}""");
+            await session.StartWithAsync(adapter, """{"supportsConfigurationDoneRequest":true,"supportsDelayedStackTraceLoading":true}""");
             await adapter.StopAsync(session);
             var selection = new DebugSelection();
             var stack = new CallStackPanel(selection, shell.Tabs, shell.Editor);
@@ -169,9 +173,8 @@ public sealed class CallStackPanelTests
             selection.SetSession(session);
             ShellTesting.Settle(shell);
             await adapter.ServeAsync(2, request => Paged(request));
-            ShellTesting.Settle(shell);
-
             var more = (Button)Find(stack, "CallStackMore");
+            await UiSession.WaitUntilAsync(shell, () => more.IsVisible);
             Assert.IsTrue(more.IsVisible, "a stack longer than one page offers the next page");
             Assert.HasCount(CallStackPanel.FramePageSize, Listed(stack, "CallStackFrames"));
 
@@ -180,7 +183,7 @@ public sealed class CallStackPanelTests
             Assert.AreEqual(CallStackPanel.FramePageSize, next.Arguments.GetProperty("startFrame").GetInt32());
             Assert.AreEqual(CallStackPanel.FramePageSize, next.Arguments.GetProperty("levels").GetInt32());
             await adapter.RespondAsync(next, Page(CallStackPanel.FramePageSize, CallStackPanel.FramePageSize, 250));
-            ShellTesting.Settle(shell);
+            await UiSession.WaitUntilAsync(shell, () => Listed(stack, "CallStackFrames").Count() == 2 * CallStackPanel.FramePageSize);
 
             Assert.HasCount(2 * CallStackPanel.FramePageSize, Listed(stack, "CallStackFrames"));
         });

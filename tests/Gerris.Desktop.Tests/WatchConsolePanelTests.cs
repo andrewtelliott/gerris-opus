@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Gerris.Debugging;
 using Gerris.Desktop.Debugging;
+using Gerris.Engine;
 using Gerris.Desktop.Shell;
 using Gerris.TestKit;
 
@@ -37,7 +38,9 @@ public sealed class WatchConsolePanelTests
             ShellTesting.Settle(shell);
 
             Assert.IsFalse(engine.IsTrusted(engine.Workspaces.Current!.Root));
-            Assert.AreEqual(DeniedMessage, Status(panel).Text);
+            ((TextBox)Find(panel, "WatchInput")).Text = "x";
+            ((TextBox)Find(panel, "WatchInput")).RaiseEvent(Enter());
+            ShellTesting.Settle(shell);
             Assert.IsTrue(Find(panel, "WatchTrust").IsVisible, "the trust button is offered");
 
             ((TextBox)Find(panel, "ConsoleInput")).Text = "x";
@@ -53,12 +56,10 @@ public sealed class WatchConsolePanelTests
         UiSession.RunAsync(async () =>
         {
             var app = (App)Application.Current!;
-            using var engine = app.Engine;
+            using var appEngine = app.Engine;
             using var temp = TempWorkspace.Create();
-            engine.Workspaces.Open(temp.Root, watch: false);
-            var root = engine.Workspaces.Current!.Root;
-            Assert.IsNull(engine.Trust!.Grant(root).Error);
-            Assert.IsTrue(engine.IsTrusted(root));
+            using var data = TempWorkspace.Create();
+            using var engine = OpenTrusted(temp, data);
             var shell = ShellTesting.Launch(app);
             var adapter = new FakeDebugAdapter();
             var session = DebugTestHarness.NewSession(adapter);
@@ -73,7 +74,7 @@ public sealed class WatchConsolePanelTests
             ((TextBox)Find(panel, "WatchInput")).RaiseEvent(Enter());
             var first = await adapter.ReceiveAsync("evaluate");
             await adapter.RespondAsync(first, """{"result":"1","variablesReference":0}""");
-            ShellTesting.Settle(shell);
+            await UiSession.WaitUntilAsync(shell, () => Listed(panel).Contains("x = 1"));
             Assert.IsTrue(Listed(panel).Contains("x = 1"));
 
             var resuming = session.ContinueAsync(threadId: 1);
@@ -84,7 +85,7 @@ public sealed class WatchConsolePanelTests
 
             var again = await adapter.ReceiveAsync("evaluate");
             await adapter.RespondAsync(again, """{"result":"2","variablesReference":0}""");
-            ShellTesting.Settle(shell);
+            await UiSession.WaitUntilAsync(shell, () => Listed(panel).Contains("x = 2"));
             Assert.IsTrue(Listed(panel).Contains("x = 2"), "the watch shows its value at the new stop");
         });
     }
@@ -95,10 +96,10 @@ public sealed class WatchConsolePanelTests
         UiSession.RunAsync(async () =>
         {
             var app = (App)Application.Current!;
-            using var engine = app.Engine;
+            using var appEngine = app.Engine;
             using var temp = TempWorkspace.Create();
-            engine.Workspaces.Open(temp.Root, watch: false);
-            Assert.IsNull(engine.Trust!.Grant(engine.Workspaces.Current!.Root).Error);
+            using var data = TempWorkspace.Create();
+            using var engine = OpenTrusted(temp, data);
             var shell = ShellTesting.Launch(app);
             var adapter = new FakeDebugAdapter();
             var session = DebugTestHarness.NewSession(adapter);
@@ -124,7 +125,7 @@ public sealed class WatchConsolePanelTests
                     await adapter.RespondAsync(request, """{"result":"1","variablesReference":0}""");
                 }
             }
-            ShellTesting.Settle(shell);
+            await UiSession.WaitUntilAsync(shell, () => Listed(panel).Any(r => r.StartsWith("bad: ", StringComparison.Ordinal)));
 
             var rows = Listed(panel);
             Assert.IsTrue(rows.Contains("ok = 1"), "the healthy watch still evaluates");
@@ -176,6 +177,18 @@ public sealed class WatchConsolePanelTests
         var request = await adapter.ReceiveAsync("evaluate");
         await adapter.RespondAsync(request, $"{{\"result\":\"{result}\",\"variablesReference\":0}}");
         ShellTesting.Settle(shell);
+    }
+
+    /// <summary>
+    /// An engine that persists trust under <paramref name="data"/> with <paramref name="workspace"/> open and trusted.
+    /// The app's engine has no trust store, so trusted tests need their own.
+    /// </summary>
+    private static GerrisEngine OpenTrusted(TempWorkspace workspace, TempWorkspace data)
+    {
+        var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Desktop, DataDirectory: data.Root));
+        engine.Workspaces.Open(workspace.Root, watch: false);
+        Assert.IsNull(engine.Trust!.Grant(engine.Workspaces.Current!.Root).Error);
+        return engine;
     }
 
     private static KeyEventArgs Enter() => new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };

@@ -69,8 +69,8 @@ internal sealed class WatchConsolePanel : DockPanel
         _selection.VariablesChanged += () => _dispatcher.Post(Refresh);
     }
 
-    /// <summary>Evaluates every watch in the selected frame and reads new console output, for the current session.</summary>
-    public async void Refresh()
+    /// <summary>Renders the watches and reads new console output for the current session.</summary>
+    public void Refresh()
     {
         var session = _selection.Session;
         if (session is null)
@@ -84,12 +84,12 @@ internal sealed class WatchConsolePanel : DockPanel
             _watchSession = session;
             _watchList?.Dispose();
             _watchList = new WatchList(session, _ => Task.FromResult(OperationResult.Success(_selection.Frame)));
+            _watchList.Changed += () => _dispatcher.Post(RenderWatches);
             _watchValues = [];
             _outputCursor = 0;
         }
 
         ReadOutput(session);
-        await RefreshWatchesAsync();
     }
 
     private void AddWatch(string expression)
@@ -148,6 +148,18 @@ internal sealed class WatchConsolePanel : DockPanel
 
         _trust.IsVisible = false;
         ShowStatus("Folder trusted. Evaluation is now allowed.");
+    }
+
+    /// <summary>Renders the list's state; the list itself evaluates once per stop.</summary>
+    private void RenderWatches()
+    {
+        if (_watchList is null)
+        {
+            return;
+        }
+
+        _watchValues = _watchList.Watches;
+        Show();
     }
 
     private async Task RefreshWatchesAsync()

@@ -29,6 +29,7 @@ internal sealed class CallStackPanel : DockPanel
     private readonly ListBox _frames = new() { Name = "CallStackFrames" };
     private readonly Button _more = new() { Name = "CallStackMore", Content = "Load more frames", IsVisible = false };
     private readonly TextBlock _status = new() { Name = "CallStackStatus", FontSize = 11, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    private string _sourceNote = string.Empty;
     private readonly List<FrameRow> _loadedFrames = [];
     private long _refresh;
     private int _threadId;
@@ -144,10 +145,15 @@ internal sealed class CallStackPanel : DockPanel
         _suppress = false;
         var capped = _loadedFrames.Count >= MaxFrames;
         _more.IsVisible = hasMore && !capped;
-        _status.Text = _loadedFrames.Count == 0
+        var listStatus = _loadedFrames.Count == 0
             ? "No stack frames."
             : capped && hasMore ? $"Showing the first {MaxFrames} frames." : string.Empty;
+        ShowStatus(listStatus);
     }
+
+    /// <summary>Shows the list's status with the note of the last frame selection; both survive the refresh that selecting causes.</summary>
+    private void ShowStatus(string listStatus) =>
+        _status.Text = string.Join(" ", new[] { listStatus, _sourceNote }.Where(s => s.Length > 0));
 
     private void OnThreadPicked()
     {
@@ -166,7 +172,8 @@ internal sealed class CallStackPanel : DockPanel
 
         if (!_selection.SelectFrame(row.Frame.Handle))
         {
-            _status.Text = "This frame is from an earlier stop. Refresh the stack.";
+            _sourceNote = "This frame is from an earlier stop. Refresh the stack.";
+            ShowStatus(string.Empty);
             return;
         }
 
@@ -176,17 +183,20 @@ internal sealed class CallStackPanel : DockPanel
     /// <summary>Opens the frame's source file and places the caret on its line; frames without a source are skipped.</summary>
     private void OpenSource(DebugStackFrame frame)
     {
+        _sourceNote = string.Empty;
         var path = frame.Source?.Path;
         if (string.IsNullOrEmpty(path))
         {
-            _status.Text = "This frame has no source file.";
+            _sourceNote = "This frame has no source file.";
+            ShowStatus(string.Empty);
             return;
         }
 
         var opened = _tabs.Open(path);
         if (opened.Error is { } error)
         {
-            _status.Text = error.Message;
+            _sourceNote = error.Message;
+            ShowStatus(string.Empty);
             return;
         }
 
@@ -204,6 +214,7 @@ internal sealed class CallStackPanel : DockPanel
         _suppress = false;
         _loadedFrames.Clear();
         _more.IsVisible = false;
+        _sourceNote = string.Empty;
         _status.Text = message;
     }
 

@@ -69,7 +69,7 @@ public sealed class VariablesPanelTests
             Assert.IsTrue(selection.SelectFrame(new StackFrameHandle(1, 0, session.StopGeneration)));
             UiSession.Pump();
             await adapter.ServeAsync(4, request => Reply(request, value));
-            UiSession.Pump();
+            await UiSession.WaitUntilAsync(() => Listed(first).Any(r => r.Name == "x"));
 
             first.BeginEdit(Listed(first).Single(r => r.Name == "x"));
             Editor(first).Text = "7";
@@ -82,7 +82,7 @@ public sealed class VariablesPanelTests
             await adapter.RespondAsync(set, Reply(set, value));
             UiSession.Pump();
             await adapter.ServeAsync(4, request => Reply(request, value));
-            UiSession.Pump();
+            await UiSession.WaitUntilAsync(() => Listed(first).Any(r => r.Name == "x" && r.Value == "7") && Listed(second).Any(r => r.Name == "x" && r.Value == "7"));
 
             Assert.AreEqual("7", Listed(first).Single(r => r.Name == "x").Value);
             Assert.AreEqual("7", Listed(second).Single(r => r.Name == "x").Value);
@@ -106,16 +106,17 @@ public sealed class VariablesPanelTests
             await adapter.ServeAsync(2, request => request.Command == "scopes"
                 ? Reply(request, "")
                 : """{"variables":[{"name":"list","value":"250 items","type":"list","variablesReference":9}]}""");
-            UiSession.Pump();
+            await UiSession.WaitUntilAsync(() => Listed(panel).Any(r => r.Name == "list"));
 
             var expanding = panel.ToggleAsync(Listed(panel).Single(r => r.Name == "list"));
             var first = await adapter.ReceiveAsync("variables");
             Assert.AreEqual(9, first.Arguments.GetProperty("variablesReference").GetInt32());
-            Assert.AreEqual(0, first.Arguments.GetProperty("start").GetInt32());
+            Assert.IsFalse(first.Arguments.TryGetProperty("start", out _), "DAP: omitted start means the first child");
             Assert.AreEqual(VariablesPanel.PageSize, first.Arguments.GetProperty("count").GetInt32());
             await adapter.RespondAsync(first, Children(0, VariablesPanel.PageSize));
             await expanding;
-            Assert.HasCount(VariablesPanel.PageSize, Listed(panel).Where(r => r.Depth == 1 && !r.IsMore));
+            await UiSession.WaitUntilAsync(() => Listed(panel).Count(r => r.Depth == 2 && !r.IsMore) == VariablesPanel.PageSize);
+            Assert.HasCount(VariablesPanel.PageSize, Listed(panel).Where(r => r.Depth == 2 && !r.IsMore));
             var more = Listed(panel).Single(r => r.IsMore);
 
             var loading = panel.ToggleAsync(more);
@@ -124,7 +125,7 @@ public sealed class VariablesPanelTests
             await adapter.RespondAsync(second, Children(VariablesPanel.PageSize, 50));
             await loading;
 
-            Assert.HasCount(VariablesPanel.PageSize + 50, Listed(panel).Where(r => r.Depth == 1 && !r.IsMore));
+            Assert.HasCount(VariablesPanel.PageSize + 50, Listed(panel).Where(r => r.Depth == 2 && !r.IsMore));
             Assert.IsFalse(Listed(panel).Any(r => r.IsMore), "a short page ends the child set");
         });
     }
@@ -144,7 +145,7 @@ public sealed class VariablesPanelTests
             Assert.IsTrue(selection.SelectFrame(new StackFrameHandle(1, 0, session.StopGeneration)));
             UiSession.Pump();
             await adapter.ServeAsync(2, request => Reply(request, "6"));
-            UiSession.Pump();
+            await UiSession.WaitUntilAsync(() => Listed(panel).Any(r => r.IsScope));
             var oldScope = Listed(panel).Single(r => r.IsScope);
 
             var resuming = session.ContinueAsync(threadId: 1);
