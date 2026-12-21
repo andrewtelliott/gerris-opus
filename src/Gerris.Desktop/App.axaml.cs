@@ -1,6 +1,10 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Media;
+using Avalonia.Platform;
+using Gerris.Core.Settings;
+using Gerris.Desktop.Appearance;
 using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Session;
 using Gerris.Desktop.Shell;
@@ -12,15 +16,22 @@ public sealed partial class App : Application
 {
     public GerrisEngine Engine { get; } = DesktopHost.CreateEngine();
 
+    /// <summary>The editor appearance, loaded with the main window; null until then.</summary>
+    internal EditorAppearanceController? Appearance { get; private set; }
+
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var window = CreateMainWindow();
-            window.AttachSession(new SessionStore(Path.Combine(UserData.Folder, "session.json")));
-            desktop.MainWindow = window;
+            var shell = CreateMainWindow();
+            shell.AttachSession(new SessionStore(Path.Combine(UserData.Folder, "session.json")));
+            var appearance = LoadAppearance();
+            Appearance = appearance;
+            appearance.Attach(shell.Editor);
+            shell.Closed += (_, _) => appearance.Detach();
+            desktop.MainWindow = shell;
             desktop.Exit += (_, _) => Engine.Dispose();
         }
 
@@ -29,4 +40,14 @@ public sealed partial class App : Application
 
     /// <summary>The window of the running app; <paramref name="dialogs"/> null means the real platform dialogs.</summary>
     internal ShellWindow CreateMainWindow(IShellDialogs? dialogs = null) => new(Engine, dialogs);
+
+    /// <summary>Settings are per user, in <c>settings.json</c> under <see cref="UserData.Folder"/>; a missing or invalid file leaves the defaults.</summary>
+    private static EditorAppearanceController LoadAppearance()
+    {
+        var store = new SettingsStore(Path.Combine(UserData.Folder, "settings.json"));
+        return new EditorAppearanceController(store, store.Load(), SystemIsDark, () => FontManager.Current.SystemFonts.Select(font => font.Name));
+    }
+
+    private static bool SystemIsDark() =>
+        Current?.PlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark;
 }
