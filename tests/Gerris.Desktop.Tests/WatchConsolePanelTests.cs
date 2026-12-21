@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Gerris.Debugging;
+using Gerris.Debugging.Tests;
 using Gerris.Desktop.Debugging;
 using Gerris.Engine;
 using Gerris.Desktop.Shell;
@@ -118,7 +119,7 @@ public sealed class WatchConsolePanelTests
                 var request = await adapter.ReceiveAsync("evaluate");
                 if (request.Arguments.GetProperty("expression").GetString() == "bad")
                 {
-                    await adapter.RespondFailureAsync(request, "no such name");
+                    await adapter.FailAsync(request, "no such name");
                 }
                 else
                 {

@@ -108,6 +108,11 @@ public sealed class GerrisEngine : IDisposable
         LanguageSessions = new LanguageSessions(Languages, LanguageServers, Trust, idleMinutes == 0 ? null : TimeSpan.FromMinutes(idleMinutes), Time);
         LanguageSessions.Faulted += error => Events.Publish(new EngineEvent("language_session_failed", error.Message));
         Git = new GitCli();
+        DebugCommands.Register(
+            Commands,
+            Debugging,
+            name => DebugConfigurations.Current.Entries.FirstOrDefault(entry => entry.Name == name)?.Configuration,
+            () => Breakpoints);
     }
 
     public EngineOptions Options { get; }

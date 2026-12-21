@@ -11,6 +11,7 @@ using Gerris.Core.Commands;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
+using Gerris.Debugging;
 using Gerris.Desktop.Commands;
 using Gerris.Desktop.Debugging;
 using Gerris.Desktop.Dialogs;
@@ -47,6 +48,7 @@ internal sealed class ShellWindow : Window
     public const string NavigateForwardCommand = "gerris.view.navigate-forward";
     public const string CommandPaletteCommand = "gerris.view.command-palette";
     public const string QuickOpenCommand = "gerris.file.quick-open";
+    public const string ToggleBreakpointCommand = "gerris.debug.toggle-breakpoint";
     public const string OpenFileCommand = "gerris.file.open";
     public const string SaveFileCommand = "gerris.file.save";
     public const string SaveFileAsCommand = "gerris.file.save-as";
@@ -104,6 +106,8 @@ internal sealed class ShellWindow : Window
         Editor = new CodeEditor(highlighting: new EditorHighlighting(
             engine.Syntax.LeaseAsync, new SyntaxParser(engine.Syntax.Grammars), engine.Syntax.Highlighter, new FallbackHighlighter(engine.Syntax.Grammars), () => ProviderWorkspaceOf(engine)));
         Tabs = new EditorTabs(engine, Editor);
+        Breakpoints = new BreakpointGutter(engine, Tabs, Editor);
+        Toolbar = new DebugToolbar(engine);
         _edit = new EditCommands(Editor);
         Navigation = new NavigationController(engine, Tabs, Editor);
         QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
@@ -114,8 +118,18 @@ internal sealed class ShellWindow : Window
         Explorer = new ExplorerTree(engine, Tabs, Editor);
         ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel, _openFolderButton));
         _openFolderButton.Click += (_, _) => RunCommand(OpenFolderCommand);
-        DockPanel.SetDock(Tabs, Dock.Top);
-        EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
+        // The debug toolbar shares the tab row, so it adds no height above the editor. The tabs get two thirds of the
+        // row; the toolbar scrolls sideways in the rest rather than squeezing the tabs away.
+        var tabRow = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,*") };
+        Place(tabRow, Tabs, column: 0, row: 0);
+        Place(tabRow, new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            Content = Toolbar,
+        }, column: 1, row: 0);
+        DockPanel.SetDock(tabRow, Dock.Top);
+        EditorArea = new DockPanel { Name = "EditorArea", Children = { tabRow, Editor } };
         var bottom = new BottomTabs { Name = "BottomPanel" };
         Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
         bottom.AddTab("search", "SEARCH", Search);
@@ -162,13 +176,13 @@ internal sealed class ShellWindow : Window
         var layout = new Grid
         {
             ColumnDefinitions = { _explorerColumn, new ColumnDefinition(1, GridUnitType.Star) { MinWidth = EditorMinWidth } },
-            RowDefinitions = { new RowDefinition(1, GridUnitType.Star) { MinHeight = EditorMinHeight }, _bottomRow },
+            RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(1, GridUnitType.Star) { MinHeight = EditorMinHeight }, _bottomRow },
         };
-        Place(layout, ExplorerPane, column: 0, row: 0, rowSpan: 2);
-        Place(layout, EditorArea, column: 1, row: 0);
-        Place(layout, BottomPanel, column: 1, row: 1);
-        Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 2);
-        Place(layout, BottomSash, column: 1, row: 1);
+        Place(layout, ExplorerPane, column: 0, row: 0, rowSpan: 3);
+        Place(layout, EditorArea, column: 1, row: 1);
+        Place(layout, BottomPanel, column: 1, row: 2);
+        Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 3);
+        Place(layout, BottomSash, column: 1, row: 2);
         layout.Children.Add(QuickOpen);
         Content = layout;
 
@@ -184,6 +198,7 @@ internal sealed class ShellWindow : Window
         RegisterUiCommand(NavigateForwardCommand, "Navigate Forward", "View", () => AsUnit(Navigation.Forward()));
         RegisterUiCommand(CommandPaletteCommand, "Show Command Palette", "View", () => Succeed(Palette.Toggle));
         RegisterUiCommand(QuickOpenCommand, "Quick Open", "File", () => Succeed(QuickOpen.ShowPicker));
+        RegisterUiCommand(ToggleBreakpointCommand, "Toggle Breakpoint", "Debug", () => Breakpoints.ToggleAtCaret());
         RegisterFileCommand(OpenFileCommand, "Open File...", Files.OpenAsync);
         RegisterFileCommand(SaveFileCommand, "Save File", Files.SaveAsync);
         RegisterFileCommand(SaveFileAsCommand, "Save File As...", Files.SaveAsAsync);
@@ -237,6 +252,12 @@ internal sealed class ShellWindow : Window
 
     /// <summary>The quick file picker (Command+P).</summary>
     public QuickOpenPopup QuickOpen { get; }
+
+    /// <summary>The breakpoint gutter of the editor: the engine's breakpoint store, shown for the active tab.</summary>
+    public BreakpointGutter Breakpoints { get; }
+
+    /// <summary>The run-control buttons above the editor.</summary>
+    internal DebugToolbar Toolbar { get; }
 
     /// <summary>Open, save, save-as and the close flows over <see cref="Tabs"/>.</summary>
     internal FileCommands Files { get; }
@@ -395,6 +416,7 @@ internal sealed class ShellWindow : Window
         // The window is already closing, so a failed session write cannot be asked about; the previous file stays.
         _session?.Save(_closingState ?? ShellSession.Capture(_engine, Tabs, Editor));
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        Toolbar.Detach();
         _engine.Trust?.Changed -= OnTrustChanged;
         Explorer.Detach();
         Git.Detach();

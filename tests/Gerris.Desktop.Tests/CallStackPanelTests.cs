@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Gerris.Debugging;
+using Gerris.Debugging.Tests;
 using Gerris.Desktop.Debugging;
 using Gerris.Desktop.Shell;
 using Gerris.TestKit;

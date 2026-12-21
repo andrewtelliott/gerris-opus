@@ -1,78 +1,13 @@
 using System.Text.Json;
+using Gerris.Core.Results;
 using Gerris.Debugging;
+using Gerris.Debugging.Tests;
+using Gerris.Desktop.Shell;
+using Gerris.Engine;
+using Gerris.Languages.Definitions;
 using Gerris.TestKit;
 
 namespace Gerris.Desktop.Tests;
-
-/// <summary>
-/// A deterministic in-memory debug adapter for the Desktop tests: the test plays the adapter, answering each request
-/// and emitting events when it chooses. A minimal copy of the Debugging tests' fake; framing uses the TestKit oracle.
-/// </summary>
-internal sealed class FakeDebugAdapter
-{
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
-
-    private readonly TransportEndpoint _adapter;
-    private readonly TransportEndpoint _client;
-    private readonly SemaphoreSlim _sendGate = new(1, 1);
-    private int _seq;
-
-    public FakeDebugAdapter()
-    {
-        (_client, _adapter) = InMemoryTransport.CreatePair();
-    }
-
-    /// <summary>What the client reads: the adapter's output.</summary>
-    public Stream ClientInput => _client.Input;
-
-    /// <summary>What the client writes: the adapter's input.</summary>
-    public Stream ClientOutput => _client.Output;
-
-    /// <summary>The next request the client sent. Fails the test if the next message is anything else.</summary>
-    public async Task<FakeRequest> ReceiveAsync(string? expectedCommand = null)
-    {
-        using var patience = new CancellationTokenSource(Patience);
-        var raw = await ContentLengthFraming.ReadFrameAsync(_adapter.Input, patience.Token)
-            ?? throw new AssertFailedException($"The client closed the connection instead of sending '{expectedCommand ?? "a request"}'.");
-        using var document = JsonDocument.Parse(raw);
-        var root = document.RootElement;
-        Assert.AreEqual("request", root.GetProperty("type").GetString(), raw);
-        var arguments = root.TryGetProperty("arguments", out var argumentsElement) ? argumentsElement.Clone() : default;
-        var request = new FakeRequest(root.GetProperty("seq").GetInt32(), root.GetProperty("command").GetString()!, arguments);
-        if (expectedCommand is not null)
-        {
-            Assert.AreEqual(expectedCommand, request.Command, $"Unexpected request: {raw}");
-        }
-
-        return request;
-    }
-
-    public Task RespondAsync(FakeRequest request, string? body = null) =>
-        SendAsync(seq => $$"""{"seq":{{seq}},"type":"response","request_seq":{{request.Seq}},"success":true,"command":"{{request.Command}}"{{(body is null ? string.Empty : $",\"body\":{body}")}}}""");
-
-    public Task RespondFailureAsync(FakeRequest request, string message) =>
-        SendAsync(seq => $$"""{"seq":{{seq}},"type":"response","request_seq":{{request.Seq}},"success":false,"command":"{{request.Command}}","message":"{{message}}"}""");
-
-    public Task EventAsync(string name, string? body = null) =>
-        SendAsync(seq => $$"""{"seq":{{seq}},"type":"event","event":"{{name}}"{{(body is null ? string.Empty : $",\"body\":{body}")}}}""");
-
-    private async Task SendAsync(Func<int, string> message)
-    {
-        using var patience = new CancellationTokenSource(Patience);
-        await _sendGate.WaitAsync(patience.Token);
-        try
-        {
-            await ContentLengthFraming.WriteFrameAsync(_adapter.Output, message(++_seq), patience.Token);
-        }
-        finally
-        {
-            _sendGate.Release();
-        }
-    }
-}
-
-/// <summary>A request as the fake adapter received it; <see cref="Arguments"/> is default when the request had none.</summary>
-internal sealed record FakeRequest(int Seq, string Command, JsonElement Arguments = default);
 
 /// <summary>Answers the next <paramref name="count"/> requests whatever their command, in arrival order, and returns them.</summary>
 internal static class FakeDebugAdapterExtensions
@@ -96,7 +31,7 @@ internal static class DebugTestHarness
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
-    private static readonly DebugAdapterCatalog Catalog = new(
+    internal static readonly DebugAdapterCatalog Catalog = new(
     [
         new DebugAdapterDefinition(
             "fake",
@@ -128,6 +63,70 @@ internal static class DebugTestHarness
         if (result.Error is { } error)
         {
             throw new AssertFailedException($"The fake start failed: {error.Message}");
+        }
+    }
+
+    /// <summary>The workspace file holding the one launch configuration, named Launch, of the fake type.</summary>
+    internal const string LaunchConfigurationFile = ".gerris/debug.json";
+
+    internal const string LaunchConfigurations = """{"configurations":[{"name":"Launch","type":"fake","request":"launch","program":"/work/app"}]}""";
+
+    /// <summary>
+    /// Runs <paramref name="body"/> on the UI thread in a shell over a fresh engine whose debug adapter starts connect to
+    /// <paramref name="adapter"/>. The engine's trust and configuration gates run unchanged; the workspace is the one on
+    /// <paramref name="temp"/>, trusted when <paramref name="trusted"/>.
+    /// </summary>
+    internal static void WithLiveShell(TempWorkspace temp, FakeDebugAdapter adapter, bool adapterConfigured, bool trusted, Func<ShellWindow, GerrisEngine, Task> body) =>
+        UiSession.RunAsync(async () =>
+        {
+            temp.WriteText("adapter/fake", string.Empty);
+            var providers = adapterConfigured ? new Dictionary<string, ProviderCommand> { ["fake"] = new(temp.PathOf("adapter/fake")) } : null;
+            using var data = TempWorkspace.Create();
+            var options = new EngineOptions(EngineHost.Desktop, DataDirectory: data.Root, DebugAdapters: providers)
+            {
+                AdapterProcessStarter = _ => OperationResult.Success(new DebugAdapterConnection(adapter.ClientInput, adapter.ClientOutput)),
+            };
+            using var engine = GerrisEngine.Create(options);
+            engine.Workspaces.Open(temp.Root, watch: false);
+            if (trusted)
+            {
+                Assert.IsTrue(engine.Trust!.Grant(engine.Workspaces.Current!.Root).IsSuccess);
+            }
+
+            var shell = new ShellWindow(engine, new FakeShellDialogs());
+            shell.Show();
+            ShellTesting.Settle(shell);
+            await body(shell, engine);
+            shell.Close();
+        });
+
+    /// <summary>
+    /// Plays the adapter side of an engine start <paramref name="starting"/>: initialize, launch, initialized, the
+    /// configuration step (<c>setBreakpoints</c>, answered with <paramref name="breakpointsBody"/>, when the store has
+    /// breakpoints), configurationDone, then the launch response. Fails the test unless the start succeeds.
+    /// </summary>
+    internal static async Task PlayEngineStartAsync(this FakeDebugAdapter adapter, Task<OperationResult<JsonElement?>> starting, string? breakpointsBody = null)
+    {
+        await adapter.RespondAsync(await adapter.ReceiveAsync("initialize"), """{"supportsConfigurationDoneRequest":true}""");
+        if (starting.IsCompleted)
+        {
+            var ended = await starting;
+            throw new AssertFailedException($"The engine start ended before launch: {ended.Error?.Code} {ended.Error?.Message}");
+        }
+
+        var launch = await adapter.ReceiveAsync("launch");
+        await adapter.EventAsync("initialized");
+        if (breakpointsBody is not null)
+        {
+            await adapter.RespondAsync(await adapter.ReceiveAsync("setBreakpoints"), breakpointsBody);
+        }
+
+        await adapter.RespondAsync(await adapter.ReceiveAsync("configurationDone"));
+        await adapter.RespondAsync(launch);
+        var result = await starting.WaitAsync(Patience);
+        if (!result.IsSuccess)
+        {
+            throw new AssertFailedException($"The engine start failed: {result.Error!.Message}");
         }
     }
 

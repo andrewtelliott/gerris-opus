@@ -1,4 +1,5 @@
 using Gerris.Debugging;
+using Gerris.Debugging.Tests;
 using Gerris.Desktop.Debugging;
 
 namespace Gerris.Desktop.Tests;

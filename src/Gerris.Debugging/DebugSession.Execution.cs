@@ -212,6 +212,18 @@ public sealed partial class DebugSession
     /// </summary>
     public async Task<OperationResult<DebugPause>> PauseAsync(int? threadId = null, CancellationToken cancellationToken = default)
     {
+        // With no thread given or selected, pause the first thread the adapter lists; the adapter may list none.
+        if (threadId is null && SelectedThreadId is null)
+        {
+            var listed = await ListThreadsAsync(cancellationToken).ConfigureAwait(false);
+            if (!listed.IsSuccess)
+            {
+                return listed.Error;
+            }
+
+            threadId = listed.Value.Count > 0 ? listed.Value[0].Id : null;
+        }
+
         if (RejectExecution(PauseCommand, threadId, out var thread) is { } rejection)
         {
             return rejection;
