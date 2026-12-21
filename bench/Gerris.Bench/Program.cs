@@ -123,12 +123,128 @@ switch (command)
         break;
     }
 
+    case "typing":
+    {
+        var runs = IntOption(options, "runs", 3);
+        var keys = IntOption(options, "keys", 200);
+        var targetMs = DoubleOption(options, "target-ms") ?? 8.0;
+        var loadBefore = Report.Load1();
+        var samples = new List<double>();
+        var perRun = new List<object>();
+        var allDone = true;
+        for (var i = 0; i < runs; i++)
+        {
+            var runDirectory = Path.Combine(dataRoot, $"run-{i}");
+            if (Directory.Exists(runDirectory))
+            {
+                Directory.Delete(runDirectory, recursive: true);
+            }
+
+            var workspace = Path.Combine(runDirectory, "workspace");
+            Directory.CreateDirectory(workspace);
+            var file = Path.Combine(workspace, "sample.cs");
+            File.WriteAllText(file, "class Sample\n{\n    void Run() { }\n}\n");
+            var run = await RunTypingAsync(exe, exeArgs, workspace, file, Path.Combine(runDirectory, "data"), keys);
+            samples.AddRange(run.Milliseconds);
+            allDone &= run.Done;
+            perRun.Add(new { run = i + 1, keystrokes = run.Milliseconds.Count, done = run.Done, exitCode = run.ExitCode, error = run.Error, medianMs = Stats.Median(run.Milliseconds), p95Ms = Stats.P95(run.Milliseconds) });
+            Console.WriteLine($"run {i + 1,2}: {run.Milliseconds.Count} keystrokes  median {Stats.Median(run.Milliseconds):F3} ms  p95 {Stats.P95(run.Milliseconds):F3} ms  done={run.Done}");
+        }
+
+        var loadAfter = Report.Load1();
+        var p95 = Stats.P95(samples);
+        var meets = allDone && samples.Count > 0 ? p95 <= targetMs : (bool?)false;
+        var verdict = Report.Verdict(meets, loadBefore, loadAfter);
+
+        Console.WriteLine();
+        Console.WriteLine("| label | runs | keystrokes | median ms | p95 ms | target p95 ms | bound | verdict |");
+        Console.WriteLine("|---|---:|---:|---:|---:|---:|---|---|");
+        Console.WriteLine($"| {label} | {runs} | {samples.Count} | {Stats.Median(samples):F3} | {p95:F3} | {targetMs:F1} | lower | {verdict} |");
+        Report.WriteJson(options.GetValueOrDefault("json"), new
+        {
+            scenario,
+            label,
+            command,
+            verdict,
+            official = runs >= 3 && keys >= 200,
+            externalProviders = "excluded",
+            bound = "lower",
+            boundMeaning = "render-thread commit of the edit; pixels reach the display later (vsync/compositor, up to one refresh interval)",
+            target = new { keystrokeP95Ms = targetMs },
+            samples = new { keystrokes = samples.Count, keystrokeMs = Summary(samples) },
+            load = new { before = loadBefore, after = loadAfter, cores = Environment.ProcessorCount, invalidAbove = Environment.ProcessorCount * Report.InvalidLoadPerCore },
+            exe,
+            exeArgs,
+            machine,
+            git,
+            runs = perRun,
+        });
+        break;
+    }
+
     default:
         Console.Error.WriteLine($"unknown command '{command}'");
         return 2;
 }
 
 return 0;
+
+// Starts one typing run: the app types <keys> keystrokes into <file> and exits. Samples are the GERRIS_INPUT_MS lines.
+static async Task<TypingRun> RunTypingAsync(string exe, string[] exeArgs, string workspace, string file, string dataDirectory, int keys)
+{
+    var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+    foreach (var arg in exeArgs)
+    {
+        psi.ArgumentList.Add(arg);
+    }
+
+    psi.ArgumentList.Add(workspace);
+    psi.Environment["GERRIS_DATA_DIRECTORY"] = dataDirectory;
+    psi.Environment["GERRIS_BENCH_INPUT"] = keys.ToString(CultureInfo.InvariantCulture);
+    psi.Environment["GERRIS_BENCH_INPUT_FILE"] = file;
+
+    var milliseconds = new List<double>();
+    var done = false;
+    var error = (string?)null;
+    using var process = new Process { StartInfo = psi };
+    process.OutputDataReceived += (_, e) =>
+    {
+        if (e.Data is not { } line)
+        {
+            return;
+        }
+
+        if (line.StartsWith("GERRIS_INPUT_MS ", StringComparison.Ordinal))
+        {
+            milliseconds.Add(double.Parse(line["GERRIS_INPUT_MS ".Length..], CultureInfo.InvariantCulture));
+        }
+        else if (line.StartsWith("GERRIS_INPUT_DONE", StringComparison.Ordinal))
+        {
+            done = true;
+        }
+        else if (line.StartsWith("GERRIS_INPUT_ERROR", StringComparison.Ordinal))
+        {
+            error = line;
+        }
+    };
+    process.Start();
+    process.BeginOutputReadLine();
+    var stderr = process.StandardError.ReadToEndAsync();
+    using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+    try
+    {
+        await process.WaitForExitAsync(timeout.Token);
+    }
+    catch (OperationCanceledException)
+    {
+        process.Kill(entireProcessTree: true);
+        error ??= "timed out after 5 minutes";
+    }
+
+    var exitCode = process.HasExited ? process.ExitCode : -1;
+    _ = await stderr;
+    return new TypingRun(milliseconds, done, exitCode, error);
+}
 
 // A verdict input: null when the scenario has no target at all, so the verdict reads "no-target".
 static bool? Judge(bool meets, bool noTarget) => noTarget ? null : meets;

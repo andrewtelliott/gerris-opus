@@ -8,6 +8,7 @@ using Avalonia.Rendering.Composition;
 using Gerris.Core.Settings;
 using Gerris.Desktop.Appearance;
 using Gerris.Desktop.Dialogs;
+using Gerris.Desktop.Diagnostics;
 using Gerris.Desktop.Session;
 using Gerris.Desktop.Shell;
 using Gerris.Engine;
@@ -29,6 +30,7 @@ public sealed partial class App : Application
         {
             var shell = CreateMainWindow();
             StartShell(shell, new WindowShellDialogs(shell), Engine, desktop.Args?.FirstOrDefault(), new SessionStore(Path.Combine(UserData.Folder, "session.json")));
+            InputLatencyProbe.AttachIfRequested(shell);
             if (Environment.GetEnvironmentVariable("GERRIS_FIRST_FRAME") == "1")
             {
                 shell.Opened += async (_, _) => await ReportFirstFrameAsync(shell);
