@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Gerris.Core.Commands;
+using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Desktop.Commands;
@@ -22,6 +23,7 @@ using Gerris.Desktop.Session;
 using Gerris.Desktop.Terminals;
 using Gerris.Engine;
 using Gerris.Languages.Highlighting;
+using Gerris.Languages.Providers;
 using Gerris.Languages.Syntax;
 
 namespace Gerris.Desktop.Shell;
@@ -91,7 +93,7 @@ internal sealed class ShellWindow : Window
         Height = 800;
 
         Editor = new CodeEditor(highlighting: new EditorHighlighting(
-            engine.Syntax.LeaseAsync, new SyntaxParser(engine.Syntax.Grammars), engine.Syntax.Highlighter, new FallbackHighlighter(engine.Syntax.Grammars)));
+            engine.Syntax.LeaseAsync, new SyntaxParser(engine.Syntax.Grammars), engine.Syntax.Highlighter, new FallbackHighlighter(engine.Syntax.Grammars), () => ProviderWorkspaceOf(engine)));
         Tabs = new EditorTabs(engine, Editor);
         _edit = new EditCommands(Editor);
         Navigation = new NavigationController(engine, Tabs, Editor);
@@ -199,6 +201,7 @@ internal sealed class ShellWindow : Window
         RefreshMenu();
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
+        engine.Trust?.Changed += OnTrustChanged;
         ShowWorkspace();
     }
 
@@ -346,6 +349,7 @@ internal sealed class ShellWindow : Window
         // The window is already closing, so a failed session write cannot be asked about; the previous file stays.
         _session?.Save(_closingState ?? ShellSession.Capture(_engine, Tabs, Editor));
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        _engine.Trust?.Changed -= OnTrustChanged;
         Explorer.Detach();
         Git.Detach();
         Tabs.Detach();
@@ -477,6 +481,13 @@ internal sealed class ShellWindow : Window
             await run();
             return OperationResult.Success<JsonElement?>(null);
         });
+
+    /// <summary>The trust decision of the open workspace, which decides whether its own grammars are used; null when none is open.</summary>
+    private static ProviderWorkspace? ProviderWorkspaceOf(GerrisEngine engine) =>
+        engine.Workspaces.Current?.Root is { } root ? new ProviderWorkspace(root, engine.IsTrusted(root)) : null;
+
+    /// <summary>A trust change may be raised on another thread (an MCP grant); the open document is re-selected on the UI thread.</summary>
+    private void OnTrustChanged(WorkspaceRoot _) => _dispatcher.Post(Editor.RefreshHighlighting);
 
     /// <summary>Workspaces open and close on any thread (MCP included); the shell re-reads the engine on the UI thread.</summary>
     private void OnWorkspaceChanged(Workspace? workspace)
