@@ -136,6 +136,20 @@ public sealed class FramedMessageReaderTests
     }
 
     [TestMethod]
+    public async Task ReadAsync_DeclaredBodyLargerThanReceived_AllocatesOnlyWhatArrived()
+    {
+        var stream = new ScriptedStream([Encoding.ASCII.GetBytes("Content-Length: 33554432\r\n\r\n{\"id\":1}")]);
+        using var reader = new FramedMessageReader(stream);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var result = await reader.ReadAsync();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        AssertFailed(result, ErrorCodes.ProviderFailure, "unexpected_eof");
+        Assert.IsLessThan(1024 * 1024, allocated, $"A 32 MiB declared body with 8 bytes received allocated {allocated} bytes.");
+    }
+
+    [TestMethod]
     public async Task ReadAsync_HeaderThatNeverEnds_FailsAtTheHeaderLimit()
     {
         var stream = new ScriptedStream(ScriptedStream.Endless((byte)'A'));
