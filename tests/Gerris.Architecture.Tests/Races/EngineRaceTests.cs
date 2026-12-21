@@ -101,7 +101,7 @@ public sealed class EngineRaceTests
             var uiResult = await ui;
 
             var uiWon = uiResult.IsSuccess;
-            var mcpWon = !mcp.IsError;
+            var mcpWon = mcp.IsError != true;
             Assert.AreNotEqual(uiWon, mcpWon, $"seed={Seed} round={round}: ui won={uiWon}, mcp won={mcpWon}");
             if (!uiWon)
             {
