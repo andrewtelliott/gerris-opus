@@ -28,6 +28,7 @@ internal sealed class ShellWindow : Window
     public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
     public const string CommandPaletteCommand = "gerris.view.command-palette";
+    public const string FindInFilesCommand = "gerris.view.find-in-files";
 
     /// <summary>The sizes dragging a sash cannot go below.</summary>
     public const double ExplorerMinWidth = 160;
@@ -111,6 +112,7 @@ internal sealed class ShellWindow : Window
         RegisterViewCommand(ToggleExplorerCommand, "Toggle Explorer", ToggleExplorer);
         RegisterViewCommand(ToggleBottomPanelCommand, "Toggle Panel", ToggleBottomPanel);
         RegisterViewCommand(CommandPaletteCommand, "Show Command Palette", Palette.Toggle);
+        RegisterViewCommand(FindInFilesCommand, "Find in Files", ShowFindInFiles);
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
         ShowWorkspace();
@@ -218,6 +220,17 @@ internal sealed class ShellWindow : Window
         {
             Palette.ShowFailure(result.Error!);
         }
+    }
+
+    /// <summary>Opens the bottom panel if it is collapsed, then puts the caret in the search box.</summary>
+    private void ShowFindInFiles()
+    {
+        if (!BottomPanel.IsVisible)
+        {
+            ToggleBottomPanel();
+        }
+
+        Search.FocusQuery();
     }
 
     /// <summary>

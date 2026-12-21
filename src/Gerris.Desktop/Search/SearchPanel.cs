@@ -21,7 +21,7 @@ internal enum SearchScope
     Document,
 }
 
-/// <summary>Where the panel is in a workspace search. A new search, a cancel or a scope change ends the previous run.</summary>
+/// <summary>Where the panel is in a search. A new search, a cancel or a scope change ends the previous run.</summary>
 internal enum SearchState
 {
     Idle,
@@ -30,18 +30,31 @@ internal enum SearchState
     Cancelled,
 }
 
-/// <summary>One line of results: a file header (<see cref="Range"/> null) or a match, which opens at <see cref="Range"/>.</summary>
-public sealed record SearchRow(string Text, string? Path, TextRange? Range);
+/// <summary>
+/// One line of the results list: a file header (<see cref="Range"/> null), a match or a preview replacement, which
+/// opens at <see cref="Range"/> in <see cref="Path"/>. <see cref="MatchText"/> is the text that was there when the row was
+/// made; a row whose text has since moved or changed is found again, or reported, not selected blindly.
+/// </summary>
+public sealed record SearchRow(string Text, string? Path, TextRange? Range, string? MatchText = null);
 
 /// <summary>
 /// G-090: the search panel in the bottom region. It searches the workspace or the active document, pages file results
-/// in on request, opens a result at its exact match, and replaces only from a preview that is still current. Matching
-/// and replacing are Core's; this panel only drives them and shows what they return.
+/// in on request, opens a result at its exact match, lists every replacement of a preview, and replaces only from a
+/// preview that is still current. Matching and replacing are Core's; this panel only drives them and shows what they return.
 /// </summary>
 internal sealed class SearchPanel : DockPanel
 {
     /// <summary>Files searched per page; "Show more" loads the next page.</summary>
     public const int FilesPerPage = 50;
+
+    /// <summary>Replacements listed in a preview; the rest are counted, not listed, so the list stays bounded.</summary>
+    public const int MaxPreviewRows = 200;
+
+    /// <summary>How far from a row's recorded position its match is looked for after the text moved.</summary>
+    private const int VicinityChars = 1000;
+
+    /// <summary>Longest line of a preview entry shown; the rest is cut.</summary>
+    private const int MaxDisplayChars = 120;
 
     private readonly WorkspaceService _workspaces;
     private readonly EditorTabs _tabs;
@@ -176,6 +189,9 @@ internal sealed class SearchPanel : DockPanel
     /// <summary>True when a preview is current and <see cref="ApplyAsync"/> would replace text.</summary>
     public bool CanApply => _preview is { } preview && preview.Query == CurrentQuery() && preview.Replacement == (Replacement.Text ?? string.Empty);
 
+    /// <summary>Puts the caret in the search box, for the Find in Files command.</summary>
+    public void FocusQuery() => Query.Focus();
+
     /// <summary>Starts a search with the query shown. A pattern that does not compile is reported and nothing is searched.</summary>
     public async Task SearchAsync()
     {
@@ -194,7 +210,7 @@ internal sealed class SearchPanel : DockPanel
         var token = BeginRun();
         if (Scope.SelectedIndex == (int)SearchScope.Document)
         {
-            SearchDocument(query, token);
+            await SearchDocumentAsync(query, token);
             return;
         }
 
@@ -227,7 +243,10 @@ internal sealed class SearchPanel : DockPanel
         Refresh();
     }
 
-    /// <summary>Stages a replacement of the query's matches and shows its size. Nothing is changed until <see cref="ApplyAsync"/>.</summary>
+    /// <summary>
+    /// Stages a replacement of the query's matches and lists each one (path, line, old and new text) in the results.
+    /// Nothing is changed until <see cref="ApplyAsync"/>.
+    /// </summary>
     public async Task PreviewAsync()
     {
         var query = CurrentQuery();
@@ -239,12 +258,13 @@ internal sealed class SearchPanel : DockPanel
             return;
         }
 
+        Cancel();
         _previewGeneration++;
         DropPreview();
         var generation = _previewGeneration;
         if (Scope.SelectedIndex == (int)SearchScope.Document)
         {
-            if (_editor.Session is not { } session)
+            if (_editor.Session is not { } session || _tabs.Active is not { } tab)
             {
                 ShowMessage("No document is open.");
                 return;
@@ -257,9 +277,8 @@ internal sealed class SearchPanel : DockPanel
                 return;
             }
 
-            _preview = StagedReplacement.ForDocument(query, replacement, session.Document, preview.Value);
-            ShowMessage(_preview.Summary);
-            Refresh();
+            _preview = StagedReplacement.ForDocument(query, replacement, tab.Open.Location.Relative.Value, session.Document, preview.Value);
+            ShowPreview(_preview);
             return;
         }
 
@@ -286,9 +305,9 @@ internal sealed class SearchPanel : DockPanel
             return;
         }
 
-        _preview = StagedReplacement.ForWorkspace(query, replacement, staged.Value);
-        ShowMessage(_preview.Summary);
-        Refresh();
+        var paths = workspace.Documents.OpenDocuments.ToDictionary(d => d.Id, d => d.Location.Relative.Value);
+        _preview = StagedReplacement.ForWorkspace(query, replacement, staged.Value, paths);
+        ShowPreview(_preview);
     }
 
     /// <summary>
@@ -333,9 +352,13 @@ internal sealed class SearchPanel : DockPanel
         return _cts.Token;
     }
 
-    private void SearchDocument(SearchQuery query, CancellationToken token)
+    /// <summary>
+    /// Searches the active document off the UI thread. The text is captured here first, so edits made while it runs
+    /// do not reach the search; each row keeps the document it came from.
+    /// </summary>
+    private async Task SearchDocumentAsync(SearchQuery query, CancellationToken token)
     {
-        if (_editor.Session is not { } session)
+        if (_editor.Session is not { } session || _tabs.Active is not { } tab)
         {
             ShowMessage("No document is open.");
             State = SearchState.Idle;
@@ -343,9 +366,21 @@ internal sealed class SearchPanel : DockPanel
             return;
         }
 
+        var path = tab.Open.Location.Relative.Value;
+        var generation = _generation;
         using var snapshot = session.Document.CaptureSnapshot();
-        var found = TextSearch.FindAll(snapshot.Text, query, cancellationToken: token);
-        if (token.IsCancellationRequested)
+        var text = snapshot.Text;
+        OperationResult<SearchResult> found;
+        try
+        {
+            found = await Task.Run(() => TextSearch.FindAll(text, query, cancellationToken: token), token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (generation != _generation)
         {
             return;
         }
@@ -360,7 +395,7 @@ internal sealed class SearchPanel : DockPanel
 
         foreach (var match in found.Value.Matches)
         {
-            Rows.Add(new SearchRow($"Line {match.Line}", null, match.Range));
+            Rows.Add(new SearchRow($"Line {match.Line + 1}", path, match.Range, TextSearch.BoundedMatchText(text, match.Range)));
         }
 
         State = SearchState.Done;
@@ -410,7 +445,7 @@ internal sealed class SearchPanel : DockPanel
             Rows.Add(new SearchRow(hit.Path.Value, hit.Path.Value, null));
             foreach (var match in hit.Matches)
             {
-                Rows.Add(new SearchRow($"{match.Line}:{match.Column}  {match.LineText.Trim()}", hit.Path.Value, match.Range));
+                Rows.Add(new SearchRow($"{match.Line + 1}:{match.Column}  {match.LineText.Trim()}", hit.Path.Value, match.Range, match.MatchText));
             }
 
             matches += hit.Matches.Count;
@@ -424,25 +459,121 @@ internal sealed class SearchPanel : DockPanel
         Refresh();
     }
 
-    /// <summary>Opens the selected match at its exact range. Headers have no range and open nothing.</summary>
+    /// <summary>
+    /// Opens the selected row at its match. The row's file is activated first (a document row may belong to a tab
+    /// other than the one now showing). If its text has moved or changed, the match is looked for nearby; when it cannot
+    /// be found, nothing is selected and the user is told to search again. Headers have no range and open nothing.
+    /// </summary>
     private void OpenSelected()
     {
-        if (Results.SelectedItem is not SearchRow { Range: { } range } row)
+        if (Results.SelectedItem is not SearchRow { Range: { } range, Path: { } path, MatchText: { } matchText })
         {
             return;
         }
 
-        if (Scope.SelectedIndex == (int)SearchScope.Workspace)
+        var opened = _tabs.Open(path);
+        if (!opened.IsSuccess)
         {
-            var opened = _tabs.Open(row.Path!);
-            if (!opened.IsSuccess)
+            ShowMessage(opened.Error.Message);
+            return;
+        }
+
+        if (_editor.Session is not { } session)
+        {
+            ShowMessage("No document is open.");
+            return;
+        }
+
+        session.Mirror.Flush();
+        if (Locate(session.Mirror.Snapshot, range, matchText) is not { } target)
+        {
+            ShowMessage("The file changed; search again.");
+            return;
+        }
+
+        session.Select(new TextSelection(target.Start, target.End));
+    }
+
+    /// <summary>
+    /// Where a row's match is now: its recorded range when the text there still holds (see <see cref="Holds"/>),
+    /// otherwise the occurrence nearest its recorded start within <see cref="VicinityChars"/> that holds. Null when
+    /// neither does.
+    /// </summary>
+    private static TextRange? Locate(TextSnapshot text, TextRange range, string matchText)
+    {
+        if (range.Start <= text.Length && Holds(text, range.Start, range, matchText))
+        {
+            return range;
+        }
+
+        if (matchText.Length == 0 || range.Start > text.Length)
+        {
+            return null;
+        }
+
+        var from = Math.Max(0, range.Start - VicinityChars);
+        var to = Math.Min(text.Length, range.Start + VicinityChars + matchText.Length);
+        var window = text.GetText(from, to - from);
+        var best = -1;
+        for (var at = window.IndexOf(matchText, StringComparison.Ordinal); at >= 0; at = window.IndexOf(matchText, at + 1, StringComparison.Ordinal))
+        {
+            var start = from + at;
+            if (Holds(text, start, range, matchText) && (best < 0 || Math.Abs(start - range.Start) < Math.Abs(best - range.Start)))
             {
-                ShowMessage(opened.Error.Message);
-                return;
+                best = start;
             }
         }
 
-        _editor.Session?.Select(new TextSelection(range.Start, range.End));
+        return best < 0 ? null : TextRange.FromBounds(best, best + range.Length);
+    }
+
+    /// <summary>
+    /// Whether a match of <paramref name="range"/>'s length starts at <paramref name="start"/> with <paramref name="matchText"/>:
+    /// it fits in the text, its first units equal the stored prefix, and it is still the recorded length.
+    /// </summary>
+    private static bool Holds(TextSnapshot text, int start, TextRange range, string matchText) =>
+        start >= 0 && start + range.Length <= text.Length && text.GetText(start, matchText.Length) == matchText;
+
+    /// <summary>Lists a staged replacement in the results: a header per file, then each replacement, up to <see cref="MaxPreviewRows"/>.</summary>
+    private void ShowPreview(StagedReplacement preview)
+    {
+        ClearResults();
+        ShowMessage(preview.Summary);
+        var shown = 0;
+        foreach (var file in preview.Files)
+        {
+            if (shown == MaxPreviewRows)
+            {
+                break;
+            }
+
+            Rows.Add(new SearchRow(file.Path, file.Path, null));
+            foreach (var item in file.Items)
+            {
+                if (shown == MaxPreviewRows)
+                {
+                    break;
+                }
+
+                Rows.Add(new SearchRow($"{item.Line + 1}: {Display(item.OriginalText)} -> {Display(item.NewText)}", file.Path, item.Range, TextSearch.BoundedMatchText(item.OriginalText)));
+                shown++;
+            }
+        }
+
+        if (preview.Total > shown)
+        {
+            Rows.Add(new SearchRow($"… {preview.Total - shown} more replacements not listed", null, null));
+        }
+
+        Status.Text = $"Showing {shown} of {preview.Total} replacements.";
+        Refresh();
+    }
+
+    /// <summary>One line for a match's text: line breaks shown as escapes, and cut to <see cref="MaxDisplayChars"/>.</summary>
+    private static string Display(string text)
+    {
+        var line = text.Replace("\r", "\\r", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal);
+        return line.Length <= MaxDisplayChars ? line : line[..MaxDisplayChars] + "…";
     }
 
     private void OnTextPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -453,10 +584,17 @@ internal sealed class SearchPanel : DockPanel
         }
     }
 
+    /// <summary>Discards the current preview; its list goes with it, since those rows are no longer what Apply would replace.</summary>
     private void DropPreview()
     {
-        _preview?.Dispose();
+        if (_preview is null)
+        {
+            return;
+        }
+
+        _preview.Dispose();
         _preview = null;
+        ClearResults();
         Refresh();
     }
 
@@ -480,18 +618,20 @@ internal sealed class SearchPanel : DockPanel
         ApplyButton.IsEnabled = CanApply;
     }
 
-    /// <summary>A staged replacement: either a workspace stage or a document preview, with what Apply needs.</summary>
+    /// <summary>A staged replacement: either a workspace stage or a document preview, with what Apply needs and what the list shows.</summary>
     private sealed class StagedReplacement : IDisposable
     {
         private readonly WorkspaceReplacement? _workspace;
         private readonly Document? _document;
         private readonly DocumentReplacePreview? _documentPreview;
 
-        private StagedReplacement(SearchQuery query, string replacement, string summary, WorkspaceReplacement? workspace, Document? document, DocumentReplacePreview? documentPreview)
+        private StagedReplacement(SearchQuery query, string replacement, string summary, IReadOnlyList<PreviewFile> files, WorkspaceReplacement? workspace, Document? document, DocumentReplacePreview? documentPreview)
         {
             Query = query;
             Replacement = replacement;
             Summary = summary;
+            Files = files;
+            Total = files.Sum(f => f.Items.Count);
             _workspace = workspace;
             _document = document;
             _documentPreview = documentPreview;
@@ -504,11 +644,22 @@ internal sealed class SearchPanel : DockPanel
 
         public string Summary { get; }
 
-        public static StagedReplacement ForWorkspace(SearchQuery query, string replacement, WorkspaceReplacement stage) =>
-            new(query, replacement, $"Preview: {stage.TotalReplacements} replacements in {stage.Files.Count} files. Apply replaces them.", stage, null, null);
+        /// <summary>The replacements per file, in the order Apply would make them.</summary>
+        public IReadOnlyList<PreviewFile> Files { get; }
 
-        public static StagedReplacement ForDocument(SearchQuery query, string replacement, Document document, DocumentReplacePreview preview) =>
-            new(query, replacement, $"Preview: {preview.Preview.Items.Count} replacements in this document. Apply replaces them.", null, document, preview);
+        public int Total { get; }
+
+        public static StagedReplacement ForWorkspace(SearchQuery query, string replacement, WorkspaceReplacement stage, IReadOnlyDictionary<DocumentId, string> paths)
+        {
+            var files = stage.Files.Select(f => new PreviewFile(paths.GetValueOrDefault(f.Id) ?? "(unsaved document)", f.Items)).ToList();
+            return new(query, replacement, $"Preview: {stage.TotalReplacements} replacements in {files.Count} files. Apply replaces them.", files, stage, null, null);
+        }
+
+        public static StagedReplacement ForDocument(SearchQuery query, string replacement, string path, Document document, DocumentReplacePreview preview)
+        {
+            var files = new[] { new PreviewFile(path, preview.Preview.Items) };
+            return new(query, replacement, $"Preview: {preview.Preview.Items.Count} replacements in this document. Apply replaces them.", files, null, document, preview);
+        }
 
         /// <summary>Commits the stage; a stale stage is rolled back and reported as <c>stale_version</c>.</summary>
         public (OperationError? Error, string Summary) Commit()
@@ -530,5 +681,8 @@ internal sealed class SearchPanel : DockPanel
         }
 
         public void Dispose() => _workspace?.Dispose();
+
+        /// <summary>One file's replacements, as the preview lists them.</summary>
+        public sealed record PreviewFile(string Path, IReadOnlyList<ReplacementItem> Items);
     }
 }

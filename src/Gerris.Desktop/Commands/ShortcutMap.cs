@@ -26,6 +26,7 @@ internal sealed class ShortcutMap
         map.Bind(Key.B, command, ShellWindow.ToggleExplorerCommand);
         map.Bind(Key.J, command, ShellWindow.ToggleBottomPanelCommand);
         map.Bind(Key.P, command | KeyModifiers.Shift, ShellWindow.CommandPaletteCommand);
+        map.Bind(Key.F, command | KeyModifiers.Shift, ShellWindow.FindInFilesCommand);
         return map;
     }
 

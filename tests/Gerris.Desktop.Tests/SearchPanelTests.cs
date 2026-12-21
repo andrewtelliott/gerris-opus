@@ -1,7 +1,9 @@
 using Avalonia;
+using Avalonia.Input;
 using Gerris.Core.Documents;
 using Gerris.Core.Text;
 using Gerris.Core.Workspaces;
+using Gerris.Desktop.Commands;
 using Gerris.Desktop.Search;
 using Gerris.Desktop.Shell;
 using Gerris.TestKit;
@@ -142,6 +144,125 @@ public sealed class SearchPanelTests
             Assert.IsFalse(shell.Search.ApplyButton.IsEnabled, "a conflicting preview is discarded");
             Assert.IsTrue(shell.Search.Message.Text!.StartsWith("The text changed", StringComparison.Ordinal));
         });
+    }
+
+    [TestMethod]
+    public void DocumentResult_EditAboveMatch_SelectsMovedMatch()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "needle here\n");
+        WithShell(temp, async (shell, workspace) =>
+        {
+            shell.Tabs.Open("a.txt");
+            shell.Search.Scope.SelectedIndex = (int)SearchScope.Document;
+            shell.Search.Query.Text = "needle";
+            await shell.Search.SearchAsync();
+
+            var document = OpenFile(workspace, "a.txt");
+            Assert.IsTrue(document.ApplyEdits(document.Version, [new TextEdit(TextRange.FromBounds(0, 0), "edit ")]).IsSuccess);
+            shell.Search.Results.SelectedItem = shell.Search.Rows.Single(r => r.Range is not null);
+
+            var session = shell.Editor.Session!;
+            Assert.AreEqual(5, session.Selection.Start, "the match moved five units and is selected where it now is");
+            Assert.AreEqual(11, session.Selection.End);
+        });
+    }
+
+    [TestMethod]
+    public void DocumentResult_TextReplacedAfterSearch_ReportsChangedFileAndSelectsNothing()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "needle here\n");
+        WithShell(temp, async (shell, workspace) =>
+        {
+            shell.Tabs.Open("a.txt");
+            shell.Search.Scope.SelectedIndex = (int)SearchScope.Document;
+            shell.Search.Query.Text = "needle";
+            await shell.Search.SearchAsync();
+
+            var document = OpenFile(workspace, "a.txt");
+            var length = DocumentText(document).Length;
+            Assert.IsTrue(document.ApplyEdits(document.Version, [new TextEdit(TextRange.FromBounds(0, length), "nothing here\n")]).IsSuccess);
+            shell.Search.Results.SelectedItem = shell.Search.Rows.Single(r => r.Range is not null);
+
+            var session = shell.Editor.Session!;
+            Assert.AreEqual("The file changed; search again.", shell.Search.Message.Text);
+            Assert.AreEqual((0, 0), (session.Selection.Start, session.Selection.End), "nothing is selected when the match is gone");
+        });
+    }
+
+    [TestMethod]
+    public void DocumentResult_OtherTabActive_ActivatesRowDocument()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "needle\n");
+        temp.WriteText("b.txt", "other\n");
+        WithShell(temp, async (shell, _) =>
+        {
+            shell.Tabs.Open("a.txt");
+            shell.Search.Scope.SelectedIndex = (int)SearchScope.Document;
+            shell.Search.Query.Text = "needle";
+            await shell.Search.SearchAsync();
+
+            shell.Tabs.Open("b.txt");
+            shell.Search.Results.SelectedItem = shell.Search.Rows.Single(r => r.Range is not null);
+
+            var session = shell.Editor.Session!;
+            Assert.AreEqual("a.txt", shell.Tabs.Active!.Open.Location.Relative.Value);
+            Assert.AreEqual("needle\n", DocumentText(session.Document));
+            Assert.AreEqual((0, 6), (session.Selection.Start, session.Selection.End));
+        });
+    }
+
+    [TestMethod]
+    public void Preview_ListsEachReplacement_RowsMatchStagedEdits()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "needle one\nneedle two\n");
+        temp.WriteText("b.txt", "needle\n");
+        WithShell(temp, async (shell, _) =>
+        {
+            shell.Search.Query.Text = "needle";
+            shell.Search.Replacement.Text = "pin";
+            await shell.Search.PreviewAsync();
+
+            var items = shell.Search.Rows.Where(r => r.Range is not null).ToList();
+            CollectionAssert.AreEqual(new[] { "1: needle -> pin", "2: needle -> pin", "1: needle -> pin" }, items.Select(r => r.Text).ToArray());
+            CollectionAssert.AreEqual(new[] { "a.txt", "a.txt", "b.txt" }, items.Select(r => r.Path).ToArray());
+            Assert.IsTrue(items.All(r => r.MatchText == "needle"), "each row carries the text it replaces");
+            Assert.AreEqual(2, shell.Search.Rows.Count(r => r.Range is null), "one header per file");
+
+            shell.Search.Results.SelectedItem = items[1];
+            var session = shell.Editor.Session!;
+            Assert.AreEqual("a.txt", shell.Tabs.Active!.Open.Location.Relative.Value);
+            Assert.AreEqual((11, 17), (session.Selection.Start, session.Selection.End), "a preview row opens at its replacement");
+        });
+    }
+
+    [TestMethod]
+    public void Preview_ManyReplacements_ListsBoundedRowsAndCountsTheRest()
+    {
+        using var temp = TempWorkspace.Create();
+        const int extra = 5;
+        temp.WriteText("a.txt", string.Concat(Enumerable.Repeat("needle\n", SearchPanel.MaxPreviewRows + extra)));
+        WithShell(temp, async (shell, _) =>
+        {
+            shell.Search.Query.Text = "needle";
+            shell.Search.Replacement.Text = "pin";
+            await shell.Search.PreviewAsync();
+
+            Assert.AreEqual(SearchPanel.MaxPreviewRows, shell.Search.Rows.Count(r => r.Range is not null));
+            Assert.AreEqual($"… {extra} more replacements not listed", shell.Search.Rows[^1].Text);
+            Assert.AreEqual($"Showing {SearchPanel.MaxPreviewRows} of {SearchPanel.MaxPreviewRows + extra} replacements.", shell.Search.Status.Text);
+        });
+    }
+
+    [TestMethod]
+    public void ShortcutMap_CommandShiftF_BindsFindInFiles()
+    {
+        var map = ShortcutMap.Defaults(KeyModifiers.Meta);
+
+        Assert.AreEqual(ShellWindow.FindInFilesCommand, map.CommandFor(Key.F, KeyModifiers.Meta | KeyModifiers.Shift));
     }
 
     /// <summary>Runs <paramref name="body"/> on the UI thread with the main window shown in front of a workspace on <paramref name="temp"/>.</summary>
