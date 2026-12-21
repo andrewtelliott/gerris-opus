@@ -10,6 +10,7 @@ using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Desktop.Editing;
+using Gerris.Desktop.Search;
 using Gerris.Engine;
 
 namespace Gerris.Desktop.Shell;
@@ -51,9 +52,10 @@ internal sealed class ShellWindow : Window
 
         ExplorerPane = Region("ExplorerPane", "EXPLORER", _workspaceLabel);
         Tabs = new EditorTabs(engine, Editor);
+        Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
         DockPanel.SetDock(Tabs, Dock.Top);
         EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
-        BottomPanel = Region("BottomPanel", "OUTPUT", new Panel());
+        BottomPanel = Region("BottomPanel", "SEARCH", new ContentControl { Name = "BottomPanelContent", Content = Search });
 
         // The sashes lie over the edge of the pane they resize, so the regions stay directly adjacent.
         ExplorerSash = new GridSplitter
@@ -108,6 +110,9 @@ internal sealed class ShellWindow : Window
     public EditorTabs Tabs { get; }
 
     public CodeEditor Editor { get; } = new();
+
+    /// <summary>The bottom panel's body; the search panel fills it until another tab of the panel needs it.</summary>
+    public SearchPanel Search { get; }
 
     public Control BottomPanel { get; }
 
