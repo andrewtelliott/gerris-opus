@@ -59,6 +59,9 @@ public static class GitHooks
 
     private static readonly Regex GpgProgramKey = new("^gpg(\\..+)?\\.program$", RegexOptions.CultureInvariant);
 
+    /// <summary>Bound on remembered config scans; when reached the cache is dropped and the next call rescans.</summary>
+    public const int MaxCachedScans = 64;
+
     private static readonly ConcurrentDictionary<string, DriverScan> Scans = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -140,6 +143,11 @@ public static class GitHooks
         if (!scan.IsSuccess)
         {
             return OperationResult<IReadOnlyList<string>>.Failure(scan.Error);
+        }
+
+        if (Scans.Count >= MaxCachedScans)
+        {
+            Scans.Clear();
         }
 
         Scans[cacheKey] = scan.Value;
