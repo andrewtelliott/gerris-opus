@@ -20,6 +20,7 @@ internal sealed class TerminalPanel : Grid
     private readonly TerminalService _service;
     private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal };
     private readonly TextBlock _status = new() { Name = "Status", Margin = new Thickness(12, 2), FontSize = 11 };
+    private TerminalSession? _shown;
 
     public TerminalPanel(TerminalService service, ITextClipboard clipboard)
     {
@@ -87,9 +88,14 @@ internal sealed class TerminalPanel : Grid
             _tabs.Children.Add(Tab(info));
         }
 
+        var previous = _shown;
+        _shown = selected;
         Display.Session = selected;
         _status.Text = selected is null ? "No terminal. Press + to start a shell." : string.Empty;
-        if (selected is not null)
+
+        // Focus follows a new selection the user made (or created). It does not follow a repaint that leaves the
+        // selection alone (an agent starting a shell), nor the fallback after the shown session was closed.
+        if (selected is not null && !ReferenceEquals(selected, previous) && previous?.State != TerminalState.Closed)
         {
             Display.Focus();
         }

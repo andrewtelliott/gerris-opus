@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using Gerris.Core.Commands;
 using Gerris.Core.Workspaces;
 using Gerris.Debugging;
+using Gerris.Desktop.Git;
 using Gerris.Engine;
 
 namespace Gerris.Desktop.Debugging;
@@ -23,6 +24,7 @@ internal sealed class DebugToolbar : StackPanel
     private readonly Button _trust = new() { Content = "Trust Workspace", IsVisible = false };
     private DebugSession? _watched;
     private Task _starting = Task.CompletedTask;
+    private Task _trusting = Task.CompletedTask;
 
     /// <summary>Creates the toolbar and follows the engine's debug sessions until <see cref="Detach"/>.</summary>
     public DebugToolbar(GerrisEngine engine)
@@ -44,7 +46,7 @@ internal sealed class DebugToolbar : StackPanel
         _configurations.SelectionChanged += (_, _) => _start.IsEnabled = _configurations.SelectedItem is string;
         _start.Click += (_, _) => _starting = StartSelectedAsync();
         _engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
-        _trust.Click += (_, _) => TrustWorkspace();
+        _trust.Click += (_, _) => _trusting = TrustWorkspaceAsync();
         Children.Add(_configurations);
         Children.Add(_start);
         Children.Add(_trust);
@@ -57,6 +59,9 @@ internal sealed class DebugToolbar : StackPanel
 
     /// <summary>The start the Start button began most recently; completes when that start has finished and shown its result.</summary>
     internal Task Starting => _starting;
+
+    /// <summary>The task of the latest Trust click; completes when the trust command has answered.</summary>
+    internal Task Trusting => _trusting;
 
     /// <summary>The run-control actions, in toolbar order.</summary>
     internal enum DebugAction
@@ -172,18 +177,15 @@ internal sealed class DebugToolbar : StackPanel
             && details.TryGetValue("reason", out var reason) && reason == "workspace_untrusted";
     }
 
-    /// <summary>Grants trust to the open workspace. A user action only: no command exposes it, so MCP cannot grant trust.</summary>
-    private void TrustWorkspace()
+    /// <summary>
+    /// Grants trust through the shared <see cref="GitPanel.TrustFolderCommand"/>, the one UI-only trust action, so the
+    /// Git panel and this button agree on what trusting means. Not exposed to MCP.
+    /// </summary>
+    private async Task TrustWorkspaceAsync()
     {
-        var root = _engine.Workspaces.Current?.Root;
-        if (root is null || _engine.Trust is null)
-        {
-            return;
-        }
-
-        var granted = _engine.Trust.Grant(root);
-        _trust.IsVisible = !granted.IsSuccess;
-        _message.Text = granted.IsSuccess ? "Workspace trusted. Press Start again." : granted.Error.Message;
+        var result = await _engine.Commands.InvokeAsync(GitPanel.TrustFolderCommand, null, CommandContext.Desktop, CancellationToken.None);
+        _trust.IsVisible = !result.IsSuccess;
+        _message.Text = result.IsSuccess ? "Workspace trusted. Press Start again." : result.Error.Message;
     }
 
     // Session events arrive on the adapter's read loop, so every change is handed to the UI thread first.

@@ -9,6 +9,23 @@ using Gerris.TestKit;
 
 namespace Gerris.Desktop.Tests;
 
+/// <summary>Answers the next <paramref name="count"/> requests whatever their command, in arrival order, and returns them.</summary>
+internal static class FakeDebugAdapterExtensions
+{
+    public static async Task<List<FakeRequest>> ServeAsync(this FakeDebugAdapter adapter, int count, Func<FakeRequest, string> body)
+    {
+        var served = new List<FakeRequest>();
+        for (var i = 0; i < count; i++)
+        {
+            var request = await adapter.ReceiveAsync();
+            served.Add(request);
+            await adapter.RespondAsync(request, body(request));
+        }
+
+        return served;
+    }
+}
+
 /// <summary>Shared arrangement for session tests against <see cref="FakeDebugAdapter"/>.</summary>
 internal static class DebugTestHarness
 {

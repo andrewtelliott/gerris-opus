@@ -7,8 +7,9 @@
     <ProjectReference Include="..\..\src\Gerris.Desktop\Gerris.Desktop.csproj" />
     <ProjectReference Include="..\Gerris.TestKit\Gerris.TestKit.csproj" />
   </ItemGroup>
-  <!-- The debug adapter fake the Debugging and Mcp tests share; the Desktop tests play the same adapter side. -->
   <ItemGroup>
-    <Compile Include="..\Gerris.Debugging.Tests\FakeDebugAdapter.cs" Link="Shared\FakeDebugAdapter.cs" />
+    <!-- In-repo fake debug adapter and live-session helpers, shared with the MCP debug tests. -->
+    <Compile Include="..\Gerris.Debugging.Tests\FakeDebugAdapter.cs" Link="FakeDebugAdapter.cs" />
+    <Compile Include="..\Gerris.Mcp.Tests\LiveDebugFixture.cs" Link="LiveDebugFixture.cs" />
   </ItemGroup>
 </Project>

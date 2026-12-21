@@ -33,11 +33,14 @@ public static class McpToolTable
             .. SystemTools.Registrations,
             .. OperationTools.Registrations,
             .. ProjectTools.Registrations,
+            .. LanguageProviderTools.Registrations,
             .. BuildTools.Registrations,
             .. RunTools.Registrations,
+            .. TerminalTools.Registrations,
             .. TestTools.Registrations,
             .. DebugInspectTools.Registrations,
             .. DebugSessionTools.Registrations,
             .. DebugStepTools.Registrations,
+            .. DebugEventTools.Registrations,
         ], redactor);
 }

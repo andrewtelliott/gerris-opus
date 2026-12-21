@@ -155,6 +155,7 @@ public sealed class DebugToolbarTests
             Assert.IsTrue(trust.IsVisible);
 
             Click(trust);
+            await shell.Toolbar.Trusting;
 
             Assert.IsFalse(trust.IsVisible);
             Assert.AreEqual("Workspace trusted. Press Start again.", Message(shell));

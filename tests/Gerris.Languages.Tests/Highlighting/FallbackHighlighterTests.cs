@@ -57,7 +57,9 @@ public sealed class FallbackHighlighterTests
     [TestMethod]
     public void TokenizeLine_LanguageWithoutTreeSitterGrammar_YieldsKeywordStringAndCommentSpans()
     {
-        var highlighter = new FallbackHighlighter(new GrammarStore());
+        // The default 500 ms line limit is wall-clock: a loaded machine cuts a line short and colours nothing. This test
+        // asserts colours, not timing, so it gets a limit no load reaches.
+        var highlighter = new FallbackHighlighter(new GrammarStore(), TimeSpan.FromSeconds(30));
         var selection = highlighter.Select(Shipped.Detect("build/Dockerfile"));
         Assert.AreEqual(HighlightEngine.TextMate, selection.Engine, $"{selection.Reason}");
         FallbackLineState? state = null;

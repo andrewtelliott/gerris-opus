@@ -37,7 +37,9 @@ internal static class ExecutionTools
             return McpResults.Failure(service.Error);
         }
 
-        var started = service.Value.StartDeclared(configurationId);
+        var started = declared.Console == ExecutionConsole.IntegratedTerminal
+            ? service.Value.StartDeclaredInTerminal(configurationId, call.Session.Engine.Terminals)
+            : service.Value.StartDeclared(configurationId);
         if (!started.IsSuccess)
         {
             return started.Error.Code == ErrorCodes.PermissionDenied

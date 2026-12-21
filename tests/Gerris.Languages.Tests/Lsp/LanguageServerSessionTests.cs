@@ -249,6 +249,68 @@ public sealed class LanguageServerSessionTests
         Assert.IsTrue(session.IsRunning);
     }
 
+    [TestMethod]
+    public async Task RestartAsync_RunningServer_StopsOldProcessAndReopensDocumentOnNewOne()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var harness = new Harness(2);
+        await using var session = harness.Session(root);
+        var ready = session.ReadyAsync(NewDocument("a"), PathOf(workspace), CancellationToken.None);
+        await Handshake(harness.Servers[0], opened: true);
+        Assert.IsTrue((await ready.WaitAsync(Patience)).IsSuccess);
+
+        var restarted = session.RestartAsync();
+        await harness.Released[0].Task.WaitAsync(Patience);
+        await Handshake(harness.Servers[1], opened: true);
+
+        Assert.IsTrue((await restarted.WaitAsync(Patience)).IsSuccess);
+        Assert.IsTrue(session.IsRunning);
+        Assert.IsNull(session.Failure);
+    }
+
+    [TestMethod]
+    public async Task RestartAsync_RequestInFlight_FailsCancelledWithCauseRestarted()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var harness = new Harness(2);
+        await using var session = harness.Session(root);
+        var ready = session.ReadyAsync(NewDocument("a"), PathOf(workspace), CancellationToken.None);
+        await Handshake(harness.Servers[0], opened: true);
+        var client = (await ready.WaitAsync(Patience)).Value!;
+
+        var pending = client.RequestAsync("textDocument/hover");
+        Assert.AreEqual("textDocument/hover", (await harness.Servers[0].ReceiveAsync()).Method);
+        var restarted = session.RestartAsync();
+
+        var failed = (await pending.WaitAsync(Patience)).Error!;
+        Assert.AreEqual(ErrorCodes.Cancelled, failed.Code);
+        Assert.AreEqual("restarted", failed.Details!["cause"]);
+        await harness.Released[0].Task.WaitAsync(Patience);
+        await Handshake(harness.Servers[1], opened: true);
+        Assert.IsTrue((await restarted.WaitAsync(Patience)).IsSuccess);
+    }
+
+    [TestMethod]
+    public async Task RestartAsync_NewServerCannotStart_ReturnsStartErrorAndRecordsIt()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var harness = new Harness(1);
+        await using var session = harness.Session(root);
+        var ready = session.ReadyAsync(NewDocument("a"), PathOf(workspace), CancellationToken.None);
+        await Handshake(harness.Servers[0], opened: true);
+        Assert.IsTrue((await ready.WaitAsync(Patience)).IsSuccess);
+
+        var restarted = session.RestartAsync();
+        await harness.Released[0].Task.WaitAsync(Patience);
+
+        Assert.AreEqual(ErrorCodes.ProviderUnavailable, (await restarted.WaitAsync(Patience)).Error!.Code);
+        Assert.IsFalse(session.IsRunning);
+        Assert.IsNotNull(session.Failure);
+    }
+
     private static async Task<ReceivedMessage> Handshake(FakeLanguageServer fake, bool opened)
     {
         var init = await fake.ReceiveAsync();
@@ -284,7 +346,7 @@ public sealed class LanguageServerSessionTests
                 Servers[i] = new FakeLanguageServer(server);
                 var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 Released[i] = released;
-                _connections[i] = new LanguageServerSession.ServerConnection(client.Input, client.Output, () => released.TrySetResult());
+                _connections[i] = new LanguageServerSession.ServerConnection(client.Input, client.Output, () => released.TrySetResult(), () => released.TrySetResult());
             }
         }
 

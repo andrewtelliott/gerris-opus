@@ -52,7 +52,8 @@ internal static class NavigationTools
         }
 
         var list = located.Value!;
-        var page = McpPaging.Items(list.Locations, list.Version.ToString(CultureInfo.InvariantCulture), args.Cursor, NavigationJsonContext.Default.NavigationLocation);
+        var items = list.Locations.Select(location => new NavigationItem(location.Path, location.IsExternal, location.Start, location.End)).ToList();
+        var page = McpPaging.Items(items, list.Version.ToString(CultureInfo.InvariantCulture), args.Cursor, NavigationJsonContext.Default.NavigationItem);
         if (!page.IsSuccess)
         {
             return McpResults.Failure(page.Error);
