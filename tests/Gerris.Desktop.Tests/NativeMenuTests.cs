@@ -19,7 +19,7 @@ public sealed class NativeMenuTests
     [TestMethod]
     public void Entries_OnMacCommandKey_GesturesUseMetaAndNotControl()
     {
-        var entries = EntriesWithEveryLayoutCommand(KeyModifiers.Meta);
+        var entries = EntriesWithEveryLayoutCommand(KeyModifiers.Meta, macOS: true);
 
         AssertGesture(entries, ShellWindow.SaveFileCommand, Key.S, KeyModifiers.Meta);
         AssertGesture(entries, ShellWindow.QuitCommand, Key.Q, KeyModifiers.Meta);
@@ -32,7 +32,7 @@ public sealed class NativeMenuTests
     [TestMethod]
     public void Entries_OnWindowsControlKey_GesturesUseControlAndNotMeta()
     {
-        var entries = EntriesWithEveryLayoutCommand(KeyModifiers.Control);
+        var entries = EntriesWithEveryLayoutCommand(KeyModifiers.Control, macOS: false);
 
         AssertGesture(entries, ShellWindow.SaveFileCommand, Key.S, KeyModifiers.Control);
         AssertGesture(entries, ShellWindow.QuitCommand, Key.Q, KeyModifiers.Control);
@@ -41,12 +41,31 @@ public sealed class NativeMenuTests
     }
 
     [TestMethod]
+    public void Entries_OnMac_QuitIsOnlyInTheApplicationMenu()
+    {
+        var entries = EntriesWithEveryLayoutCommand(KeyModifiers.Meta, macOS: true);
+
+        var quit = entries.Where(entry => entry.CommandId == ShellWindow.QuitCommand).ToList();
+        Assert.AreEqual(1, quit.Count, "Quit appears once");
+        Assert.AreEqual(NativeMenuBuilder.ApplicationMenu, quit[0].Menu);
+    }
+
+    [TestMethod]
+    public void Entries_OnWindows_QuitIsInFileMenu()
+    {
+        var entries = EntriesWithEveryLayoutCommand(KeyModifiers.Control, macOS: false);
+
+        var quit = entries.Single(entry => entry.CommandId == ShellWindow.QuitCommand);
+        Assert.AreEqual("File", quit.Menu);
+    }
+
+    [TestMethod]
     public void Entries_UnregisteredLayoutCommand_IsLeftOut()
     {
         var registry = new CommandRegistry();
         registry.Register(new CommandDescriptor(ShellWindow.SaveFileCommand, "Save File", "File", null, UiOnly: true), NoOp);
 
-        var entries = NativeMenuBuilder.Entries(registry, ShortcutMap.Defaults(KeyModifiers.Meta));
+        var entries = NativeMenuBuilder.Entries(registry, ShortcutMap.Defaults(KeyModifiers.Meta), macOS: false);
 
         var entry = entries.Single();
         Assert.AreEqual(ShellWindow.SaveFileCommand, entry.CommandId);
@@ -57,20 +76,23 @@ public sealed class NativeMenuTests
     [TestMethod]
     public void Entries_EveryLayoutCommandRegistered_EachCommandAndGestureAppearsOnce()
     {
-        var entries = EntriesWithEveryLayoutCommand(KeyModifiers.Meta);
+        foreach (var macOS in new[] { true, false })
+        {
+            var entries = EntriesWithEveryLayoutCommand(KeyModifiers.Meta, macOS);
 
-        var expected = NativeMenuBuilder.Layout.Sum(section => section.Commands.Length);
-        Assert.AreEqual(expected, entries.Count);
-        Assert.AreEqual(entries.Count, entries.Select(entry => entry.CommandId).Distinct().Count(), "no command appears twice");
-        var gestures = entries.Where(entry => entry.Gesture is not null).Select(entry => entry.Gesture!).ToList();
-        Assert.AreEqual(gestures.Count, gestures.Select(g => (g.Key, g.KeyModifiers)).Distinct().Count(), "no gesture appears twice");
+            var expected = NativeMenuBuilder.Layout(macOS).Sum(section => section.Commands.Length);
+            Assert.AreEqual(expected, entries.Count);
+            Assert.AreEqual(entries.Count, entries.Select(entry => entry.CommandId).Distinct().Count(), "no command appears twice");
+            var gestures = entries.Where(entry => entry.Gesture is not null).Select(entry => entry.Gesture!).ToList();
+            Assert.AreEqual(gestures.Count, gestures.Select(g => (g.Key, g.KeyModifiers)).Distinct().Count(), "no gesture appears twice");
+        }
     }
 
     [TestMethod]
     public void Entries_NullArguments_Throw()
     {
-        Assert.ThrowsExactly<ArgumentNullException>(() => NativeMenuBuilder.Entries(null!, ShortcutMap.Defaults(KeyModifiers.Meta)));
-        Assert.ThrowsExactly<ArgumentNullException>(() => NativeMenuBuilder.Entries(new CommandRegistry(), null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => NativeMenuBuilder.Entries(null!, ShortcutMap.Defaults(KeyModifiers.Meta), macOS: true));
+        Assert.ThrowsExactly<ArgumentNullException>(() => NativeMenuBuilder.Entries(new CommandRegistry(), null!, macOS: true));
     }
 
     [TestMethod]
@@ -82,7 +104,7 @@ public sealed class NativeMenuTests
             using var engine = app.Engine;
             var shell = ShellTesting.Launch(app);
 
-            var expected = NativeMenuBuilder.Layout.Sum(section => section.Commands.Length);
+            var expected = NativeMenuBuilder.Layout(OperatingSystem.IsMacOS()).Sum(section => section.Commands.Length);
             Assert.AreEqual(expected, shell.MenuEntries.Count, "every layout command is registered by the shell");
             foreach (var entry in shell.MenuEntries)
             {
@@ -94,6 +116,53 @@ public sealed class NativeMenuTests
             Assert.AreEqual(shell.MenuEntries.Count, shell.MenuEntries.Select(e => e.CommandId).Distinct().Count());
             var gestures = shell.MenuEntries.Where(e => e.Gesture is not null).Select(e => e.Gesture!).ToList();
             Assert.AreEqual(gestures.Count, gestures.Select(g => (g.Key, g.KeyModifiers)).Distinct().Count());
+            shell.Close();
+        });
+    }
+
+    [TestMethod]
+    public void ShellMenu_SaveAndCloseTab_EnabledOnlyWithAnActiveTab()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "alpha");
+        UiSession.Run(() =>
+        {
+            var app = (App)Application.Current!;
+            using var engine = app.Engine;
+            var shell = app.CreateMainWindow(new FakeShellDialogs());
+            shell.Show();
+            ShellTesting.Settle(shell);
+            Assert.IsTrue(engine.Workspaces.Open(temp.Root, watch: false).IsSuccess);
+
+            Assert.IsFalse(shell.IsMenuEnabled(ShellWindow.SaveFileCommand));
+            Assert.IsFalse(shell.IsMenuEnabled(ShellWindow.SaveFileAsCommand));
+            Assert.IsFalse(shell.IsMenuEnabled(ShellWindow.CloseTabCommand));
+            shell.Tabs.Open("a.txt");
+            Assert.IsTrue(shell.IsMenuEnabled(ShellWindow.SaveFileCommand));
+            Assert.IsTrue(shell.IsMenuEnabled(ShellWindow.SaveFileAsCommand));
+            Assert.IsTrue(shell.IsMenuEnabled(ShellWindow.CloseTabCommand));
+            shell.Close();
+        });
+    }
+
+    [TestMethod]
+    public void ShellMenu_SaveAll_EnabledOnlyWhenADocumentIsDirty()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "alpha");
+        UiSession.Run(() =>
+        {
+            var app = (App)Application.Current!;
+            using var engine = app.Engine;
+            var shell = app.CreateMainWindow(new FakeShellDialogs());
+            shell.Show();
+            ShellTesting.Settle(shell);
+            Assert.IsTrue(engine.Workspaces.Open(temp.Root, watch: false).IsSuccess);
+            var tab = shell.Tabs.Open("a.txt").Value;
+
+            Assert.IsFalse(shell.IsMenuEnabled(ShellWindow.SaveAllCommand), "a clean tab has nothing to save");
+            MakeDirty(tab.Document);
+            Assert.IsTrue(shell.IsMenuEnabled(ShellWindow.SaveAllCommand));
             shell.Close();
         });
     }
@@ -128,10 +197,10 @@ public sealed class NativeMenuTests
     private static ValueTask<OperationResult<JsonElement?>> NoOp(CommandContext context, JsonElement? arguments, CancellationToken cancellationToken) =>
         ValueTask.FromResult(OperationResult<JsonElement?>.Success(null));
 
-    private static List<MenuEntry> EntriesWithEveryLayoutCommand(KeyModifiers command)
+    private static List<MenuEntry> EntriesWithEveryLayoutCommand(KeyModifiers command, bool macOS)
     {
         var registry = new CommandRegistry();
-        foreach (var (_, commands) in NativeMenuBuilder.Layout)
+        foreach (var (_, commands) in NativeMenuBuilder.Layout(macOS))
         {
             foreach (var id in commands)
             {
@@ -139,7 +208,7 @@ public sealed class NativeMenuTests
             }
         }
 
-        return NativeMenuBuilder.Entries(registry, ShortcutMap.Defaults(command)).ToList();
+        return NativeMenuBuilder.Entries(registry, ShortcutMap.Defaults(command), macOS).ToList();
     }
 
     private static void AssertGesture(IReadOnlyList<MenuEntry> entries, string commandId, Key key, KeyModifiers modifiers)
