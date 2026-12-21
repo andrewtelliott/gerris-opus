@@ -149,6 +149,18 @@ public sealed class TerminalSession
     }
 
     /// <summary>
+    /// Interrupts the program in the foreground, as Ctrl+C does: sends the ETX byte, which the terminal's line discipline
+    /// turns into SIGINT for the terminal's foreground process group. The shell that owns the terminal survives unless it is
+    /// itself in the foreground; a program that turned signal keys off receives the byte as input, as in any terminal.
+    /// Same failures as <see cref="Write(ReadOnlySpan{byte})"/>.
+    /// </summary>
+    public OperationResult<Unit> Interrupt()
+    {
+        ReadOnlySpan<byte> etx = [0x03];
+        return Write(etx);
+    }
+
+    /// <summary>
     /// Output lines with sequence &gt; <paramref name="afterSequence"/> (0 reads from the oldest retained line), at
     /// most <paramref name="maxLines"/> lines and <paramref name="maxBytes"/> UTF-8 bytes (one line is always
     /// returned if any exists). Continue with the page's <c>NextCursor</c>; <c>MissedLines</c> and <c>Truncated</c>

@@ -126,12 +126,12 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [~] G-099. Implement lazy grammar loading and disposal. Validation: Test: unused grammar not loaded; repeated requests share handle; close releases unused resources. — Evidence: `docs/evidence/G-099.md`
 - [~] G-100. Implement initial Tree-sitter parsing. Validation: Test: fixture produces expected root and child node types; native handle disposed. — Evidence: `docs/evidence/G-100.md`
 - [~] G-101. Implement incremental Tree-sitter updates. Validation: Test: edit tree and compare result with fresh parse across randomized edits. — Evidence: `docs/evidence/G-101.md`
-- [ ] G-102. Implement syntax parse scheduling and cancellation. Validation: Test: stale parse result cannot replace newer version; UI thread not blocked.
+- [x] G-102. Implement syntax parse scheduling and cancellation. Validation: Test: stale parse result cannot replace newer version; UI thread not blocked. — Evidence: `docs/evidence/G-102.md`
 - [x] G-103. Implement bounded syntax query execution. Validation: Test: known query returns captures, invalid query errors, limit/cancellation enforced. — Evidence: `docs/evidence/G-103.md`
 - [x] G-104. Implement syntax tree/node projection to compact DTOs. Validation: Test: IDs scoped to version, child/parent lookup and range correct; stale ID rejected. — Evidence: `docs/evidence/G-104.md`
-- [ ] G-105. Implement syntax error and comment extraction. Validation: Test: malformed code and comment fixture yield expected ranges.
-- [ ] G-106. Implement token highlighting from grammar queries. Validation: Test: keywords, strings and comments map to palette categories and correct spans.
-- [ ] G-107. Implement incremental visible-range highlighting. Validation: Test: edited viewport updates without rebuilding full token list; stale results discarded.
+- [x] G-105. Implement syntax error and comment extraction. Validation: Test: malformed code and comment fixture yield expected ranges. — Evidence: `docs/evidence/G-105.md`
+- [x] G-106. Implement token highlighting from grammar queries. Validation: Test: keywords, strings and comments map to palette categories and correct spans. — Evidence: `docs/evidence/G-106.md`
+- [x] G-107. Implement incremental visible-range highlighting. Validation: Test: edited viewport updates without rebuilding full token list; stale results discarded. — Evidence: `docs/evidence/G-107.md`
 - [x] G-108. Implement mixed-language injection ranges. Validation: Test: HTML script/style and Razor embedded spans routed to appropriate grammar without overlap corruption. — Evidence: `docs/evidence/G-108.md`
 - [x] G-109. Implement embedded coordinate mapping. Validation: Test: host-to-projected range round trip including Unicode and multiline Razor blocks. — Evidence: `docs/evidence/G-109.md`
 - [~] G-110. Implement fallback syntax coloring for unavailable grammars. Validation: Test: TextMate or plain fallback selected; no crash on missing grammar. — Evidence: `docs/evidence/G-110.md`
@@ -143,16 +143,16 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-116. Implement LSP document open/close synchronization. Validation: Test: open once, close once, send current unsaved text.
 - [ ] G-117. Implement LSP incremental change synchronization. Validation: Test: changes use negotiated position encoding and ordered versions; full-sync fallback supported.
 - [ ] G-118. Implement LSP save and watched-file notifications. Validation: Test: fake server receives configured save and file change events.
-- [ ] G-119. Implement completion requests and result normalization. Validation: Test: list/item forms, incomplete responses and text edit ranges parsed correctly.
-- [ ] G-120. Implement completion application. Validation: Test: version-checked insertion and additional text edits apply atomically; stale completion rejected.
+- [x] G-119. Implement completion requests and result normalization. Validation: Test: list/item forms, incomplete responses and text edit ranges parsed correctly. — Evidence: `docs/evidence/G-119.md`
+- [x] G-120. Implement completion application. Validation: Test: version-checked insertion and additional text edits apply atomically; stale completion rejected. — Evidence: `docs/evidence/G-120.md`
 - [ ] G-121. Implement completion popup and keyboard selection. Validation: UI test: selecting item inserts correct text; typing cancels obsolete popup.
 - [ ] G-122. Implement hover information. Validation: Test: markup normalized safely; stale results discarded; UI shows result at correct position.
 - [ ] G-123. Implement signature help. Validation: Test: active signature/parameter indexes preserved; unsupported server returns capability error.
 - [ ] G-124. Implement diagnostics collection by document and provider. Validation: Test: replace stale diagnostics, deduplicate and clear on close; versioned results validated.
 - [ ] G-125. Implement diagnostics panel and navigation. Validation: UI test: selecting diagnostic navigates to exact range; severity filter works.
-- [ ] G-126. Implement definition and declaration lookup. Validation: Test: location and location-link responses normalized; navigation handles external locations according to policy.
-- [ ] G-127. Implement implementation and type definition lookup. Validation: Test: provider capabilities gate requests; returned locations normalized.
-- [ ] G-128. Implement find references. Validation: Test: include-declaration option forwarded; results paginated and navigate correctly.
+- [x] G-126. Implement definition and declaration lookup. Validation: Test: location and location-link responses normalized; navigation handles external locations according to policy. — Evidence: `docs/evidence/G-126.md`
+- [x] G-127. Implement implementation and type definition lookup. Validation: Test: provider capabilities gate requests; returned locations normalized. — Evidence: `docs/evidence/G-127.md`
+- [x] G-128. Implement find references. Validation: Test: include-declaration option forwarded; results paginated and navigate correctly. — Evidence: `docs/evidence/G-128.md`
 - [ ] G-129. Implement document symbols and workspace symbol search. Validation: Test: flat/hierarchical symbols normalized; cancellation and paging work.
 - [ ] G-130. Implement language provider failure reporting and restart. Validation: Test: unexpected exit clears pending requests, marks status and restart restores documents.
 - [ ] G-131. Implement Razor provider synchronization and mixed-language completion routing. Validation: Integration: C# expression, HTML attribute and Razor directive completions with actual provider.
@@ -273,11 +273,11 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-246. Expose MCP workspace tree and metadata tools: get_workspace_tree, list_files, get_file_info. Validation: Integration: query fixture with pagination and exclusion; traversal attempts denied.
 - [ ] G-247. Expose MCP file creation tools: create_file, create_directory. Validation: Integration: files created through MCP appear in workspace explorer; collisions and escaped paths denied.
 - [ ] G-248. Expose MCP file mutation tools: rename_path, move_path, copy_path, delete_path. Validation: Integration: operations update same registry; dirty files and recursive deletion protected.
-- [ ] G-249. Expose MCP document lifecycle tools: open_document, close_document, list_open_documents, get_document_info. Validation: Integration: UI-opened unsaved document returned by MCP and vice versa; close honors dirty policy.
-- [ ] G-250. Expose MCP document read tools: read_document, read_document_range, get_document_version. Validation: Integration: unsaved Unicode text and version returned; range/paging and read permission enforced.
-- [ ] G-251. Expose MCP document edit tools: apply_edits, replace_document, undo_edit, redo_edit. Validation: Integration: valid edit visible in UI; stale edit rejected; undo/redo use shared history.
-- [ ] G-252. Expose MCP document persistence tools: save_document, save_all_documents, reload_document. Validation: Integration: write permissions enforced; external conflicts preserve data; save writes expected text.
-- [ ] G-253. Expose MCP document diff tools: get_unsaved_changes, get_document_diff. Validation: Integration: diff matches saved vs current text and returns bounded output.
+- [x] G-249. Expose MCP document lifecycle tools: open_document, close_document, list_open_documents, get_document_info. Validation: Integration: UI-opened unsaved document returned by MCP and vice versa; close honors dirty policy. — Evidence: `docs/evidence/G-249.md`
+- [x] G-250. Expose MCP document read tools: read_document, read_document_range, get_document_version. Validation: Integration: unsaved Unicode text and version returned; range/paging and read permission enforced. — Evidence: `docs/evidence/G-250.md`
+- [x] G-251. Expose MCP document edit tools: apply_edits, replace_document, undo_edit, redo_edit. Validation: Integration: valid edit visible in UI; stale edit rejected; undo/redo use shared history. — Evidence: `docs/evidence/G-251.md`
+- [x] G-252. Expose MCP document persistence tools: save_document, save_all_documents, reload_document. Validation: Integration: write permissions enforced; external conflicts preserve data; save writes expected text. — Evidence: `docs/evidence/G-252.md`
+- [x] G-253. Expose MCP document diff tools: get_unsaved_changes, get_document_diff. Validation: Integration: diff matches saved vs current text and returns bounded output. — Evidence: `docs/evidence/G-253.md`
 - [ ] G-254. Expose MCP search tools: search_document, search_workspace, find_files. Validation: Integration: literal/regex/exclusions/paging return same results as desktop search.
 - [ ] G-255. Expose MCP replace tools: preview_replacement, replace_in_document, replace_in_workspace. Validation: Integration: preview nonmutating; stale preview rejected; authorized replacement uses shared transaction.
 - [ ] G-256. Expose MCP syntax tree tools: get_syntax_tree, get_syntax_node, get_enclosing_node, get_parent_node, get_child_nodes. Validation: Integration: tree/node version and ranges match live buffer; stale node IDs rejected.
