@@ -299,6 +299,33 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
         return deleted;
     }
 
+    /// <summary>
+    /// True when removing or moving the entry at <paramref name="path"/> would take repository history with it: the
+    /// workspace root, or a directory whose subtree holds a `.git` directory. Links are not followed.
+    /// </summary>
+    public OperationResult<bool> HoldsRepositoryHistory(string path)
+    {
+        var target = root.ResolveEntry(path);
+        if (!target.IsSuccess)
+        {
+            return OperationResult<bool>.Failure(target.Error);
+        }
+
+        if (target.Value.Relative.IsRoot)
+        {
+            return OperationResult<bool>.Success(true);
+        }
+
+        var full = target.Value.Absolute.Value;
+        if (!Directory.Exists(full) || new FileInfo(full).LinkTarget is not null)
+        {
+            return OperationResult<bool>.Success(false);
+        }
+
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        return OperationResult<bool>.Success(Directory.EnumerateDirectories(full, "*", options).Any(d => WorkspacePath.IsGitMetadataName(Path.GetFileName(d))));
+    }
+
     private static void CopyEntry(string source, string target)
     {
         var link = new FileInfo(source).LinkTarget;
