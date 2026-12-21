@@ -81,6 +81,7 @@ public sealed class GerrisEngine : IDisposable
             () => Workspaces.Current,
             new DebugAdapterCatalog(_debugAdapters.Keys.Select(type => new DebugAdapterDefinition(type, type, [], []))));
         LanguageServers = new LanguageServerHost();
+        LanguageSessions = new LanguageSessions(Languages, LanguageServers, IsTrusted);
         Git = new GitCli();
     }
 
@@ -136,6 +137,12 @@ public sealed class GerrisEngine : IDisposable
     /// <summary>Language server processes, shared by every workspace; nothing starts until a server is acquired.</summary>
     public LanguageServerHost LanguageServers { get; }
 
+    /// <summary>
+    /// Language-server sessions shared by UI and MCP: one per workspace root and language, closed with the workspace and
+    /// refused for an untrusted root. Built on <see cref="LanguageServers"/>.
+    /// </summary>
+    public LanguageSessions LanguageSessions { get; }
+
     /// <summary>Git command runner; no git process runs until one is requested.</summary>
     public GitCli Git { get; }
 
@@ -162,6 +169,7 @@ public sealed class GerrisEngine : IDisposable
         {
             Terminals.Dispose();
             Debugging.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            LanguageSessions.DisposeAsync().AsTask().GetAwaiter().GetResult();
             LanguageServers.Dispose();
             Syntax.Dispose();
             Workspaces.Close(DirtyClosePolicy.Discard);
@@ -232,7 +240,11 @@ public sealed class GerrisEngine : IDisposable
         _openRoot = workspace.Root;
         Execution = workspace.Own(new ExecutionService(workspace.Root, IsTrusted));
         Breakpoints = new BreakpointStore(PathRules);
-        workspace.Documents.Closed += closed => Syntax.Release(closed.Document);
+        workspace.Documents.Closed += closed =>
+        {
+            Syntax.Release(closed.Document);
+            _ = LanguageSessions.DocumentClosedAsync(workspace.Root, closed.Location.Absolute);
+        };
     }
 
     /// <summary>
@@ -241,7 +253,7 @@ public sealed class GerrisEngine : IDisposable
     /// </summary>
     private void EndWorkspaceProcesses(WorkspaceRoot root)
     {
-        var pending = new List<Task> { LanguageServers.CloseWorkspaceAsync(root) };
+        var pending = new List<Task> { LanguageSessions.CloseWorkspaceAsync(root), LanguageServers.CloseWorkspaceAsync(root) };
         pending.AddRange(Debugging.List().Select(session => Debugging.TerminateAsync(session.Id)));
         Task.WhenAny(Task.WhenAll(pending), Task.Delay(WorkspaceCloseTimeout)).GetAwaiter().GetResult();
     }
