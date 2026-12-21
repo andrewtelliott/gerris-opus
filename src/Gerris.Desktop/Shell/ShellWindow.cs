@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
+using Gerris.Debugging;
 using Gerris.Desktop.Commands;
 using Gerris.Desktop.Debugging;
 using Gerris.Desktop.Dialogs;
@@ -83,6 +84,8 @@ internal sealed class ShellWindow : Window
 
         Tabs = new EditorTabs(engine, Editor);
         Breakpoints = new BreakpointGutter(engine, Tabs, Editor);
+        Toolbar = new DebugToolbar(engine);
+        DebugCommands.Register(engine.Commands, engine.Debugging);
         Navigation = new NavigationController(engine, Tabs, Editor);
         QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
         Files = new FileCommands(engine, Tabs, Editor, dialogs ?? new WindowShellDialogs(this));
@@ -125,13 +128,14 @@ internal sealed class ShellWindow : Window
         var layout = new Grid
         {
             ColumnDefinitions = { _explorerColumn, new ColumnDefinition(1, GridUnitType.Star) { MinWidth = EditorMinWidth } },
-            RowDefinitions = { new RowDefinition(1, GridUnitType.Star) { MinHeight = EditorMinHeight }, _bottomRow },
+            RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(1, GridUnitType.Star) { MinHeight = EditorMinHeight }, _bottomRow },
         };
-        Place(layout, ExplorerPane, column: 0, row: 0, rowSpan: 2);
-        Place(layout, EditorArea, column: 1, row: 0);
-        Place(layout, BottomPanel, column: 1, row: 1);
-        Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 2);
-        Place(layout, BottomSash, column: 1, row: 1);
+        Place(layout, ExplorerPane, column: 0, row: 0, rowSpan: 3);
+        Place(layout, Toolbar, column: 1, row: 0);
+        Place(layout, EditorArea, column: 1, row: 1);
+        Place(layout, BottomPanel, column: 1, row: 2);
+        Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 3);
+        Place(layout, BottomSash, column: 1, row: 2);
         layout.Children.Add(QuickOpen);
         Content = layout;
 
@@ -171,6 +175,9 @@ internal sealed class ShellWindow : Window
 
     /// <summary>The breakpoint gutter of the editor: the engine's breakpoint store, shown for the active tab.</summary>
     public BreakpointGutter Breakpoints { get; }
+
+    /// <summary>The run-control buttons above the editor.</summary>
+    internal DebugToolbar Toolbar { get; }
 
     /// <summary>Open, save, save-as and the close flows over <see cref="Tabs"/>.</summary>
     internal FileCommands Files { get; }
@@ -291,6 +298,7 @@ internal sealed class ShellWindow : Window
         // The window is already closing, so a failed session write cannot be asked about; the previous file stays.
         _session?.Save(_closingState ?? ShellSession.Capture(_engine, Tabs, Editor));
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        Toolbar.Detach();
         Explorer.Detach();
         Tabs.Detach();
         Editor.CloseDocument();
