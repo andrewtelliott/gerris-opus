@@ -55,6 +55,9 @@ public sealed record RecoverySkip(string Path, RecoverySkipReason Reason, string
 public sealed record RecoveryEntry(string Path, DocumentVersion Version, DocumentFormat Format, int TextLength, DateTimeOffset CapturedAt, FileStamp Disk, long Bytes)
 {
     internal string FileName { get; init; } = string.Empty;
+
+    /// <summary>Workspace-relative path at capture time; recovery resolves it against the current workspace root.</summary>
+    internal string RelativePath { get; init; } = string.Empty;
 }
 
 /// <param name="ChangedOnDisk">
@@ -316,7 +319,7 @@ public sealed class RecoveryJournal : IDisposable
             return OperationResult<RecoveredDocument>.Failure(text.Error);
         }
 
-        var opened = documents.Open(entry.Path);
+        var opened = documents.Open(entry.RelativePath);
         if (!opened.IsSuccess)
         {
             return opened.Error.Code == ErrorCodes.NotFound
@@ -344,6 +347,12 @@ public sealed class RecoveryJournal : IDisposable
         }
 
         document.Format = entry.Format;
+        if (changedOnDisk)
+        {
+            // The text is based on the disk state it was captured against: saving must conflict until the user decides.
+            open.DiskStamp = entry.Disk;
+        }
+
         Track(open);
         lock (_io)
         {
@@ -588,6 +597,7 @@ public sealed class RecoveryJournal : IDisposable
         {
             writer.Write(Magic);
             writer.Write(path);
+            writer.Write(open.Location.Relative.Value);
             writer.Write(point.Version.Value);
             writer.Write((int)format.Encoding);
             writer.Write((int)format.Newline);
@@ -756,6 +766,7 @@ public sealed class RecoveryJournal : IDisposable
         }
 
         var path = reader.ReadString();
+        var relative = reader.ReadString();
         var version = reader.ReadInt64();
         var encoding = (TextEncodingKind)reader.ReadInt32();
         var newline = (NewlineKind)reader.ReadInt32();
@@ -763,7 +774,7 @@ public sealed class RecoveryJournal : IDisposable
         var captured = reader.ReadInt64();
         var diskLength = reader.ReadInt64();
         var diskWritten = reader.ReadInt64();
-        if (path.Length == 0 || version < 1 || !Enum.IsDefined(encoding) || !Enum.IsDefined(newline) || length < 0
+        if (path.Length == 0 || relative.Length == 0 || version < 1 || !Enum.IsDefined(encoding) || !Enum.IsDefined(newline) || length < 0
             || !IsTicks(captured) || !IsTicks(diskWritten) || stream.Length - stream.Position != (long)length * sizeof(char))
         {
             return null;
@@ -773,6 +784,7 @@ public sealed class RecoveryJournal : IDisposable
             new DateTimeOffset(captured, TimeSpan.Zero), new FileStamp(diskLength, new DateTime(diskWritten, DateTimeKind.Utc)), stream.Length)
         {
             FileName = Path.GetFileName(stream.Name),
+            RelativePath = relative,
         };
     }
 
