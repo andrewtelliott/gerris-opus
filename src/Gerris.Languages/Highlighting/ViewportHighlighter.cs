@@ -19,6 +19,12 @@ public sealed class ViewportHighlighter(TreeSitterHighlighter highlighter)
     /// <summary>Lines queried above and below the viewport, so a small scroll needs no new query.</summary>
     public const int MarginLines = 2;
 
+    /// <summary>
+    /// Largest range one query covers, in characters. A minified line can be megabytes long, so the queried window is
+    /// cut to this size around the viewport. Spans outside the window are not produced.
+    /// </summary>
+    public const int MaxQueryChars = 8 * 1024;
+
     private readonly Lock _gate = new();
     private long _generation;
     private DocumentVersion? _cachedVersion;
@@ -51,7 +57,7 @@ public sealed class ViewportHighlighter(TreeSitterHighlighter highlighter)
             return OperationResult<HighlightedText>.Failure(ErrorCodes.InvalidArgument, "The viewport is outside the text.");
         }
 
-        var queried = WithMargin(text, viewport, MarginLines);
+        var queried = ClampChars(WithMargin(text, viewport, MarginLines), viewport);
         lock (_gate)
         {
             if (request != _generation)
@@ -104,6 +110,26 @@ public sealed class ViewportHighlighter(TreeSitterHighlighter highlighter)
         return TextRange.FromBounds(start, end);
     }
 
+    /// <summary>
+    /// Cuts <paramref name="queried"/> to at most <see cref="MaxQueryChars"/>. The window keeps the viewport when the
+    /// viewport fits, and starts at the viewport's first character when it does not.
+    /// </summary>
+    internal static TextRange ClampChars(TextRange queried, TextRange viewport)
+    {
+        if (viewport.Length >= MaxQueryChars)
+        {
+            return TextRange.FromStartLength(viewport.Start, MaxQueryChars);
+        }
+
+        if (queried.Length <= MaxQueryChars)
+        {
+            return queried;
+        }
+
+        var start = Math.Clamp(viewport.Start - ((MaxQueryChars - viewport.Length) / 2), queried.Start, queried.End - MaxQueryChars);
+        return TextRange.FromStartLength(start, MaxQueryChars);
+    }
+
     private static int LineStart(string text, int offset)
     {
         var newline = offset == 0 ? -1 : text.LastIndexOf('\n', offset - 1);
@@ -118,14 +144,14 @@ public sealed class ViewportHighlighter(TreeSitterHighlighter highlighter)
 
     private static HighlightedText Clip(HighlightedText cached, TextRange viewport)
     {
-        var spans = new List<HighlightSpan>();
+        var spans = new List<DocumentHighlightSpan>();
         foreach (var span in cached.Spans)
         {
             var start = Math.Max(span.Start, viewport.Start);
             var end = Math.Min(span.Start + span.Length, viewport.End);
             if (start < end)
             {
-                spans.Add(new HighlightSpan(start, end - start, span.Category));
+                spans.Add(new DocumentHighlightSpan(start, end - start, span.Category));
             }
         }
 

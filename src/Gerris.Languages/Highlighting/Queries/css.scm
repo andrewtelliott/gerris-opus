@@ -10,6 +10,8 @@
 (property_name) @property
 (feature_name) @property
 (function_name) @function
+(at_keyword) @keyword
+["@media" "@import" "@keyframes"] @keyword
 (important) @keyword
 ["{" "}" "(" ")" "[" "]"] @punctuation.bracket
 [";" ":" ","] @punctuation.delimiter

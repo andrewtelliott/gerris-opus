@@ -9,6 +9,6 @@
 (simple_expansion) @variable
 (expansion) @variable
 (command_name (word) @function)
-["if" "then" "else" "elif" "fi" "for" "while" "do" "done" "case" "esac" "in" "function" "local" "export" "declare" "readonly" "unset"] @keyword
+["if" "then" "else" "elif" "fi" "for" "while" "until" "do" "done" "case" "esac" "in" "select" "function" "local" "export" "declare" "readonly" "unset"] @keyword
 ["(" ")" "[" "]" "{" "}"] @punctuation.bracket
 [";" "|" "&&" "||"] @operator

@@ -8,7 +8,7 @@ namespace Gerris.Languages.Highlighting;
 /// <param name="Queried">The range the grammar query was run over. Spans never extend past the requested range.</param>
 /// <param name="Spans">Non-overlapping spans in document offsets. Plain text has no span.</param>
 /// <param name="CapturesExamined">Number of grammar captures the query returned for <paramref name="Queried"/>.</param>
-public sealed record HighlightedText(TextRange Queried, IReadOnlyList<HighlightSpan> Spans, int CapturesExamined);
+public sealed record HighlightedText(TextRange Queried, IReadOnlyList<DocumentHighlightSpan> Spans, int CapturesExamined);
 
 /// <summary>
 /// Colours syntax trees with the Tree-sitter highlight queries bundled as embedded resources (G-106).

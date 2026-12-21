@@ -57,7 +57,7 @@ internal static class HighlightResolver
     }
 
     /// <summary>Resolves captures into sorted, non-overlapping spans clipped to <paramref name="clip"/>, merging adjacent equal categories.</summary>
-    public static IReadOnlyList<HighlightSpan> Resolve(IReadOnlyList<SyntaxCapture> captures, TextRange clip)
+    public static IReadOnlyList<DocumentHighlightSpan> Resolve(IReadOnlyList<SyntaxCapture> captures, TextRange clip)
     {
         var items = new List<Candidate>(captures.Count);
         for (var i = 0; i < captures.Count; i++)
@@ -104,7 +104,7 @@ internal static class HighlightResolver
 
         Array.Sort(bounds);
 
-        var spans = new List<HighlightSpan>();
+        var spans = new List<DocumentHighlightSpan>();
         var active = new PriorityQueue<int, int>();
         var next = 0;
         for (var b = 0; b + 1 < bounds.Length; b++)
@@ -138,7 +138,7 @@ internal static class HighlightResolver
         return spans;
     }
 
-    private static void Append(List<HighlightSpan> spans, int start, int length, HighlightCategory category)
+    private static void Append(List<DocumentHighlightSpan> spans, int start, int length, HighlightCategory category)
     {
         if (spans.Count > 0)
         {
@@ -150,7 +150,7 @@ internal static class HighlightResolver
             }
         }
 
-        spans.Add(new HighlightSpan(start, length, category));
+        spans.Add(new DocumentHighlightSpan(start, length, category));
     }
 
     /// <summary>A capture clipped to the query range. <see cref="Length"/> is the unclipped length, used for precedence.</summary>

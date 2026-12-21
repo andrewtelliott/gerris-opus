@@ -21,12 +21,36 @@
 (method_declaration name: (identifier) @function)
 (invocation_expression function: (identifier) @function)
 (invocation_expression function: (member_access_expression name: (identifier) @function))
+((invocation_expression function: (identifier) @keyword) (#eq? @keyword "nameof"))
 (property_declaration name: (identifier) @property)
 (member_access_expression name: (identifier) @property)
+; Type usages: declarations, base lists, generic arguments, casts and object creation.
+(variable_declaration type: (identifier) @type)
+(parameter type: (identifier) @type)
+(property_declaration type: (identifier) @type)
+(indexer_declaration type: (identifier) @type)
+(method_declaration returns: (identifier) @type)
+(local_function_statement type: (identifier) @type)
+(delegate_declaration type: (identifier) @type)
+(constructor_declaration name: (identifier) @type)
+(cast_expression type: (identifier) @type)
+(typeof_expression type: (identifier) @type)
+(catch_declaration type: (identifier) @type)
+(object_creation_expression type: (identifier) @type)
+(base_list (identifier) @type)
+(type_argument_list (identifier) @type)
+(generic_name (identifier) @type)
+(array_type type: (identifier) @type)
+(nullable_type (identifier) @type)
 (modifier) @keyword
-["class" "struct" "interface" "enum" "record" "namespace" "using" "new" "return" "if" "else"
- "for" "foreach" "while" "do" "switch" "case" "break" "continue" "try" "catch" "finally" "throw"
- "var" "async" "await" "static" "readonly" "const" "this" "base" "is" "as" "in" "out" "ref" "override" "virtual"] @keyword
+["abstract" "add" "alias" "and" "as" "ascending" "async" "await" "base" "break" "case" "catch" "checked"
+ "class" "const" "continue" "default" "delegate" "descending" "do" "else" "enum" "equals" "event" "explicit"
+ "extern" "file" "finally" "fixed" "for" "foreach" "from" "get" "global" "goto" "group" "if" "implicit" "in"
+ "init" "interface" "internal" "into" "is" "join" "let" "lock" "managed" "namespace" "new" "not" "notnull"
+ "on" "operator" "or" "orderby" "out" "override" "params" "partial" "private" "protected" "public" "readonly"
+ "record" "ref" "remove" "required" "return" "scoped" "sealed" "select" "set" "sizeof" "stackalloc" "static"
+ "struct" "switch" "this" "throw" "try" "typeof" "unchecked" "unmanaged" "unsafe" "using" "var" "virtual"
+ "volatile" "when" "where" "while" "with" "yield"] @keyword
 ["(" ")" "[" "]" "{" "}"] @punctuation.bracket
 [";" "," "."] @punctuation.delimiter
 ["=>" "=" "+" "-" "*" "/" "??" "!" "==" "!=" "<" ">" "&&" "||"] @operator

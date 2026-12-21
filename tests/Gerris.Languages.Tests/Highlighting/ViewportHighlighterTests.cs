@@ -122,6 +122,27 @@ public sealed class ViewportHighlighterTests
         Assert.AreEqual(0, viewer.QueryCount);
     }
 
+    [TestMethod]
+    public async Task Highlight_MinifiedMegabyteLine_QueriesBoundedWindowAroundEachViewport()
+    {
+        var text = string.Concat(Enumerable.Repeat("var x=1;", 125_000));
+        var store = new GrammarStore();
+        using var highlighter = new TreeSitterHighlighter(store);
+        using var tree = await ParseAsync(store, text);
+        var viewer = new ViewportHighlighter(highlighter);
+        var middle = TextRange.FromStartLength(500_000, 40);
+
+        var first = viewer.Highlight(viewer.Begin(), tree, DocumentVersion.Initial, TextRange.FromStartLength(0, 40)).Value;
+        var second = viewer.Highlight(viewer.Begin(), tree, DocumentVersion.Initial, middle);
+
+        Assert.IsTrue(first.Queried.Length <= ViewportHighlighter.MaxQueryChars, "The window must be capped in characters.");
+        Assert.IsTrue(second.IsSuccess, "A viewport inside a minified line must not exceed the capture limit.");
+        Assert.IsTrue(second.Value.Queried.Start <= middle.Start && middle.End <= second.Value.Queried.End, "The window must contain the viewport.");
+        Assert.IsTrue(second.Value.Queried.Length <= ViewportHighlighter.MaxQueryChars, "The window must be capped in characters.");
+        Assert.IsTrue(second.Value.Spans.Count > 0, "Visible tokens must be highlighted.");
+        Assert.AreEqual(2, viewer.QueryCount);
+    }
+
     private static string Document(int lines) => string.Concat(Enumerable.Repeat(Line, lines));
 
     private static int Offset(int line) => line * Line.Length;
