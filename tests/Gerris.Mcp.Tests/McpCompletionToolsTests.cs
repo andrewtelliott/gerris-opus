@@ -1,6 +1,8 @@
 using System.Text.Json;
+using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
+using Gerris.Core.Text;
 using Gerris.Core.Workspaces;
 using Gerris.Engine;
 using Gerris.TestKit;
@@ -74,6 +76,36 @@ public sealed class McpCompletionToolsTests
 
         Assert.IsTrue(result.IsError);
         Assert.AreEqual(ErrorCodes.NotFound, McpTestHost.CodeOf(result));
+    }
+
+    [TestMethod]
+    public async Task GetHoverInformation_UnsavedEdit_ServerReceivesUnsavedText()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.demo", "let x\n");
+        temp.CreateDirectory("data");
+        WriteUserLanguage(temp);
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DataDirectory: temp.PathOf("data")));
+        var workspace = engine.Workspaces.Open(temp.PathOf("proj"), watch: false).Value!;
+        Assert.IsTrue(engine.Trust!.Grant(workspace.Root).IsSuccess);
+        var document = workspace.Documents.Open("a.demo").Value!.Document;
+        Assert.IsTrue(document.ApplyEdits(document.Version, [new TextEdit(TextRange.FromBounds(0, 0), "unsaved-marker ")]).IsSuccess);
+        var session = new McpSession(engine, new McpSessionOptions(temp.PathOf("proj"), McpProfile.Programmer));
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var result = await client.CallToolAsync("get_hover_information", Args(workspaceId, "a.demo", ("position", 0)), cancellationToken: cts.Token);
+
+        Assert.IsFalse(result.IsError == true);
+        Assert.IsTrue(Structured(result).GetProperty("text").GetString()!.Contains("unsaved-marker let x", StringComparison.Ordinal));
+    }
+
+    private static void WriteUserLanguage(TempWorkspace temp)
+    {
+        var server = $", \"languageServer\": {{ \"command\": {JsonSerializer.Serialize(FakeProcess.ExecutablePath)}, \"args\": [\"lsp:demoItem\"] }}";
+        temp.WriteText("data/languages/demo.json", $"{{ \"id\": \"demo\", \"name\": \"Demo\", \"extensions\": [\".demo\"]{server} }}");
+        temp.WriteText("data/languages/demo.tmLanguage.json", """{ "scopeName": "source.demo", "patterns": [] }""");
     }
 
     private static async Task<string> WorkspaceIdAsync(McpClient client, CancellationToken cancellationToken)

@@ -16,6 +16,7 @@ internal static class LspMode
     public static void Run(Stream input, Stream output, string label)
     {
         var encodedLabel = JsonEncodedText.Encode(label).ToString();
+        var text = string.Empty;
         while (ReadFrame(input) is { } payload)
         {
             using var document = JsonDocument.Parse(payload);
@@ -28,18 +29,30 @@ internal static class LspMode
                     return;
                 }
 
+                // Full-sync documents: the text is the whole document, so the last copy seen is the current one.
+                if (method is "textDocument/didOpen" or "textDocument/didChange")
+                {
+                    text = ReadDocumentText(root.GetProperty("params"), method);
+                }
+
                 continue;
             }
 
             var result = method switch
             {
-                "initialize" => """{"capabilities":{"completionProvider":{}}}""",
+                "initialize" => """{"capabilities":{"textDocumentSync":1,"completionProvider":{},"hoverProvider":true}}""",
                 "textDocument/completion" => $"{{\"isIncomplete\":false,\"items\":[{{\"label\":\"{encodedLabel}\"}}]}}",
+                "textDocument/hover" => $"{{\"contents\":{{\"kind\":\"plaintext\",\"value\":{JsonSerializer.Serialize(text)}}}}}",
                 _ => "null",
             };
             WriteFrame(output, $"{{\"jsonrpc\":\"2.0\",\"id\":{id.GetRawText()},\"result\":{result}}}");
         }
     }
+
+    private static string ReadDocumentText(JsonElement parameters, string? method) =>
+        method == "textDocument/didOpen"
+            ? parameters.GetProperty("textDocument").GetProperty("text").GetString() ?? string.Empty
+            : parameters.GetProperty("contentChanges").EnumerateArray().Last().GetProperty("text").GetString() ?? string.Empty;
 
     /// <summary>Next frame payload, or null at a clean end of stream between frames.</summary>
     private static string? ReadFrame(Stream input)
