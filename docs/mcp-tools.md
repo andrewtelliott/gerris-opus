@@ -52,7 +52,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_commit_history` | tool | available | Read | workspaceId | commits, hasMore | ReadOnly, Idempotent | G-273 | Return commit history, paged. |
 | `get_completions` | tool | available | Read | workspaceId, path, position | path, version, isIncomplete, replaceStart, items, nextCursor | ReadOnly, Idempotent | G-258 | Request completions at a position from the language server. |
 | `get_current_branch` | tool | available | Read | workspaceId | branch, oid | ReadOnly, Idempotent | G-273 | Return the current branch or detached commit. |
-| `get_debug_output` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-264 | Read a debug session's captured output, paged. |
+| `get_debug_output` | tool | available | Read | workspaceId | entries, nextCursor, missedEntries, oldestRetained, latest, truncated | ReadOnly, Idempotent | G-264 | Read a debug session's captured output, paged. |
 | `get_debug_status` | tool | available | Read | workspaceId, sessionId | id, name, type, request, state, active, stopGeneration, stopSequence | ReadOnly, Idempotent | G-261 | Report one debug session's state. |
 | `get_debugger_capabilities` | tool | available | Read | workspaceId, sessionId | items, nextCursor | ReadOnly, Idempotent | G-261 | Report what a debug adapter or session supports. |
 | `get_diagnostics` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-260 | Return current diagnostics for a document or the workspace, paged. |
@@ -164,5 +164,5 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `switch_branch` | tool | available | Edit | workspaceId, name | - | Destructive, Idempotent | G-274 | Switch the working tree to another branch; refused when changes would be lost. |
 | `undo_edit` | tool | available | Edit | workspaceId, path | path, version | Destructive | G-251 | Undo the last edit in a document's shared history. |
 | `unstage_files` | tool | available | Edit | workspaceId, paths | - | Destructive, Idempotent | G-274 | Unstage the selected paths. |
-| `wait_for_debug_event` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-264 | Wait, up to a timeout, for the next debug event after a cursor. |
+| `wait_for_debug_event` | tool | available | Read | workspaceId | events, nextCursor, lost, oldestRetained, latest, timedOut | ReadOnly, Idempotent | G-264 | Wait, up to a timeout, for the next debug event after a cursor. |
 | `write_terminal` | tool | available | Execute | workspaceId, terminalId, text | - | Destructive, OpenWorld | G-275 | Send input to a terminal. |

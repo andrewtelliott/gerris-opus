@@ -35,9 +35,7 @@ public sealed class LanguageIdleEngineTests
         Assert.IsTrue(session.IsRunning);
         Assert.IsTrue(document.ApplyEdits(document.Version, [new TextEdit(TextRange.FromBounds(0, 0), "q")]).IsSuccess);
 
-        // One sweep fires inside this window (the first deadline is one minute after the last request).
-        clock.Advance(TimeSpan.FromSeconds(90));
-        await engine.LanguageSessions.LastSweep;
+        await SweepUntilStoppedAsync(engine, session, clock, timeout.Token);
 
         Assert.IsFalse(session.IsRunning);
         Assert.AreEqual("qlet x", document.Snapshot.GetText());
@@ -60,8 +58,7 @@ public sealed class LanguageIdleEngineTests
         var session = (await engine.LanguageSessions.GetAsync(workspace.Root, path)).Value;
         Assert.IsTrue((await LanguageFeatures.CompleteAsync(session, document, path, 3, timeout.Token)).IsSuccess);
         Assert.IsTrue(document.ApplyEdits(document.Version, [new TextEdit(TextRange.FromBounds(0, 0), "q")]).IsSuccess);
-        clock.Advance(TimeSpan.FromSeconds(90));
-        await engine.LanguageSessions.LastSweep;
+        await SweepUntilStoppedAsync(engine, session, clock, timeout.Token);
         Assert.IsFalse(session.IsRunning);
 
         var completion = await LanguageFeatures.CompleteAsync(session, document, path, 4, timeout.Token);
@@ -69,6 +66,20 @@ public sealed class LanguageIdleEngineTests
         Assert.IsTrue(completion.IsSuccess, completion.Error?.Message);
         Assert.IsTrue(session.IsRunning);
         Assert.AreEqual("qlet x", document.Snapshot.GetText());
+    }
+
+    /// <summary>
+    /// Lets idle deadlines pass until a sweep stopped the server. A sweep skips a server that still has the edit in transit,
+    /// so one deadline is not always enough.
+    /// </summary>
+    private static async Task SweepUntilStoppedAsync(GerrisEngine engine, LanguageServerSession session, FakeTimeProvider clock, CancellationToken cancellationToken)
+    {
+        while (session.IsRunning)
+        {
+            clock.Advance(TimeSpan.FromSeconds(90));
+            await engine.LanguageSessions.LastSweep;
+            await Task.Delay(10, cancellationToken);
+        }
     }
 
     private static void WriteUserLanguage(TempWorkspace temp)
