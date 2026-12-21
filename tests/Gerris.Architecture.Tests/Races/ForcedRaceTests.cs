@@ -120,11 +120,35 @@ public sealed class ForcedRaceTests
         var close = client.CallToolAsync("close_workspace", new Dictionary<string, object?>
         {
             ["workspaceId"] = workspaceId,
+            ["discardUnsaved"] = true,
         }, cancellationToken: cancellation.Token);
 
         var searchResult = await search;
         var closeResult = await close;
-        Assert.AreNotEqual(0, searchResult.Content.Count, $"seed={Seed}: search returned no content");
-        Assert.AreNotEqual(0, closeResult.Content.Count, $"seed={Seed}: close returned no content");
+        var documented = new[] { "stale_workspace", "cancelled", "invalid_state" };
+        Assert.IsTrue(closeResult.IsError != true, $"seed={Seed}: discarding close failed: {McpRaceHost.CodeOf(closeResult)}");
+        if (searchResult.IsError == true)
+        {
+            CollectionAssert.Contains(documented, McpRaceHost.CodeOf(searchResult), $"seed={Seed}: search failed with an undocumented code");
+        }
+
+        // Nothing was committed, so the file must be exactly as it was before the transaction began.
+        Assert.AreEqual("alpha", File.ReadAllText(temp.PathOf("a.txt")), $"seed={Seed}: the uncommitted transaction changed the file");
+
+        // The workspace was closed once; a second close is refused as stale.
+        var again = await client.CallToolAsync("close_workspace", new Dictionary<string, object?>
+        {
+            ["workspaceId"] = workspaceId,
+            ["discardUnsaved"] = true,
+        }, cancellationToken: cancellation.Token);
+        Assert.IsTrue(again.IsError == true, $"seed={Seed}: the workspace closed twice");
+        CollectionAssert.Contains(documented, McpRaceHost.CodeOf(again), $"seed={Seed}: second close failed with an undocumented code");
+
+        // The server still answers the next call, with a documented outcome.
+        var next = await client.CallToolAsync("get_workspace", new Dictionary<string, object?>(), cancellationToken: cancellation.Token);
+        if (next.IsError == true)
+        {
+            CollectionAssert.Contains(documented, McpRaceHost.CodeOf(next), $"seed={Seed}: next call failed with an undocumented code");
+        }
     }
 }
