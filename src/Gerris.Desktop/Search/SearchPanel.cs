@@ -445,7 +445,7 @@ internal sealed class SearchPanel : DockPanel
             Rows.Add(new SearchRow(hit.Path.Value, hit.Path.Value, null));
             foreach (var match in hit.Matches)
             {
-                Rows.Add(new SearchRow($"{match.Line + 1}:{match.Column}  {match.LineText.Trim()}", hit.Path.Value, match.Range, match.MatchText));
+                Rows.Add(new SearchRow($"{match.Line + 1}:{match.Column + 1}  {match.LineText.Trim()}", hit.Path.Value, match.Range, match.MatchText));
             }
 
             matches += hit.Matches.Count;
