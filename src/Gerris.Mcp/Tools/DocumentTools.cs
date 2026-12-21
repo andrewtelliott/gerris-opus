@@ -1,5 +1,6 @@
 using Gerris.Core.Documents;
 using Gerris.Core.Results;
+using Gerris.Core.Workspaces;
 using ModelContextProtocol.Protocol;
 
 namespace Gerris.Mcp;
@@ -44,25 +45,15 @@ internal static class DocumentTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("read_document", ReadDocumentSchema, ReadDocument),
-        new("apply_edits", ApplyEditsSchema, ApplyEdits),
+        new("read_document", ReadDocumentSchema, McpToolAdapters.Sync(ReadDocument)),
+        new("apply_edits", ApplyEditsSchema, McpToolAdapters.Sync(ApplyEdits)),
     ];
 
-    private static CallToolResult ReadDocument(McpToolCall call)
+    private static CallToolResult ReadDocument(McpToolCall call) =>
+        call.WithWorkspace(McpJsonContext.Default.ReadDocumentArgs, ReadPage);
+
+    private static CallToolResult ReadPage(ReadDocumentArgs args, Workspace workspace)
     {
-        var bound = call.Bind(McpJsonContext.Default.ReadDocumentArgs);
-        if (!bound.IsSuccess)
-        {
-            return McpResults.Failure(bound.Error);
-        }
-
-        var args = bound.Value;
-        var workspace = call.Session.Resolve(args.WorkspaceId);
-        if (!workspace.IsSuccess)
-        {
-            return McpResults.Failure(workspace.Error);
-        }
-
         var startLine = args.StartLine ?? 1;
         var maxLines = args.MaxLines ?? DefaultPageLines;
         if (startLine < 1)
@@ -75,7 +66,7 @@ internal static class DocumentTools
             return Invalid($"maxLines must be between 1 and {MaxPageLines}.");
         }
 
-        var opened = workspace.Value.Documents.Open(args.Path);
+        var opened = workspace.Documents.Open(args.Path);
         if (!opened.IsSuccess)
         {
             return McpResults.Failure(opened.Error);
@@ -103,21 +94,11 @@ internal static class DocumentTools
         return McpResults.Success(page, McpJsonContext.Default.DocumentText);
     }
 
-    private static CallToolResult ApplyEdits(McpToolCall call)
+    private static CallToolResult ApplyEdits(McpToolCall call) =>
+        call.WithWorkspace(McpJsonContext.Default.ApplyEditsArgs, ApplyBatch);
+
+    private static CallToolResult ApplyBatch(ApplyEditsArgs args, Workspace workspace)
     {
-        var bound = call.Bind(McpJsonContext.Default.ApplyEditsArgs);
-        if (!bound.IsSuccess)
-        {
-            return McpResults.Failure(bound.Error);
-        }
-
-        var args = bound.Value;
-        var workspace = call.Session.Resolve(args.WorkspaceId);
-        if (!workspace.IsSuccess)
-        {
-            return McpResults.Failure(workspace.Error);
-        }
-
         if (args.ExpectedVersion < 1)
         {
             return Invalid("expectedVersion must be 1 or greater.");
@@ -132,7 +113,7 @@ internal static class DocumentTools
         for (var i = 0; i < edits.Length; i++)
         {
             var edit = args.Edits[i];
-            if (edit.Offset < 0 || edit.Length < 0 || edit.Text is null)
+            if (edit is null || edit.Offset < 0 || edit.Length < 0 || edit.Text is null)
             {
                 return Invalid($"edits[{i}] needs offset >= 0, length >= 0 and text.");
             }
@@ -140,7 +121,7 @@ internal static class DocumentTools
             edits[i] = TextEdit.Replace(edit.Offset, edit.Length, edit.Text);
         }
 
-        var open = workspace.Value.Documents.Find(args.Path);
+        var open = workspace.Documents.Find(args.Path);
         if (open is null)
         {
             return McpResults.Failure(new OperationError(ErrorCodes.NotFound, "The document is not open. Read it with read_document first."));

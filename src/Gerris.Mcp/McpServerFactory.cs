@@ -27,8 +27,8 @@ public static class McpServerFactory
             Handlers = new McpServerHandlers
             {
                 ListToolsHandler = (_, _) => ValueTask.FromResult(new ListToolsResult { Tools = registry.ListTools(session) }),
-                CallToolHandler = (request, _) => ValueTask.FromResult(
-                    registry.Call(session, request.Params!.Name, request.Params.Arguments)),
+                CallToolHandler = (request, cancellationToken) => registry.Call(
+                    session, request.Params!.Name, request.Params.Arguments, cancellationToken),
             },
         };
         return McpServer.Create(new StreamServerTransport(input, output, "gerris"), options);

@@ -9,7 +9,7 @@ internal static class WorkspaceTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("get_workspace", NoArguments, GetWorkspace),
+        new("get_workspace", NoArguments, McpToolAdapters.Sync(GetWorkspace)),
     ];
 
     private static CallToolResult GetWorkspace(McpToolCall call) =>

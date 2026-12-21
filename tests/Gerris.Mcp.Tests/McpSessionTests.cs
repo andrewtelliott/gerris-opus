@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Gerris.Core.Documents;
 using Gerris.Core.Results;
 using Gerris.Engine;
@@ -118,6 +119,24 @@ public sealed class McpSessionTests
     }
 
     [TestMethod]
+    public void Resolve_ClosedWorkspace_IsCollectable()
+    {
+        using var temp = TempWorkspace.Create();
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Full));
+        var closed = OpenAndIssue(engine, session, temp.Root);
+        engine.Workspaces.Close(DirtyClosePolicy.Discard);
+
+        for (var attempt = 0; attempt < 3 && closed.IsAlive; attempt++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.IsFalse(closed.IsAlive);
+    }
+
+    [TestMethod]
     public void Constructor_AuthorizedRootIsNotAWorkspaceRoot_ThrowsArgumentException()
     {
         using var temp = TempWorkspace.Create();
@@ -125,5 +144,15 @@ public sealed class McpSessionTests
 
         Assert.ThrowsExactly<ArgumentException>(() =>
             new McpSession(engine, new McpSessionOptions(temp.PathOf("missing"), McpProfile.Full)));
+    }
+
+    // Kept out of the test method so no stack slot of the test holds the workspace while the GC runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference OpenAndIssue(GerrisEngine engine, McpSession session, string root)
+    {
+        engine.Workspaces.Open(root, watch: false);
+        var weak = new WeakReference(engine.Workspaces.Current);
+        session.GetWorkspace();
+        return weak;
     }
 }

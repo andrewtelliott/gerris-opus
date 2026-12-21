@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Gerris.Core.Results;
+using Gerris.Core.Workspaces;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 
@@ -13,8 +14,22 @@ namespace Gerris.Mcp;
 /// <param name="Handler">Runs one call; the arguments are already known to be a JSON object.</param>
 public sealed record McpToolRegistration(string Name, string InputSchema, McpToolHandler Handler);
 
-/// <summary>Runs one tool call. Handlers are synchronous: every operation they reach is synchronous in the engine.</summary>
-public delegate CallToolResult McpToolHandler(McpToolCall call);
+/// <summary>
+/// Runs one tool call. The token is the SDK request's token: when the client cancels, it is cancelled, and a handler
+/// awaiting it must let the <see cref="OperationCanceledException"/> escape.
+/// </summary>
+public delegate ValueTask<CallToolResult> McpToolHandler(McpToolCall call, CancellationToken cancellationToken);
+
+/// <summary>Adapters that let a synchronous tool body be registered as a <see cref="McpToolHandler"/> in one line.</summary>
+public static class McpToolAdapters
+{
+    /// <summary>Wraps a synchronous body; the body itself must not block on long waits (use an async handler for those).</summary>
+    public static McpToolHandler Sync(Func<McpToolCall, CallToolResult> body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        return (call, _) => new ValueTask<CallToolResult>(body(call));
+    }
+}
 
 /// <summary>The call a handler receives: the session it runs for and the raw JSON object of arguments.</summary>
 /// <param name="Session">The caller's session; workspace-bound tools resolve their <c>workspaceId</c> through it.</param>
@@ -23,7 +38,7 @@ public sealed record McpToolCall(McpSession Session, JsonElement Arguments)
 {
     /// <summary>
     /// Reads the arguments into <typeparamref name="T"/> from its source-generated contract. A missing required
-    /// member or a wrongly typed value is <c>invalid_argument</c>, which the model can read and retry.
+    /// member, a wrongly typed value or an unknown member is <c>invalid_argument</c>, which the model can read and retry.
     /// </summary>
     public OperationResult<T> Bind<T>(JsonTypeInfo<T> contract)
     {
@@ -36,6 +51,42 @@ public sealed record McpToolCall(McpSession Session, JsonElement Arguments)
         {
             return OperationResult<T>.Failure(ErrorCodes.InvalidArgument, exception.Message);
         }
+    }
+
+    /// <summary>
+    /// The shared opening of every workspace-bound tool: binds the arguments, resolves their <c>workspaceId</c> and runs
+    /// <paramref name="body"/> with the workspace. A failure of either step is returned as the tool error.
+    /// </summary>
+    internal CallToolResult WithWorkspace<T>(JsonTypeInfo<T> contract, Func<T, Workspace, CallToolResult> body)
+        where T : IWorkspaceArguments
+    {
+        var bound = Bind(contract);
+        if (!bound.IsSuccess)
+        {
+            return McpResults.Failure(bound.Error);
+        }
+
+        var workspace = Session.Resolve(bound.Value.WorkspaceId);
+        return workspace.IsSuccess ? body(bound.Value, workspace.Value) : McpResults.Failure(workspace.Error);
+    }
+
+    /// <summary><see cref="WithWorkspace{T}(JsonTypeInfo{T}, Func{T, Workspace, CallToolResult})"/> for bodies that await.</summary>
+    internal async ValueTask<CallToolResult> WithWorkspaceAsync<T>(
+        JsonTypeInfo<T> contract,
+        Func<T, Workspace, CancellationToken, ValueTask<CallToolResult>> body,
+        CancellationToken cancellationToken)
+        where T : IWorkspaceArguments
+    {
+        var bound = Bind(contract);
+        if (!bound.IsSuccess)
+        {
+            return McpResults.Failure(bound.Error);
+        }
+
+        var workspace = Session.Resolve(bound.Value.WorkspaceId);
+        return workspace.IsSuccess
+            ? await body(bound.Value, workspace.Value, cancellationToken).ConfigureAwait(false)
+            : McpResults.Failure(workspace.Error);
     }
 }
 
@@ -120,9 +171,18 @@ public sealed class McpToolRegistry
         return listed;
     }
 
-    /// <summary>Runs <paramref name="name"/> for <paramref name="session"/>.</summary>
+    /// <summary>
+    /// Runs <paramref name="name"/> for <paramref name="session"/>. This is the one place every tool result leaves the
+    /// registry: handler exceptions become <c>internal</c>-style tool errors here, so any redaction of error text is
+    /// applied here and nowhere else.
+    /// </summary>
     /// <exception cref="McpProtocolException">No tool of that name is registered (JSON-RPC -32602).</exception>
-    public CallToolResult Call(McpSession session, string name, IDictionary<string, JsonElement>? arguments)
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled; it is not mapped to a tool error.</exception>
+    public async ValueTask<CallToolResult> Call(
+        McpSession session,
+        string name,
+        IDictionary<string, JsonElement>? arguments,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(name);
@@ -146,7 +206,11 @@ public sealed class McpToolRegistry
 
         try
         {
-            return handler(new McpToolCall(session, ToObject(arguments)));
+            return await handler(new McpToolCall(session, ToObject(arguments)), cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception exception) when (exception is not McpProtocolException)
         {

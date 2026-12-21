@@ -44,8 +44,11 @@ public sealed class McpSession
     private readonly GerrisEngine _engine;
     private readonly string _authorizedKey;
     private readonly Lock _gate = new();
-    private readonly List<(string Id, Workspace Workspace)> _issued = [];
-    private (string Id, Workspace Workspace)? _current;
+    // Ids only: a remembered id names a workspace that may be closed, so it must not keep that workspace alive.
+    private readonly HashSet<string> _issued = new(StringComparer.Ordinal);
+    private readonly Queue<string> _issueOrder = new();
+    // The one workspace this session currently names, held weakly so a closed workspace can be collected.
+    private (string Id, WeakReference<Workspace> Workspace)? _current;
 
     /// <summary>Binds a session to <paramref name="engine"/>; <see cref="McpSessionOptions.AuthorizedRoot"/> must be an existing directory.</summary>
     /// <exception cref="ArgumentException">The authorized root is not a usable workspace root.</exception>
@@ -88,15 +91,10 @@ public sealed class McpSession
                 return Forbidden<WorkspaceDescription>(workspace);
             }
 
-            if (_current is not { } current || !ReferenceEquals(current.Workspace, workspace))
+            if (_current is not { } current || !current.Workspace.TryGetTarget(out var known) || !ReferenceEquals(known, workspace))
             {
-                current = (Mint(), workspace);
-                _issued.Add(current);
-                if (_issued.Count > MaxIssuedIds)
-                {
-                    _issued.RemoveAt(0);
-                }
-
+                current = (Mint(), new WeakReference<Workspace>(workspace));
+                Remember(current.Id);
                 _current = current;
             }
 
@@ -109,14 +107,16 @@ public sealed class McpSession
     {
         lock (_gate)
         {
-            var index = _issued.FindIndex(entry => string.Equals(entry.Id, workspaceId, StringComparison.Ordinal));
-            if (index < 0)
+            if (!_issued.Contains(workspaceId))
             {
                 return OperationResult<Workspace>.Failure(ErrorCodes.NotFound, "Workspace id is not known to this session.");
             }
 
-            var workspace = _issued[index].Workspace;
-            if (workspace.IsClosed || !ReferenceEquals(workspace, _engine.Workspaces.Current))
+            var live = _current is { } current && current.Id == workspaceId && current.Workspace.TryGetTarget(out var known)
+                && !known.IsClosed && ReferenceEquals(known, _engine.Workspaces.Current)
+                ? known
+                : null;
+            if (live is null)
             {
                 return OperationResult<Workspace>.Failure(
                     ErrorCodes.InvalidState,
@@ -124,9 +124,7 @@ public sealed class McpSession
                     new Dictionary<string, string> { ["reason"] = "stale_workspace" });
             }
 
-            return IsAuthorized(workspace)
-                ? OperationResult<Workspace>.Success(workspace)
-                : Forbidden<Workspace>(workspace);
+            return IsAuthorized(live) ? OperationResult<Workspace>.Success(live) : Forbidden<Workspace>(live);
         }
     }
 
@@ -137,6 +135,16 @@ public sealed class McpSession
             ErrorCodes.PermissionDenied,
             "The open workspace is outside this session's authorized root.",
             new Dictionary<string, string> { ["root"] = workspace.Root.Path.Value });
+
+    private void Remember(string id)
+    {
+        _issued.Add(id);
+        _issueOrder.Enqueue(id);
+        if (_issueOrder.Count > MaxIssuedIds)
+        {
+            _issued.Remove(_issueOrder.Dequeue());
+        }
+    }
 
     private static string Mint() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 }

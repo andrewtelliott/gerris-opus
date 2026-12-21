@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gerris.Core.Results;
 using Gerris.Engine;
 using Gerris.TestKit;
 using ModelContextProtocol.Client;
@@ -22,7 +23,7 @@ public sealed class McpDocumentToolsTests
         using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
         engine.Workspaces.Open(temp.Root, watch: false);
         var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Programmer));
-        await using var client = await ConnectAsync(session, cts.Token);
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
 
         var workspace = await client.CallToolAsync("get_workspace", null, cancellationToken: cts.Token);
         var workspaceId = Structured(workspace).GetProperty("workspaceId").GetString()!;
@@ -54,7 +55,7 @@ public sealed class McpDocumentToolsTests
     }
 
     [TestMethod]
-    public async Task ApplyEdits_StaleExpectedVersion_ReturnsToolErrorAndLeavesDocumentUnchanged()
+    public async Task ApplyEdits_StaleExpectedVersion_ReturnsStaleVersionToolErrorAndLeavesDocumentUnchanged()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var temp = TempWorkspace.Create();
@@ -63,7 +64,7 @@ public sealed class McpDocumentToolsTests
         engine.Workspaces.Open(temp.Root, watch: false);
         Assert.IsTrue(engine.Workspaces.Current!.Documents.Open("a.txt").IsSuccess);
         var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Programmer));
-        await using var client = await ConnectAsync(session, cts.Token);
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = Structured(await client.CallToolAsync("get_workspace", null, cancellationToken: cts.Token))
             .GetProperty("workspaceId").GetString()!;
 
@@ -79,6 +80,7 @@ public sealed class McpDocumentToolsTests
             cancellationToken: cts.Token);
 
         Assert.IsTrue(stale.IsError);
+        Assert.AreEqual(ErrorCodes.StaleVersion, McpTestHost.CodeOf(stale));
         var document = engine.Workspaces.Current!.Documents.Find("a.txt")!.Document;
         Assert.AreEqual(1, document.Version.Value);
     }
@@ -92,7 +94,7 @@ public sealed class McpDocumentToolsTests
         using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
         engine.Workspaces.Open(temp.Root, watch: false);
         var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.ReadOnly));
-        await using var client = await ConnectAsync(session, cts.Token);
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = Structured(await client.CallToolAsync("get_workspace", null, cancellationToken: cts.Token))
             .GetProperty("workspaceId").GetString()!;
 
@@ -102,17 +104,60 @@ public sealed class McpDocumentToolsTests
             cancellationToken: cts.Token);
 
         Assert.IsTrue(result.IsError);
+        Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(result));
     }
 
-    private static async Task<McpClient> ConnectAsync(McpSession session, CancellationToken cancellationToken)
+    [TestMethod]
+    public async Task ApplyEdits_NullEditElement_ReturnsInvalidArgumentAndLeavesDocumentUnchanged()
     {
-        var pair = InMemoryTransport.CreatePair();
-        var server = McpServerFactory.Create(session, McpToolTable.CreateRegistry(), pair.Server.Input, pair.Server.Output);
-        // The server ends when the client disconnects; the test's cancellation token bounds it if a test fails.
-        _ = server.RunAsync(cancellationToken);
-        return await McpClient.CreateAsync(
-                new StreamClientTransport(pair.Client.Output, pair.Client.Input), null, null, cancellationToken)
-            .ConfigureAwait(false);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "one\n");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        engine.Workspaces.Open(temp.Root, watch: false);
+        Assert.IsTrue(engine.Workspaces.Current!.Documents.Open("a.txt").IsSuccess);
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Programmer));
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = Structured(await client.CallToolAsync("get_workspace", null, cancellationToken: cts.Token))
+            .GetProperty("workspaceId").GetString()!;
+
+        var result = await client.CallToolAsync(
+            "apply_edits",
+            new Dictionary<string, object?>
+            {
+                ["workspaceId"] = workspaceId,
+                ["path"] = "a.txt",
+                ["expectedVersion"] = 1,
+                ["edits"] = new object?[] { null },
+            },
+            cancellationToken: cts.Token);
+
+        Assert.IsTrue(result.IsError);
+        Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(result));
+        var document = engine.Workspaces.Current!.Documents.Find("a.txt")!.Document;
+        Assert.AreEqual(1, document.Version.Value);
+    }
+
+    [TestMethod]
+    public async Task ReadDocument_UnknownMember_ReturnsInvalidArgumentToolError()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "one\n");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        engine.Workspaces.Open(temp.Root, watch: false);
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.ReadOnly));
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = Structured(await client.CallToolAsync("get_workspace", null, cancellationToken: cts.Token))
+            .GetProperty("workspaceId").GetString()!;
+
+        var result = await client.CallToolAsync(
+            "read_document",
+            new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = "a.txt", ["bogus"] = 1 },
+            cancellationToken: cts.Token);
+
+        Assert.IsTrue(result.IsError);
+        Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(result));
     }
 
     private static JsonElement Structured(CallToolResult result) =>

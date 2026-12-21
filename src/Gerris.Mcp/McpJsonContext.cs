@@ -2,8 +2,14 @@ using System.Text.Json.Serialization;
 
 namespace Gerris.Mcp;
 
+/// <summary>An argument object whose <see cref="WorkspaceId"/> names the workspace a tool acts on (see <c>McpToolCall.WithWorkspace</c>).</summary>
+internal interface IWorkspaceArguments
+{
+    string WorkspaceId { get; }
+}
+
 /// <summary>Arguments of <c>read_document</c>. Optional members default in the handler.</summary>
-internal sealed class ReadDocumentArgs
+internal sealed class ReadDocumentArgs : IWorkspaceArguments
 {
     public required string WorkspaceId { get; init; }
 
@@ -15,7 +21,7 @@ internal sealed class ReadDocumentArgs
 }
 
 /// <summary>Arguments of <c>apply_edits</c>: one batch, applied atomically against <see cref="ExpectedVersion"/>.</summary>
-internal sealed class ApplyEditsArgs
+internal sealed class ApplyEditsArgs : IWorkspaceArguments
 {
     public required string WorkspaceId { get; init; }
 
@@ -50,7 +56,10 @@ internal sealed record DocumentText(
 internal sealed record DocumentVersionResult(string Path, long Version);
 
 /// <summary>The one source-generated JSON contract for every MCP tool argument and result (NativeAOT-safe).</summary>
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+// Disallow: an argument the schema does not name is an invalid_argument, not silently ignored.
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(WorkspaceDescription))]
 [JsonSerializable(typeof(ReadDocumentArgs))]
 [JsonSerializable(typeof(ApplyEditsArgs))]
