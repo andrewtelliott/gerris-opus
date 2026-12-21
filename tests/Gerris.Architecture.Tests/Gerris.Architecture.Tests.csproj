@@ -6,4 +6,8 @@
     <ProjectReference Include="..\..\src\Gerris.Desktop\Gerris.Desktop.csproj" />
     <ProjectReference Include="..\Gerris.TestKit\Gerris.TestKit.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- G-292: the LSP fake is shared with the Languages tests; linked here, not copied. -->
+    <Compile Include="..\Gerris.Languages.Tests\Lsp\FakeLanguageServer.cs" Link="Races\FakeLanguageServer.cs" />
+  </ItemGroup>
 </Project>

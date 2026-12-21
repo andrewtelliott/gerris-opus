@@ -124,6 +124,21 @@ public sealed class McpTransactionToolsTests
     }
 
     [TestMethod]
+    public async Task BeginTransaction_CaseVariantOfOnePath_ReturnsErrorAndChangesNothing()
+    {
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "one\n"));
+
+        // On a case-insensitive file system "A.txt" is the same document; elsewhere it is not found. Either way it must
+        // not stage a second copy of a.txt.
+        var result = await fixture.CallAsync(
+            "begin_transaction",
+            ("changes", Changes(("a.txt", 1, "ONE"), ("A.txt", 1, "TWO"))));
+
+        Assert.IsTrue(result.IsError ?? false);
+        Assert.AreEqual("one\n", fixture.TextOf("a.txt"));
+    }
+
+    [TestMethod]
     public async Task BeginTransaction_StaleExpectedVersion_ReturnsStaleVersionAndOpensNothing()
     {
         await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "one\n"));

@@ -14,9 +14,9 @@ internal static class WorkspaceTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("get_workspace", NoArguments, McpToolAdapters.Sync(GetWorkspace)),
-        new("open_workspace", OpenArguments, McpToolAdapters.Sync(OpenWorkspace)),
-        new("close_workspace", CloseArguments, McpToolAdapters.Sync(CloseWorkspace)),
+        new("get_workspace", NoArguments, McpToolAdapters.Sync(GetWorkspace), McpJsonContext.Default.WorkspaceDescription),
+        new("open_workspace", OpenArguments, McpToolAdapters.Sync(OpenWorkspace), McpJsonContext.Default.WorkspaceDescription),
+        new("close_workspace", CloseArguments, McpToolAdapters.Sync(CloseWorkspace), McpJsonContext.Default.Unit),
     ];
 
     private static CallToolResult GetWorkspace(McpToolCall call) =>
@@ -70,7 +70,9 @@ internal sealed record CloseWorkspaceArgs
 /// <summary>Source-generated JSON contract for the lifecycle tools (NativeAOT-safe; same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(OpenWorkspaceArgs))]
 [JsonSerializable(typeof(CloseWorkspaceArgs))]
 internal sealed partial class WorkspaceToolsJson : JsonSerializerContext;

@@ -7,4 +7,8 @@
     <ProjectReference Include="..\Gerris.Debugging\Gerris.Debugging.csproj" />
     <ProjectReference Include="..\Gerris.Tools\Gerris.Tools.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- G-292: the race suite reaches internal gates (syntax completion, LSP reply handling) without test-only seams. -->
+    <InternalsVisibleTo Include="Gerris.Architecture.Tests" />
+  </ItemGroup>
 </Project>

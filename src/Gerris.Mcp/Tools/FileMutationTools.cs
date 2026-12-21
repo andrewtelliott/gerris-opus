@@ -13,10 +13,10 @@ internal static class FileMutationTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("rename_path", RenamePathArguments, McpToolAdapters.Sync(RenamePath)),
-        new("move_path", MovePathArguments, McpToolAdapters.Sync(MovePath)),
-        new("copy_path", MovePathArguments, McpToolAdapters.Sync(CopyPath)),
-        new("delete_path", DeletePathArguments, McpToolAdapters.Sync(DeletePath)),
+        new("rename_path", RenamePathArguments, McpToolAdapters.Sync(RenamePath), FileMutationToolsJson.Default.FileEntryInfo),
+        new("move_path", MovePathArguments, McpToolAdapters.Sync(MovePath), FileMutationToolsJson.Default.FileEntryInfo),
+        new("copy_path", MovePathArguments, McpToolAdapters.Sync(CopyPath), FileMutationToolsJson.Default.FileEntryInfo),
+        new("delete_path", DeletePathArguments, McpToolAdapters.Sync(DeletePath), McpJsonContext.Default.Unit),
     ];
 
     private static CallToolResult RenamePath(McpToolCall call) =>
@@ -63,7 +63,9 @@ internal sealed record DeletePathArgs : IWorkspaceArguments
 /// <summary>Source-generated JSON contract for the file mutation tools (NativeAOT-safe; same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(RenamePathArgs))]
 [JsonSerializable(typeof(MovePathArgs))]
 [JsonSerializable(typeof(DeletePathArgs))]
