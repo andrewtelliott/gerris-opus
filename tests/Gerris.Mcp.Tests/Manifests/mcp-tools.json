@@ -103,7 +103,7 @@
     {
       "name": "attach_debugger",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-262",
       "description": "Attach the debugger to a running process.",
       "scopes": [
@@ -113,7 +113,36 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "configurationName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "configurationName"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "configurationName"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "sessions",
+            "type": "array",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "begin_transaction",
@@ -2010,7 +2039,7 @@
     {
       "name": "get_debug_status",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-261",
       "description": "Report one debug session\u0027s state.",
       "scopes": [
@@ -2019,12 +2048,79 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "sessionId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "sessionId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "id",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "type",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "request",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "active",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "stopGeneration",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_debugger_capabilities",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-261",
       "description": "Report what a debug adapter or session supports.",
       "scopes": [
@@ -2033,7 +2129,44 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "sessionId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "sessionId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_diagnostics",
@@ -4181,7 +4314,7 @@
     {
       "name": "list_debug_configurations",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-261",
       "description": "List the available debug configurations.",
       "scopes": [
@@ -4190,12 +4323,49 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "diagnosticCount",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "list_debug_sessions",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-261",
       "description": "List debug sessions.",
       "scopes": [
@@ -4204,7 +4374,39 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_debug_threads",
@@ -5624,7 +5826,7 @@
     {
       "name": "restart_debugging",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-262",
       "description": "Restart a debug session.",
       "scopes": [
@@ -5634,7 +5836,71 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "sessionId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "sessionId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "id",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "type",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "request",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "active",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "stopGeneration",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "stopSequence",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "restart_language_provider",
@@ -6322,7 +6588,7 @@
     {
       "name": "start_debugging",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-262",
       "description": "Launch a program under the debugger from a debug configuration.",
       "scopes": [
@@ -6332,7 +6598,36 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "configurationName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "configurationName"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "configurationName"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "sessions",
+            "type": "array",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "step_into",
@@ -6370,7 +6665,7 @@
     {
       "name": "stop_debugging",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-262",
       "description": "End a debug session.",
       "scopes": [
@@ -6379,7 +6674,36 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "sessionId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "sessionId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "sessionId",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "stop_process",
