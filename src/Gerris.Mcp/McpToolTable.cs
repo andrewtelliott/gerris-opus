@@ -29,6 +29,7 @@ public static class McpToolTable
             .. SyntaxTools.Registrations,
             .. CompletionTools.Registrations,
             .. NavigationTools.Registrations,
+            .. LanguageTools.Registrations,
             .. ConfigurationTools.Registrations,
             .. SystemTools.Registrations,
             .. OperationTools.Registrations,

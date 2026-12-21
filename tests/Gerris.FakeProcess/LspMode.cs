@@ -16,6 +16,8 @@ internal static class LspMode
     public static void Run(Stream input, Stream output, string label)
     {
         var encodedLabel = JsonEncodedText.Encode(label).ToString();
+        var text = string.Empty;
+        var uri = string.Empty;
         while (ReadFrame(input) is { } payload)
         {
             using var document = JsonDocument.Parse(payload);
@@ -28,18 +30,53 @@ internal static class LspMode
                     return;
                 }
 
+                // Full-sync documents: the text is the whole document, so the last copy seen is the current one.
+                if (method is "textDocument/didOpen" or "textDocument/didChange")
+                {
+                    var parameters = root.GetProperty("params");
+                    text = ReadDocumentText(parameters, method);
+                    if (method == "textDocument/didOpen")
+                    {
+                        uri = parameters.GetProperty("textDocument").GetProperty("uri").GetString() ?? string.Empty;
+                    }
+
+                    // A document whose text starts with "diagnostic-target" gets one error diagnostic, sent before any reply.
+                    if (text.StartsWith("diagnostic-target", StringComparison.Ordinal))
+                    {
+                        WriteFrame(output, $"{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":{JsonSerializer.Serialize(uri)},\"diagnostics\":[{{\"range\":{Range},\"severity\":1,\"source\":\"demo\",\"message\":\"broken\"}}]}}}}");
+                    }
+                }
+
                 continue;
             }
 
             var result = method switch
             {
-                "initialize" => """{"capabilities":{"completionProvider":{}}}""",
+                "initialize" => """{"capabilities":{"textDocumentSync":1,"completionProvider":{},"hoverProvider":true,"signatureHelpProvider":{},"definitionProvider":true,"declarationProvider":true,"implementationProvider":true,"typeDefinitionProvider":true,"referencesProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true}}""",
                 "textDocument/completion" => $"{{\"isIncomplete\":false,\"items\":[{{\"label\":\"{encodedLabel}\"}}]}}",
+                "textDocument/hover" => $"{{\"contents\":{{\"kind\":\"plaintext\",\"value\":{JsonSerializer.Serialize(text)}}}}}",
+                "textDocument/signatureHelp" => $"{{\"signatures\":[{{\"label\":{JsonSerializer.Serialize(text)}}}],\"activeSignature\":0}}",
+                "textDocument/definition" or "textDocument/declaration" or "textDocument/implementation" or "textDocument/typeDefinition" or "textDocument/references" => $"[{{\"uri\":{JsonSerializer.Serialize(TargetUri(text, uri))},\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\"line\":0,\"character\":3}}}}}}]",
+                "textDocument/documentSymbol" => $"[{{\"name\":\"Demo\",\"kind\":12,\"range\":{Range},\"selectionRange\":{Range}}}]",
+                "workspace/symbol" => $"[{{\"name\":\"Demo\",\"kind\":12,\"location\":{{\"uri\":{JsonSerializer.Serialize(TargetUri(text, uri))},\"range\":{Range}}}}}]",
                 _ => "null",
             };
             WriteFrame(output, $"{{\"jsonrpc\":\"2.0\",\"id\":{id.GetRawText()},\"result\":{result}}}");
         }
     }
+
+    // The range every answer names: the first three characters of line 0.
+    private const string Range = "{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":3}}";
+
+    // The location answered by definition/references: the document itself, or a file outside any workspace when the
+    // text starts with "outside-target" (so a test can ask for an external target by editing the document).
+    private static string TargetUri(string text, string documentUri) =>
+        text.StartsWith("outside-target", StringComparison.Ordinal) ? "file:///outside/elsewhere.demo" : documentUri;
+
+    private static string ReadDocumentText(JsonElement parameters, string? method) =>
+        method == "textDocument/didOpen"
+            ? parameters.GetProperty("textDocument").GetProperty("text").GetString() ?? string.Empty
+            : parameters.GetProperty("contentChanges").EnumerateArray().Last().GetProperty("text").GetString() ?? string.Empty;
 
     /// <summary>Next frame payload, or null at a clean end of stream between frames.</summary>
     private static string? ReadFrame(Stream input)
