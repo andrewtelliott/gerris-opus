@@ -40,6 +40,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private readonly string _languageId;
     private readonly JsonElement _initializationOptions;
     private readonly Func<CancellationToken, Task<OperationResult<ServerConnection>>> _start;
+    private readonly Func<Task<OperationResult<Unit>>> _reset;
     private readonly SemaphoreSlim _turn = new(1, 1);
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Tracked> _documents = new(StringComparer.Ordinal);
@@ -58,7 +59,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
     /// <param name="workspace">The workspace the server serves, and whether it is trusted.</param>
     /// <param name="time">The clock for idle timing; null uses the system clock.</param>
     public LanguageServerSession(LanguageServerHost host, string languageId, LanguageServerAdapter adapter, ProviderWorkspace workspace, TimeProvider? time = null)
-        : this(workspace.Root, languageId, adapter.InitializationOptions, HostStart(host, adapter, workspace), time)
+        : this(workspace.Root, languageId, adapter.InitializationOptions, HostStart(host, adapter, workspace), time, () => host.RestartAsync(adapter.Command, adapter.Origin, workspace))
     {
     }
 
@@ -67,7 +68,8 @@ public sealed class LanguageServerSession : IAsyncDisposable
         string languageId,
         JsonElement initializationOptions,
         Func<CancellationToken, Task<OperationResult<ServerConnection>>> start,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        Func<Task<OperationResult<Unit>>>? reset = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentException.ThrowIfNullOrEmpty(languageId);
@@ -76,6 +78,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
         _languageId = languageId;
         _initializationOptions = initializationOptions;
         _start = start;
+        _reset = reset ?? (() => Task.FromResult(OperationResult.Success(Unit.Value)));
         _time = time ?? TimeProvider.System;
         _lastActivity = _time.GetUtcNow();
     }
@@ -256,19 +259,86 @@ public sealed class LanguageServerSession : IAsyncDisposable
                 documents = _documents.Values.ToList();
             }
 
-            foreach (var tracked in documents)
-            {
-                tracked.Sync.Detach();
-            }
-
-            await running.Client.ShutdownAsync(ShutdownTimeout).ConfigureAwait(false);
-            await Teardown(running).ConfigureAwait(false);
+            await StopAsync(running, documents, restartCause: null).ConfigureAwait(false);
             return true;
         }
         finally
         {
             _turn.Release();
         }
+    }
+
+    /// <summary>
+    /// Restarts the server now, keeping every open document. The running process is stopped, its pending requests fail with
+    /// <c>cause=restarted</c>, the host forgets its crash history, and a fresh process starts and reopens each tracked document
+    /// with its current text. A start error is returned as this call's failure. Trust is checked by the caller
+    /// (<see cref="LanguageSessions"/>), not here.
+    /// </summary>
+    public async Task<OperationResult<Unit>> RestartAsync(CancellationToken cancellationToken = default)
+    {
+        var turn = await EnterAsync(cancellationToken).ConfigureAwait(false);
+        if (!turn.IsSuccess)
+        {
+            return OperationResult<Unit>.Failure(turn.Error);
+        }
+
+        try
+        {
+            Running? running;
+            List<Tracked> documents;
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    return OperationResult<Unit>.Failure(ErrorCodes.InvalidState, "The language server session is closed.", new Dictionary<string, string> { ["reason"] = "disposed" });
+                }
+
+                running = _running;
+                _running = null;
+                documents = _documents.Values.ToList();
+            }
+
+            if (running is not null)
+            {
+                await StopAsync(running, documents, restartCause: "restarted").ConfigureAwait(false);
+            }
+
+            var reset = await _reset().ConfigureAwait(false);
+            if (!reset.IsSuccess)
+            {
+                return Record<Unit>(reset.Error);
+            }
+
+            var started = await EnsureRunningAsync(cancellationToken).ConfigureAwait(false);
+            return started.IsSuccess ? OperationResult.Success(Unit.Value) : OperationResult<Unit>.Failure(started.Error);
+        }
+        finally
+        {
+            _turn.Release();
+        }
+    }
+
+    /// <summary>
+    /// Ends a server the caller has already taken off the session (the caller holds the turn). Its documents are detached
+    /// without <c>didClose</c>. With no <paramref name="restartCause"/> the server gets a graceful shutdown; a restart closes
+    /// the connection at once, so pending requests fail with that cause.
+    /// </summary>
+    private async Task StopAsync(Running running, List<Tracked> documents, string? restartCause)
+    {
+        foreach (var tracked in documents)
+        {
+            tracked.Sync.Detach();
+        }
+
+        if (restartCause is null)
+        {
+            await running.Client.ShutdownAsync(ShutdownTimeout).ConfigureAwait(false);
+            await Teardown(running).ConfigureAwait(false);
+            return;
+        }
+
+        await running.Client.CloseAsync(restartCause).ConfigureAwait(false);
+        running.Connection.Release();
     }
 
     /// <summary>The diagnostics the server last published for the document at <paramref name="path"/>; empty when none.</summary>

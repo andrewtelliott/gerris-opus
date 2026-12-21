@@ -107,6 +107,21 @@ public sealed class LanguageSessions : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Restarts the language server that serves <paramref name="path"/> in <paramref name="root"/>, keeping its open documents.
+    /// Trust and the language's server are checked first, as for <see cref="GetAsync"/>; nothing restarts for an untrusted root.
+    /// </summary>
+    public async Task<OperationResult<Unit>> RestartAsync(WorkspaceRoot root, AbsolutePath path, CancellationToken cancellationToken = default)
+    {
+        var session = await GetAsync(root, path).ConfigureAwait(false);
+        if (!session.IsSuccess)
+        {
+            return OperationResult<Unit>.Failure(session.Error);
+        }
+
+        return await session.Value!.RestartAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Stops and forgets every session of <paramref name="root"/>; the next lookup starts a new one.</summary>
     public Task CloseWorkspaceAsync(WorkspaceRoot root) => CloseAllAsync(TakeSessionsOf(root));
 
