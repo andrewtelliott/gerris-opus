@@ -35,6 +35,7 @@ public static class McpToolTable
             .. ProjectTools.Registrations,
             .. BuildTools.Registrations,
             .. RunTools.Registrations,
+            .. TerminalTools.Registrations,
             .. TestTools.Registrations,
             .. DebugInspectTools.Registrations,
             .. DebugSessionTools.Registrations,
