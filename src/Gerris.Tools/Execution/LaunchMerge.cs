@@ -1,4 +1,4 @@
-using System.Text;
+using Gerris.Core.Security;
 
 namespace Gerris.Tools.Execution;
 
@@ -20,7 +20,9 @@ public sealed record MergedLaunch(IReadOnlyList<string> Arguments, IReadOnlyDict
         var variables = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var name in Overridden)
         {
-            variables[name] = SecretRedaction.IsSecretName(name) ? SecretRedaction.Placeholder : Environment[name];
+            variables[name] = SecretRedactor.IsSecretName(name)
+                ? SecretRedactor.Marker
+                : SecretRedaction.RedactUrlUserInfo(Environment[name]);
         }
 
         return new LaunchDisplay(SecretRedaction.RedactArguments(Arguments), variables);
@@ -98,43 +100,16 @@ public static class LaunchMerge
 }
 
 /// <summary>
-/// Name-based redaction for anything displayed or logged. A name is secret when it contains a marker such as TOKEN,
-/// SECRET, PASSWORD or CONNECTIONSTRING, ignoring case and separators. Redaction is for display only: the launched process
-/// always receives the real values.
+/// Display-only redaction of launch arguments and variables. Names are judged by <see cref="SecretRedactor.IsSecretName"/>,
+/// the one shared list; the placeholder is <see cref="SecretRedactor.Marker"/>. Redaction is for display only: the launched
+/// process always receives the real values.
 /// </summary>
 public static class SecretRedaction
 {
-    public const string Placeholder = "<redacted>";
-
-    private static readonly string[] Markers = ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "KEY", "CONNECTIONSTRING", "CREDENTIAL"];
-
-    /// <summary>True when the variable or option name contains a secret marker (letters and digits only, upper-cased).</summary>
-    public static bool IsSecretName(string name)
-    {
-        var normalized = new StringBuilder(name.Length);
-        foreach (var c in name)
-        {
-            if (char.IsAsciiLetterOrDigit(c))
-            {
-                normalized.Append(char.ToUpperInvariant(c));
-            }
-        }
-
-        var text = normalized.ToString();
-        foreach (var marker in Markers)
-        {
-            if (text.Contains(marker, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /// <summary>
     /// Redacts arguments that carry a secret: <c>NAME=value</c> (or <c>--name=value</c>) where NAME is secret keeps the name and
-    /// replaces the value; a secret option (<c>--password</c>) redacts the argument that follows it.
+    /// replaces the value; a secret option without <c>=</c> (<c>--password</c>) redacts the next argument whatever it looks like,
+    /// including one starting with <c>-</c>. Every other argument has URL passwords removed (see <see cref="RedactUrlUserInfo"/>).
     /// </summary>
     public static IReadOnlyList<string> RedactArguments(IReadOnlyList<string> arguments)
     {
@@ -143,29 +118,54 @@ public static class SecretRedaction
         for (var i = 0; i < arguments.Count; i++)
         {
             var argument = arguments[i];
-            var isOption = IsOption(argument);
-            if (redactNext && !isOption)
+            if (redactNext)
             {
-                result[i] = Placeholder;
+                result[i] = SecretRedactor.Marker;
                 redactNext = false;
                 continue;
             }
 
-            redactNext = false;
             var equals = argument.IndexOf('=');
-            if (equals >= 0)
+            if (equals >= 0 && SecretRedactor.IsSecretName(argument[..equals].TrimStart('-', '/')))
             {
-                result[i] = IsSecretName(argument[..equals].TrimStart('-', '/')) ? argument[..(equals + 1)] + Placeholder : argument;
+                result[i] = argument[..(equals + 1)] + SecretRedactor.Marker;
+                continue;
             }
-            else
-            {
-                result[i] = argument;
-                redactNext = isOption && IsSecretName(argument.TrimStart('-', '/'));
-            }
+
+            result[i] = RedactUrlUserInfo(argument);
+            redactNext = equals < 0 && (argument.StartsWith('-') || argument.StartsWith('/'))
+                && SecretRedactor.IsSecretName(argument.TrimStart('-', '/'));
         }
 
         return result;
     }
 
-    private static bool IsOption(string argument) => argument.Length > 0 && (argument[0] is '-' or '/');
+    /// <summary>
+    /// Replaces the password in the userinfo of a URL (<c>https://user:pass@host</c> becomes <c>https://user:[redacted]@host</c>)
+    /// anywhere in <paramref name="text"/>. Text without a userinfo password is returned unchanged.
+    /// </summary>
+    public static string RedactUrlUserInfo(string text)
+    {
+        var scheme = text.IndexOf("://", StringComparison.Ordinal);
+        if (scheme < 0)
+        {
+            return text;
+        }
+
+        var start = scheme + 3;
+        var end = text.IndexOfAny(['/', '?', '#'], start);
+        if (end < 0)
+        {
+            end = text.Length;
+        }
+
+        var at = text.LastIndexOf('@', end - 1, end - start);
+        if (at < 0)
+        {
+            return text;
+        }
+
+        var colon = text.IndexOf(':', start, at - start);
+        return colon < 0 ? text : text[..(colon + 1)] + SecretRedactor.Marker + text[at..];
+    }
 }

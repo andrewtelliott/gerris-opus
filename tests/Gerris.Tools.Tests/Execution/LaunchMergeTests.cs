@@ -1,3 +1,4 @@
+using Gerris.Core.Security;
 using Gerris.Tools.Execution;
 
 namespace Gerris.Tools.Tests.Execution;
@@ -58,11 +59,36 @@ public sealed class LaunchMergeTests
 
         Assert.AreEqual("real-token", merged.Environment["API_TOKEN"]);
         Assert.AreEqual("hunter2", merged.Arguments[1]);
-        Assert.AreEqual(SecretRedaction.Placeholder, display.Environment["API_TOKEN"]);
+        Assert.AreEqual(SecretRedactor.Marker, display.Environment["API_TOKEN"]);
         Assert.AreEqual("visible", display.Environment["NAME"]);
         CollectionAssert.AreEqual(
-            new[] { "--password", SecretRedaction.Placeholder, "--connectionString=" + SecretRedaction.Placeholder, "--name=ok" },
+            new[] { "--password", SecretRedactor.Marker, "--connectionString=" + SecretRedactor.Marker, "--name=ok" },
             display.Arguments.ToArray());
+    }
+
+    [TestMethod]
+    public void Display_SecretOptionFollowedByDashValue_RedactsTheValue()
+    {
+        var merged = LaunchMerge.Merge(Env(), Profile(new[] { "--password", "-abc123", "--name", "-x" }, Env()), null, null);
+
+        CollectionAssert.AreEqual(
+            new[] { "--password", SecretRedactor.Marker, "--name", "-x" },
+            merged.Display().Arguments.ToArray());
+    }
+
+    [TestMethod]
+    public void Display_UrlWithPassword_RedactsOnlyThePassword()
+    {
+        var profile = Profile(
+            new[] { "https://user:pass@host/x", "--url=https://u:p@h", "https://host:8080/no-userinfo" },
+            Env(("ENDPOINT", "https://me:hunter2@h")));
+
+        var display = LaunchMerge.Merge(Env(), profile, null, null).Display();
+
+        CollectionAssert.AreEqual(
+            new[] { "https://user:[redacted]@host/x", "--url=https://u:[redacted]@h", "https://host:8080/no-userinfo" },
+            display.Arguments.ToArray());
+        Assert.AreEqual("https://me:[redacted]@h", display.Environment["ENDPOINT"]);
     }
 
     [TestMethod]
@@ -79,11 +105,16 @@ public sealed class LaunchMergeTests
     [DataRow("db_connection-string", true)]
     [DataRow("ClientSecret", true)]
     [DataRow("PASSWD", true)]
+    [DataRow("ACCESS_KEY_ID", true)]
+    [DataRow("apiKey", true)]
+    [DataRow("API_KEY", true)]
     [DataRow("NAME", false)]
     [DataRow("PATH", false)]
+    [DataRow("KEYBOARD", false)]
+    [DataRow("MONKEY", false)]
     public void IsSecretName_VariousSpellings_MatchesMarkers(string name, bool expected)
     {
-        Assert.AreEqual(expected, SecretRedaction.IsSecretName(name));
+        Assert.AreEqual(expected, SecretRedactor.IsSecretName(name));
     }
 
     private static Dictionary<string, string> Env(params (string Name, string Value)[] pairs)

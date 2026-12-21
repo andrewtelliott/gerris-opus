@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -25,8 +26,7 @@ public sealed class SecretRedactor
     /// <summary>Shortest value that is redacted.</summary>
     public const int MinSecretLength = 6;
 
-    private static readonly string[] SecretNameParts =
-        ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "APIKEY", "API_KEY", "PRIVATE_KEY", "CREDENTIAL", "CONNECTIONSTRING", "CONNECTION_STRING"];
+    private static readonly string[] SecretNameMarkers = ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "APIKEY", "CREDENTIAL", "CONNECTIONSTRING"];
 
     private readonly Regex? _pattern;
 
@@ -121,6 +121,74 @@ public sealed class SecretRedactor
     public static bool IsSecretName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return SecretNameParts.Any(part => name.Contains(part, StringComparison.OrdinalIgnoreCase));
+        var normalized = new StringBuilder(name.Length);
+        foreach (var c in name)
+        {
+            if (char.IsAsciiLetterOrDigit(c))
+            {
+                normalized.Append(char.ToUpperInvariant(c));
+            }
+        }
+
+        var text = normalized.ToString();
+        if (SecretNameMarkers.Any(marker => text.Contains(marker, StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        return HasKeyWord(name);
+    }
+
+    /// <summary>
+    /// True when a word of <paramref name="name"/> is exactly KEY. Words are split at non-alphanumeric separators and at
+    /// camel-case boundaries, so API_KEY, ACCESS_KEY_ID and apiKey match while KEYBOARD and MONKEY do not.
+    /// </summary>
+    private static bool HasKeyWord(string name)
+    {
+        var wordStart = -1;
+        for (var i = 0; i <= name.Length; i++)
+        {
+            if (i == name.Length || !char.IsAsciiLetterOrDigit(name[i]))
+            {
+                if (wordStart >= 0 && name.AsSpan(wordStart, i - wordStart).Equals("KEY", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                wordStart = -1;
+            }
+            else if (wordStart < 0)
+            {
+                wordStart = i;
+            }
+            else if (IsCamelBoundary(name, i))
+            {
+                if (name.AsSpan(wordStart, i - wordStart).Equals("KEY", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                wordStart = i;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsCamelBoundary(string name, int i)
+    {
+        if (!char.IsAsciiLetterUpper(name[i]))
+        {
+            return false;
+        }
+
+        var previous = name[i - 1];
+        if (char.IsAsciiLetterLower(previous) || char.IsAsciiDigit(previous))
+        {
+            return true;
+        }
+
+        // APIKey: the upper-case run ends before the last capital, which starts the next word.
+        return char.IsAsciiLetterUpper(previous) && i + 1 < name.Length && char.IsAsciiLetterLower(name[i + 1]);
     }
 }
