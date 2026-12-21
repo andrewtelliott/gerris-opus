@@ -5,6 +5,7 @@ using Gerris.Bench;
 // External-process benchmark harness (docs/benchmarks/methodology.md). Measures the Gerris process tree only.
 //   launch --data-root DIR [--scenario ID] [--runs N] [--settle-ms N] [--target-ms N] [--target-mib N] [--label L] [--json FILE] -- exe [args...]
 //   idle   --data-root DIR [--scenario ID] [--settle-ms N] [--window-ms N] [--target-cpu P] [--label L] [--json FILE] -- exe [args...]
+//   typing --data-root DIR [--scenario ID] [--runs N] [--keys N] [--file SOURCE] [--target-ms N] [--label L] [--json FILE] -- exe [args...]
 // Each run gets a fresh GERRIS_DATA_DIRECTORY under DIR, so the user's profile is never touched. The app is started with
 // GERRIS_FIRST_FRAME=1 and the harness reads its line for the first composed frame.
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
@@ -143,7 +144,15 @@ switch (command)
             var workspace = Path.Combine(runDirectory, "workspace");
             Directory.CreateDirectory(workspace);
             var file = Path.Combine(workspace, "sample.cs");
-            File.WriteAllText(file, "class Sample\n{\n    void Run() { }\n}\n");
+            if (options.TryGetValue("file", out var sourceFile))
+            {
+                // Each run types into its own copy, so the source fixture is never modified.
+                File.Copy(Path.GetFullPath(sourceFile), file, overwrite: true);
+            }
+            else
+            {
+                File.WriteAllText(file, "class Sample\n{\n    void Run() { }\n}\n");
+            }
             var run = await RunTypingAsync(exe, exeArgs, workspace, file, Path.Combine(runDirectory, "data"), keys);
             samples.AddRange(run.Milliseconds);
             allDone &= run.Done;
