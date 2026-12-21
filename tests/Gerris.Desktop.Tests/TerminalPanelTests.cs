@@ -1,0 +1,287 @@
+using System.Text;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using Gerris.Desktop.Terminals;
+using Gerris.Tools.Terminals;
+using Gerris.TestKit;
+
+namespace Gerris.Desktop.Tests;
+
+/// <summary>
+/// G-203 and the UI part of G-199: the terminal panel creates, selects and closes sessions, sends keys to the selected
+/// session and draws its screen. Sessions run on fake pseudo-terminals, so the tests are deterministic and start no shell.
+/// </summary>
+[TestClass]
+[TestCategory("UI")]
+public sealed class TerminalPanelTests
+{
+    [TestMethod]
+    public void NewTerminal_NoSessionAtStart_StartsNoShell()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+
+            Assert.AreEqual(0, harness.Launcher.Terminals.Count);
+            Assert.IsEmpty(harness.Service.List());
+            Assert.IsNull(harness.Panel.Display.Session);
+            Assert.AreEqual("No terminal. Press + to start a shell.", Status(harness.Panel).Text);
+        });
+    }
+
+    [TestMethod]
+    public void NewTerminalButton_StartsOneSessionAndShowsItsTab()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+
+            Click(Named<Button>(harness.Panel, "NewTerminal")!);
+
+            Assert.AreEqual(1, harness.Launcher.Terminals.Count);
+            var session = harness.Service.Selected;
+            Assert.IsNotNull(session);
+            Assert.AreSame(session, harness.Panel.Display.Session);
+            Assert.IsNotNull(Named<Border>(harness.Panel, $"Tab-{session.Id}"));
+        });
+    }
+
+    [TestMethod]
+    public void SelectAndCloseButtons_SwitchTheScreenAndEndTheSession()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            var first = harness.Service.Create().Value;
+            var second = harness.Service.Create().Value;
+            Assert.AreSame(second, harness.Panel.Display.Session);
+
+            Click(Named<Button>(harness.Panel, $"Select-{first.Id}")!);
+            Assert.AreSame(first, harness.Panel.Display.Session);
+
+            Click(Named<Button>(harness.Panel, $"Close-{first.Id}")!);
+
+            Assert.AreEqual(TerminalState.Closed, first.State);
+            Assert.IsNull(Named<Border>(harness.Panel, $"Tab-{first.Id}"));
+            Assert.AreSame(second, harness.Panel.Display.Session);
+        });
+    }
+
+    [TestMethod]
+    public void TypingAndEnter_ReachTheShell_AndTheOutputRendersOnScreen()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            var session = harness.Service.Create().Value;
+            var fake = harness.Launcher.Terminals[0];
+
+            harness.Window.KeyTextInput("ls");
+            harness.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.None, null);
+            Assert.AreEqual("ls\r", fake.Input);
+
+            fake.Emit("hello from shell\r\n");
+            WaitFor(session, () => ScreenText(session).Contains("hello from shell", StringComparison.Ordinal));
+        });
+    }
+
+    [TestMethod]
+    public void CtrlC_SendsTheInterruptByte()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            harness.Service.Create();
+
+            harness.Window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.None, null);
+
+            Assert.AreEqual("\x03", harness.Launcher.Terminals[0].Input);
+        });
+    }
+
+    [TestMethod]
+    public void ArrowKeys_UseTheCursorFormTheProgramAsksFor()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            var session = harness.Service.Create().Value;
+            var fake = harness.Launcher.Terminals[0];
+
+            harness.Window.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.None, null);
+            Assert.AreEqual("\x1b[A", fake.Input);
+
+            fake.Emit("\x1b[?1h");
+            WaitFor(session, () => session.Screen.ApplicationCursorKeys);
+            harness.Window.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.None, null);
+            Assert.AreEqual("\x1b[A\x1bOB", fake.Input);
+        });
+    }
+
+    [TestMethod]
+    public void Backspace_SendsDeleteToTheShell()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            harness.Service.Create();
+
+            harness.Window.KeyPress(Key.Back, RawInputModifiers.None, PhysicalKey.None, null);
+
+            Assert.AreEqual("\x7f", harness.Launcher.Terminals[0].Input);
+        });
+    }
+
+    [TestMethod]
+    public void Output_BackspaceMovesTheCursorAndColorsAreKept()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            var session = harness.Service.Create().Value;
+
+            harness.Launcher.Terminals[0].Emit("ab\b\x1b[31mX\x1b[0m");
+            WaitFor(session, () => ScreenText(session).StartsWith("aX", StringComparison.Ordinal));
+
+            var snapshot = session.Screen.Capture();
+            Assert.AreEqual(2, snapshot.CursorColumn);
+            Assert.IsTrue(snapshot.CursorVisible);
+            Assert.AreEqual(TerminalColorKind.Palette, snapshot.Cells.Span[1].Foreground.Kind);
+            Assert.AreEqual(1, snapshot.Cells.Span[1].Foreground.Value);
+        });
+    }
+
+    [TestMethod]
+    public void WindowResize_ResizesTheSessionToTheWholeCellsThatFit()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            var session = harness.Service.Create().Value;
+            var fake = harness.Launcher.Terminals[0];
+            var before = session.Size;
+
+            harness.Window.Width = 1200;
+            harness.Window.Height = 600;
+            UiSession.Pump();
+            harness.Window.UpdateLayout();
+            UiSession.Pump();
+
+            Assert.IsTrue(session.Size.Columns > before.Columns, $"{session.Size.Columns} <= {before.Columns}");
+            Assert.IsTrue(session.Size.Rows > before.Rows, $"{session.Size.Rows} <= {before.Rows}");
+            Assert.AreEqual(session.Size, fake.Resizes[^1]);
+        });
+    }
+
+    [TestMethod]
+    public void ShellWindow_BottomPanelHoldsTheTerminalPanelWithAVisibleScreen()
+    {
+        UiSession.RunAsync(async () =>
+        {
+            var app = (App)Application.Current!;
+            using var engine = app.Engine;
+            var shell = ShellTesting.Launch(app);
+
+            var panel = shell.GetVisualDescendants().OfType<TerminalPanel>().Single();
+            ShellTesting.Settle(shell);
+
+            Assert.IsTrue(panel.Display.Bounds.Width > 0, "The screen has no width.");
+            Assert.IsTrue(panel.Display.Bounds.Height > 0, "The screen has no height.");
+            Assert.IsNotNull(Named<Button>(panel, "NewTerminal"));
+        });
+    }
+
+    private static Button Click(Button button)
+    {
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        UiSession.Pump();
+        return button;
+    }
+
+    private static TextBlock Status(TerminalPanel panel) => Named<TextBlock>(panel, "Status")!;
+
+    /// <summary>The control named <paramref name="name"/> in the visual tree, or null. Names set in code are not in a name scope, so FindControl cannot see them.</summary>
+    private static T? Named<T>(Visual root, string name)
+        where T : Control =>
+        root.GetVisualDescendants().OfType<T>().FirstOrDefault(control => control.Name == name);
+
+    /// <summary>The screen as text, one line per row; blank cells are spaces.</summary>
+    private static string ScreenText(TerminalSession session)
+    {
+        var snapshot = session.Screen.Capture();
+        var columns = snapshot.Size.Columns;
+        var cells = snapshot.Cells.Span;
+        var text = new StringBuilder();
+        for (var row = 0; row < snapshot.Size.Rows; row++)
+        {
+            for (var column = 0; column < columns; column++)
+            {
+                var cellText = cells[(row * columns) + column].Text;
+                text.Append(cellText.Length == 0 ? " " : cellText);
+            }
+
+            text.Append('\n');
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>Pumps the UI until <paramref name="condition"/> holds, woken by the session's change signal (bounded).</summary>
+    private static void WaitFor(TerminalSession session, Func<bool> condition)
+    {
+        using var signal = new SemaphoreSlim(0);
+        void OnChanged(TerminalSession _) => signal.Release();
+        session.Changed += OnChanged;
+        try
+        {
+            while (true)
+            {
+                UiSession.Pump();
+                if (condition())
+                {
+                    return;
+                }
+
+                if (!signal.Wait(TimeSpan.FromSeconds(30)))
+                {
+                    Assert.Fail("The terminal did not reach the expected state within 30 s.");
+                }
+            }
+        }
+        finally
+        {
+            session.Changed -= OnChanged;
+        }
+    }
+
+    /// <summary>A panel on a window, its service on fake terminals; disposing closes the window and the service.</summary>
+    private sealed class PanelHarness : IDisposable
+    {
+        public PanelHarness()
+        {
+            Service = new TerminalService(Launcher.Start);
+            Panel = new TerminalPanel(Service);
+            Window = new Window { Width = 640, Height = 320, Content = Panel };
+            Window.Show();
+            UiSession.Pump();
+        }
+
+        public FakeTerminalLauncher Launcher { get; } = new();
+
+        public TerminalService Service { get; }
+
+        public TerminalPanel Panel { get; }
+
+        public Window Window { get; }
+
+        public void Dispose()
+        {
+            Window.Close();
+            Service.Dispose();
+        }
+    }
+}

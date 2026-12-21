@@ -1,0 +1,123 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Gerris.Core.Results;
+using Gerris.Tools.Terminals;
+
+namespace Gerris.Desktop.Terminals;
+
+/// <summary>
+/// The terminal region of the bottom panel: a tab per session (select, close), a new-session button, the selected
+/// session's screen, and a status line. Starts no shell by itself; a shell starts only when the user asks for one.
+/// </summary>
+internal sealed class TerminalPanel : Grid
+{
+    private readonly TerminalService _service;
+    private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal };
+    private readonly TextBlock _status = new() { Name = "Status", Margin = new Thickness(12, 2), FontSize = 11 };
+
+    public TerminalPanel(TerminalService service)
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        _service = service;
+        Display = new TerminalCanvas();
+        Display.Rejected += message => _status.Text = message;
+
+        var newButton = new Button { Name = "NewTerminal", Content = "+", Margin = new Thickness(4, 2) };
+        newButton.Click += (_, _) => Report(_service.Create());
+        DockPanel.SetDock(newButton, Dock.Right);
+        var tabScroller = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = _tabs,
+        };
+        var bar = new DockPanel { Name = "TerminalTabs", Children = { newButton, tabScroller } };
+
+        RowDefinitions = new RowDefinitions("Auto,*,Auto");
+        Grid.SetRow(bar, 0);
+        Grid.SetRow(Display, 1);
+        Grid.SetRow(_status, 2);
+        Children.Add(bar);
+        Children.Add(Display);
+        Children.Add(_status);
+    }
+
+    /// <summary>The screen of the selected session.</summary>
+    internal TerminalCanvas Display { get; }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _service.Changed += OnServiceChanged;
+        Refresh();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _service.Changed -= OnServiceChanged;
+    }
+
+    /// <summary>Service changes can come from any thread; the tabs are rebuilt on the UI thread.</summary>
+    private void OnServiceChanged()
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            Refresh();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(Refresh);
+        }
+    }
+
+    private void Refresh()
+    {
+        var selected = _service.Selected;
+        _tabs.Children.Clear();
+        foreach (var info in _service.List())
+        {
+            _tabs.Children.Add(Tab(info));
+        }
+
+        Display.Session = selected;
+        _status.Text = selected is null ? "No terminal. Press + to start a shell." : string.Empty;
+        if (selected is not null)
+        {
+            Display.Focus();
+        }
+    }
+
+    private Control Tab(TerminalInfo info)
+    {
+        var title = info.State == TerminalState.Running ? info.Title : $"{info.Title} (ended)";
+        var select = new Button
+        {
+            Name = $"Select-{info.Id}",
+            Content = title,
+            FontWeight = info.Selected ? FontWeight.SemiBold : FontWeight.Normal,
+        };
+        select.Click += (_, _) => Report(_service.Select(info.Id));
+        var close = new Button { Name = $"Close-{info.Id}", Content = "×" };
+        close.Click += (_, _) => Report(_service.Close(info.Id));
+        return new Border
+        {
+            Name = $"Tab-{info.Id}",
+            Background = info.Selected ? new SolidColorBrush(Color.FromRgb(0x2D, 0x2D, 0x2D)) : null,
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { select, close } },
+        };
+    }
+
+    /// <summary>A refused request is shown on the status line; a successful one changes the service and repaints through <see cref="OnServiceChanged"/>.</summary>
+    private void Report<T>(OperationResult<T> result)
+    {
+        if (!result.IsSuccess)
+        {
+            _status.Text = result.Error!.Message;
+        }
+    }
+}

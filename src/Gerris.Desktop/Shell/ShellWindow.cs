@@ -10,6 +10,7 @@ using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Desktop.Editing;
+using Gerris.Desktop.Terminals;
 using Gerris.Engine;
 
 namespace Gerris.Desktop.Shell;
@@ -53,7 +54,7 @@ internal sealed class ShellWindow : Window
         Tabs = new EditorTabs(engine, Editor);
         DockPanel.SetDock(Tabs, Dock.Top);
         EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
-        BottomPanel = Region("BottomPanel", "OUTPUT", new Panel());
+        BottomPanel = Region("BottomPanel", "TERMINAL", new TerminalPanel(engine.Terminals));
 
         // The sashes lie over the edge of the pane they resize, so the regions stay directly adjacent.
         ExplorerSash = new GridSplitter
@@ -241,7 +242,6 @@ internal sealed class ShellWindow : Window
     {
         var header = new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(12, 8, 12, 4) };
         DockPanel.SetDock(header, Dock.Top);
-        body.VerticalAlignment = VerticalAlignment.Top;
         return new DockPanel { Name = name, Children = { header, body } };
     }
 
