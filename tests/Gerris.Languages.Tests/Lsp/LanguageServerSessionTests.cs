@@ -3,7 +3,9 @@ using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Text;
+using Gerris.Languages.Definitions;
 using Gerris.Languages.Lsp;
+using Gerris.Languages.Providers;
 using Gerris.TestKit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -13,6 +15,22 @@ namespace Gerris.Languages.Tests.Lsp;
 public sealed class LanguageServerSessionTests
 {
     private static readonly TimeSpan Patience = FakeLanguageServer.Patience;
+
+    [TestMethod]
+    public async Task ReadyAsync_RealFakeProcessServer_InitializesThroughPublicConstructor()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = new ProviderWorkspace(WorkspaceRoot.Open(workspace.Root).Value, IsTrusted: true);
+        await using var host = new LanguageServerHost();
+        var adapter = new LanguageServerAdapter(new ProviderCommand(FakeProcess.ExecutablePath, ["lsp:marker"]), DefinitionOrigin.User);
+        await using var session = new LanguageServerSession(host, "fake", adapter, root);
+
+        var ready = await session.ReadyAsync(NewDocument("a"), PathOf(workspace), CancellationToken.None).WaitAsync(Patience);
+
+        Assert.IsTrue(ready.IsSuccess, ready.ToString());
+        Assert.IsTrue(session.IsRunning);
+        Assert.IsNull(session.Failure);
+    }
 
     [TestMethod]
     public async Task ReadyAsync_FirstUse_StartsInitializesAndOpensDocument()
