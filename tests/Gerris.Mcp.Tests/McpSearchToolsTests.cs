@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Gerris.Core.Results;
 
 namespace Gerris.Mcp.Tests;
@@ -105,7 +106,12 @@ public sealed class McpSearchToolsTests
                 arguments.Add(("cursor", cursor));
             }
 
-            var structured = McpToolFixture.Structured(await fixture.CallAsync("search_workspace", arguments.ToArray()));
+            var result = await fixture.CallAsync("search_workspace", arguments.ToArray());
+            if (result.IsError ?? false)
+            {
+                Assert.Fail(McpTestHost.CodeOf(result));
+            }
+            var structured = McpToolFixture.Structured(result);
             paths.AddRange(structured.GetProperty("files").EnumerateArray().Select(f => f.GetProperty("path").GetString()!));
             cursor = structured.GetProperty("nextCursor").GetString();
             if (cursor is null)
@@ -136,6 +142,36 @@ public sealed class McpSearchToolsTests
 
         Assert.IsTrue(result.IsError ?? false);
         Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(result));
+    }
+
+    [TestMethod]
+    public async Task SearchWorkspace_ManyMatchesInOneFile_KeepsResponseUnderPageLimit()
+    {
+        var text = string.Concat(Enumerable.Repeat("needle and more text on this line\n", 4000));
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.ReadOnly, ("big.txt", text));
+
+        var result = await fixture.CallAsync("search_workspace", ("pattern", "needle"));
+
+        Assert.IsFalse(result.IsError ?? false);
+        var structured = McpToolFixture.Structured(result);
+        Assert.IsTrue(structured.GetRawText().Length < McpPaging.MaxPageBytes);
+        Assert.IsTrue(structured.GetProperty("files")[0].GetProperty("truncated").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task SearchWorkspace_CancelledToken_ThrowsOperationCanceled()
+    {
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.ReadOnly, ("a.txt", "needle\n"));
+        var arguments = new Dictionary<string, JsonElement>
+        {
+            ["workspaceId"] = JsonSerializer.SerializeToElement(fixture.WorkspaceId),
+            ["pattern"] = JsonSerializer.SerializeToElement("needle"),
+        };
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            McpToolTable.CreateRegistry().Call(fixture.Session, "search_workspace", arguments, cts.Token).AsTask());
     }
 
     [TestMethod]

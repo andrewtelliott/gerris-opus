@@ -140,6 +140,35 @@ public sealed class McpReplaceToolsTests
     }
 
     [TestMethod]
+    public async Task ReplaceInWorkspace_DotSlashExpectedPath_ReplacesTheDocument()
+    {
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "cat\n"));
+        var version = await fixture.VersionOfAsync("a.txt");
+
+        var result = await fixture.CallAsync(
+            "replace_in_workspace",
+            ("pattern", "cat"), ("replacement", "dog"),
+            ("expected", new List<object?> { new Dictionary<string, object?> { ["path"] = "./a.txt", ["version"] = version } }));
+
+        Assert.IsFalse(result.IsError ?? false);
+        Assert.AreEqual("dog\n", fixture.TextOf("a.txt"));
+    }
+
+    [TestMethod]
+    public async Task ReplaceInWorkspace_NullExpectedElement_ReturnsInvalidArgument()
+    {
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "cat\n"));
+
+        var result = await fixture.CallAsync(
+            "replace_in_workspace",
+            ("pattern", "cat"), ("replacement", "dog"),
+            ("expected", new List<object?> { null }));
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(result));
+        Assert.AreEqual("cat\n", fixture.TextOf("a.txt"));
+    }
+
+    [TestMethod]
     public async Task ReplaceInWorkspace_ReadOnlyProfile_ReturnsPermissionDenied()
     {
         await using var fixture = await McpToolFixture.StartAsync(McpProfile.ReadOnly, ("a.txt", "cat\n"));

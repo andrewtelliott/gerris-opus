@@ -16,19 +16,25 @@ internal sealed class McpToolFixture : IAsyncDisposable, IDisposable
     private readonly GerrisEngine _engine;
     private readonly McpSession _session;
     private readonly McpClient _client;
+    private readonly McpProfile _profile;
     private readonly CancellationTokenSource _cts = new(TimeSpan.FromSeconds(30));
+    private readonly List<(McpSession Session, McpClient Client)> _extra = [];
 
-    private McpToolFixture(TempWorkspace temp, GerrisEngine engine, McpSession session, McpClient client, string workspaceId)
+    private McpToolFixture(TempWorkspace temp, GerrisEngine engine, McpSession session, McpClient client, McpProfile profile, string workspaceId)
     {
         _temp = temp;
         _engine = engine;
         _session = session;
         _client = client;
+        _profile = profile;
         WorkspaceId = workspaceId;
     }
 
     /// <summary>The workspace id from get_workspace, for tool arguments.</summary>
     public string WorkspaceId { get; }
+
+    /// <summary>The session the fixture's client is connected to.</summary>
+    public McpSession Session => _session;
 
     /// <summary>The engine whose open workspace the tools act on; tests read document text through it.</summary>
     public GerrisEngine Engine => _engine;
@@ -49,7 +55,7 @@ internal sealed class McpToolFixture : IAsyncDisposable, IDisposable
         var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspace = await client.CallToolAsync("get_workspace", null, cancellationToken: cts.Token);
         var workspaceId = Structured(workspace).GetProperty("workspaceId").GetString()!;
-        return new McpToolFixture(temp, engine, session, client, workspaceId);
+        return new McpToolFixture(temp, engine, session, client, profile, workspaceId);
     }
 
     /// <summary>Calls a tool with the given arguments and returns its result (errors included).</summary>
@@ -73,6 +79,18 @@ internal sealed class McpToolFixture : IAsyncDisposable, IDisposable
         return CallAsync(name, map);
     }
 
+    /// <summary>
+    /// Connects another session to the same engine (as a second client would). Its transactions are separate from this
+    /// fixture's; the fixture disposes it.
+    /// </summary>
+    public async Task<McpClient> ConnectSecondSessionAsync()
+    {
+        var session = new McpSession(_engine, new McpSessionOptions(_temp.Root, _profile));
+        var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), _cts.Token);
+        _extra.Add((session, client));
+        return client;
+    }
+
     /// <summary>The current version of a document, read through search_document.</summary>
     public async Task<long> VersionOfAsync(string path)
     {
@@ -93,12 +111,22 @@ internal sealed class McpToolFixture : IAsyncDisposable, IDisposable
 
     public async ValueTask DisposeAsync()
     {
+        foreach (var (_, client) in _extra)
+        {
+            await client.DisposeAsync();
+        }
+
         await _client.DisposeAsync();
         Dispose();
     }
 
     public void Dispose()
     {
+        foreach (var (session, _) in _extra)
+        {
+            session.Dispose();
+        }
+
         _session.Dispose();
         _engine.Dispose();
         _temp.Dispose();

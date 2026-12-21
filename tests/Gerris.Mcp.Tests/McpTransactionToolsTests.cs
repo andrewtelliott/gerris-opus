@@ -159,6 +159,172 @@ public sealed class McpTransactionToolsTests
         Assert.AreEqual(ErrorCodes.NotFound, McpTestHost.CodeOf(result));
     }
 
+    [TestMethod]
+    public async Task BeginTransaction_NinthOpenTransaction_ReleasesItsStageAndDocuments()
+    {
+        var files = Enumerable.Range(0, McpTransactions.MaxOpen + 1).Select(i => ($"f{i}.txt", "xxxx\n")).ToArray();
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, files);
+        var versions = new List<long>();
+        for (var i = 0; i < McpTransactions.MaxOpen; i++)
+        {
+            versions.Add(await fixture.VersionOfAsync($"f{i}.txt"));
+        }
+
+        for (var i = 0; i < McpTransactions.MaxOpen; i++)
+        {
+            var begun = await fixture.CallAsync("begin_transaction", ("changes", Changes(($"f{i}.txt", versions[i], "y"))));
+            if (begun.IsError ?? false)
+            {
+                Assert.Fail(McpTestHost.CodeOf(begun));
+            }
+        }
+
+        var openBefore = fixture.Engine.Workspaces.Current!.Documents.OpenDocuments.Count;
+        var result = await fixture.CallAsync(
+            "begin_transaction",
+            ("changes", Changes(($"f{McpTransactions.MaxOpen}.txt", 1, "y"))));
+
+        Assert.AreEqual(ErrorCodes.LimitExceeded, McpTestHost.CodeOf(result));
+        Assert.AreEqual(openBefore, fixture.Engine.Workspaces.Current!.Documents.OpenDocuments.Count);
+    }
+
+    [TestMethod]
+    public async Task PreviewTransaction_LargeDocument_OmitsProposedTextAndStaysUnderPageLimit()
+    {
+        var big = new string('a', 200 * 1024) + "\n";
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("big.txt", big));
+        var version = await fixture.VersionOfAsync("big.txt");
+        var begun = await fixture.CallAsync("begin_transaction", ("changes", Changes(("big.txt", version, "b"))));
+        var id = McpToolFixture.Structured(begun).GetProperty("transactionId").GetString()!;
+
+        var preview = await fixture.CallAsync("preview_transaction", ("transactionId", id));
+
+        Assert.IsFalse(preview.IsError ?? false);
+        Assert.IsTrue(McpToolFixture.Structured(preview).GetRawText().Length < McpPaging.MaxPageBytes);
+        var document = McpToolFixture.Structured(preview).GetProperty("documents")[0];
+        Assert.IsFalse(document.GetProperty("proposedIncluded").GetBoolean());
+        Assert.AreEqual(1, document.GetProperty("editCount").GetInt32());
+    }
+
+    [TestMethod]
+    public async Task PreviewTransaction_PathOfLargeDocument_ReturnsItsEditsPage()
+    {
+        var big = new string('a', 200 * 1024) + "\n";
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("big.txt", big));
+        var version = await fixture.VersionOfAsync("big.txt");
+        var begun = await fixture.CallAsync("begin_transaction", ("changes", Changes(("big.txt", version, "b"))));
+        var id = McpToolFixture.Structured(begun).GetProperty("transactionId").GetString()!;
+
+        var page = await fixture.CallAsync("preview_transaction", ("transactionId", id), ("path", "big.txt"));
+
+        Assert.IsFalse(page.IsError ?? false);
+        var edits = McpToolFixture.Structured(page);
+        Assert.AreEqual("big.txt", edits.GetProperty("path").GetString());
+        Assert.AreEqual(1, edits.GetProperty("edits").GetArrayLength());
+        Assert.AreEqual("b", edits.GetProperty("edits")[0].GetProperty("newText").GetString());
+    }
+
+    [TestMethod]
+    public async Task BeginTransaction_NullChangeElement_ReturnsInvalidArgument()
+    {
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "one\n"));
+
+        var result = await fixture.CallAsync("begin_transaction", ("changes", new List<object?> { null }));
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(result));
+    }
+
+    [TestMethod]
+    public async Task BeginTransaction_NullChangePath_ReturnsInvalidArgument()
+    {
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "one\n"));
+
+        var result = await fixture.CallAsync(
+            "begin_transaction",
+            ("changes", new List<object?> { RawChange(null, new List<object?>()) }));
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(result));
+    }
+
+    [TestMethod]
+    public async Task BeginTransaction_NullEditElement_ReturnsInvalidArgument()
+    {
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "one\n"));
+
+        var result = await fixture.CallAsync(
+            "begin_transaction",
+            ("changes", new List<object?> { RawChange("a.txt", new List<object?> { null }) }));
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(result));
+    }
+
+    [TestMethod]
+    public async Task BeginTransaction_NullEditText_ReturnsInvalidArgument()
+    {
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "one\n"));
+        var edit = new Dictionary<string, object?> { ["offset"] = 0, ["length"] = 3, ["text"] = null };
+
+        var result = await fixture.CallAsync(
+            "begin_transaction",
+            ("changes", new List<object?> { RawChange("a.txt", new List<object?> { edit }) }));
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(result));
+    }
+
+    [TestMethod]
+    public async Task BeginTransaction_DotSlashPath_ReturnsCanonicalPath()
+    {
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "one\n"));
+        var a = await fixture.VersionOfAsync("a.txt");
+
+        var begun = await fixture.CallAsync("begin_transaction", ("changes", Changes(("./a.txt", a, "ONE"))));
+
+        Assert.IsFalse(begun.IsError ?? false);
+        Assert.AreEqual("a.txt", McpToolFixture.Structured(begun).GetProperty("documents")[0].GetString());
+    }
+
+    [TestMethod]
+    public async Task BeginTransaction_SameDocumentTwoSpellings_ReturnsInvalidArgument()
+    {
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "one\n"));
+        var a = await fixture.VersionOfAsync("a.txt");
+
+        var result = await fixture.CallAsync(
+            "begin_transaction",
+            ("changes", Changes(("a.txt", a, "ONE"), ("./a.txt", a, "TWO"))));
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(result));
+        Assert.AreEqual("one\n", fixture.TextOf("a.txt"));
+    }
+
+    [TestMethod]
+    public async Task TransactionIds_AnotherSession_AreNotFoundAndLeaveTheStageIntact()
+    {
+        await using var fixture = await McpToolFixture.StartAsync(McpProfile.Programmer, ("a.txt", "one\n"));
+        var a = await fixture.VersionOfAsync("a.txt");
+        var begun = await fixture.CallAsync("begin_transaction", ("changes", Changes(("a.txt", a, "ONE"))));
+        var id = McpToolFixture.Structured(begun).GetProperty("transactionId").GetString()!;
+        var other = await fixture.ConnectSecondSessionAsync();
+        var arguments = new Dictionary<string, object?> { ["transactionId"] = id };
+
+        foreach (var tool in new[] { "get_transaction_status", "preview_transaction", "rollback_transaction", "commit_transaction" })
+        {
+            var result = await other.CallToolAsync(tool, arguments);
+            Assert.AreEqual(ErrorCodes.NotFound, McpTestHost.CodeOf(result), tool);
+        }
+
+        var committed = await fixture.CallAsync("commit_transaction", ("transactionId", id));
+        Assert.IsFalse(committed.IsError ?? false);
+        Assert.AreEqual("ONE\n", fixture.TextOf("a.txt"));
+    }
+
+    private static Dictionary<string, object?> RawChange(object? path, object? edits) => new()
+    {
+        ["path"] = path,
+        ["expectedVersion"] = 1L,
+        ["edits"] = edits,
+    };
+
     private static List<object?> Changes(params (string Path, long Version, string Text)[] changes) =>
         changes.Select(c => (object?)new Dictionary<string, object?>
         {

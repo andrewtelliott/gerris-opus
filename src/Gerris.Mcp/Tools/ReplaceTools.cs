@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using Gerris.Core.Documents;
 using Gerris.Core.Results;
@@ -14,8 +15,11 @@ namespace Gerris.Mcp;
 /// </summary>
 internal static class ReplaceTools
 {
-    /// <summary>Most files one workspace replacement may touch; bounds the response size.</summary>
-    internal const int MaxWorkspaceFiles = 200;
+    /// <summary>
+    /// Most files one workspace replacement may touch. Each file's <c>changed</c> entry and each preview entry are
+    /// small, so 100 files keep the response inside <see cref="McpPaging.MaxPageBytes"/> with room to spare.
+    /// </summary>
+    internal const int MaxWorkspaceFiles = 100;
 
     private const int DefaultPreviewMatches = 200;
     private const int DefaultPreviewFiles = 100;
@@ -29,7 +33,8 @@ internal static class ReplaceTools
           "matchCase":{"type":"boolean","description":"Case-sensitive match. Default false."},
           "isRegex":{"type":"boolean","description":"Treat pattern as a regular expression. Default false."},
           "maxMatches":{"type":"integer","minimum":1,"maximum":1000,"description":"Document mode: matches to list. Default 200."},
-          "maxFiles":{"type":"integer","minimum":1,"maximum":200,"description":"Workspace mode: files to list. Default 100."}
+          "cursor":{"type":"string","description":"Document mode: nextCursor of the previous page; omit for the first page."},
+          "maxFiles":{"type":"integer","minimum":1,"maximum":100,"description":"Workspace mode: files to list. Default 100."}
         },"required":["workspaceId","pattern","replacement"],"additionalProperties":false}
         """;
 
@@ -52,8 +57,8 @@ internal static class ReplaceTools
           "replacement":{"type":"string","description":"Replacement text; with isRegex, may use capture groups."},
           "matchCase":{"type":"boolean","description":"Case-sensitive match. Default false."},
           "isRegex":{"type":"boolean","description":"Treat pattern as a regular expression. Default false."},
-          "maxFiles":{"type":"integer","minimum":1,"maximum":200,"description":"Most files the replacement may touch. Default 100."},
-          "expected":{"type":"array","minItems":1,"maxItems":200,"description":"The files and versions from preview_replacement (workspace mode). Must match exactly.","items":{
+          "maxFiles":{"type":"integer","minimum":1,"maximum":100,"description":"Most files the replacement may touch. Default 100."},
+          "expected":{"type":"array","minItems":1,"maxItems":100,"description":"The files and versions from preview_replacement (workspace mode). Must match exactly.","items":{
             "type":"object","properties":{
               "path":{"type":"string"},
               "version":{"type":"integer","minimum":1}
@@ -99,15 +104,26 @@ internal static class ReplaceTools
             return McpResults.Failure(preview.Error);
         }
 
-        var items = preview.Value.Preview.Items.Select(ToItem).ToList();
+        var version = preview.Value.Version.Value;
+        var page = McpPaging.Items(
+            preview.Value.Preview.Items.Select(ToItem).ToList(),
+            version.ToString(CultureInfo.InvariantCulture),
+            args.Cursor,
+            ReplaceJsonContext.Default.ReplacementItemResult);
+        if (!page.IsSuccess)
+        {
+            return McpResults.Failure(page.Error);
+        }
+
         return McpResults.Success(
             new ReplacementPreviewResult(
                 opened.Value.Id.Path.Value,
-                preview.Value.Version.Value,
-                items,
+                version,
+                page.Value.Items,
                 null,
-                items.Count,
-                preview.Value.Preview.Truncated),
+                preview.Value.Preview.Items.Count,
+                preview.Value.Preview.Truncated,
+                page.Value.NextCursor),
             ReplaceJsonContext.Default.ReplacementPreviewResult);
     }
 
@@ -127,11 +143,13 @@ internal static class ReplaceTools
         }
 
         using var replacement = staged.Value;
-        var files = replacement.Files
+        var all = replacement.Files
             .Select(f => new FileReplacementPreview(f.Id.Path.Value, f.BaseVersion.Value, f.Items.Count))
             .ToList();
+        var kept = ResponseBudget.FitCount(all, ReplaceJsonContext.Default.FileReplacementPreview, ResponseBudget.ListBytes);
+        var files = kept == all.Count ? all : all.GetRange(0, kept);
         return McpResults.Success(
-            new ReplacementPreviewResult(null, null, null, files, replacement.TotalReplacements, false),
+            new ReplacementPreviewResult(null, null, null, files, replacement.TotalReplacements, kept < all.Count, null),
             ReplaceJsonContext.Default.ReplacementPreviewResult);
     }
 
@@ -188,10 +206,27 @@ internal static class ReplaceTools
             return SearchTools.Invalid($"maxFiles must be between 1 and {MaxWorkspaceFiles}.");
         }
 
+        if (args.Expected is null)
+        {
+            return SearchTools.Invalid("expected is required.");
+        }
+
+        // The caller's spellings are resolved to the workspace's canonical paths, so "./a.txt" matches "a.txt".
         var expected = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var file in args.Expected)
         {
-            if (!expected.TryAdd(file.Path, file.Version))
+            if (file?.Path is null)
+            {
+                return SearchTools.Invalid("each expected entry needs a path and a version.");
+            }
+
+            var resolved = workspace.Root.Resolve(file.Path);
+            if (!resolved.IsSuccess)
+            {
+                return McpResults.Failure(resolved.Error);
+            }
+
+            if (!expected.TryAdd(resolved.Value.Relative.Value, file.Version))
             {
                 return SearchTools.Invalid($"expected lists '{file.Path}' more than once.");
             }
@@ -238,8 +273,8 @@ internal static class ReplaceTools
                 "The files this replacement touches differ from the preview; preview again.",
                 new Dictionary<string, string>
                 {
-                    ["expectedFiles"] = expected.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["actualFiles"] = files.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["expectedFiles"] = expected.Count.ToString(CultureInfo.InvariantCulture),
+                    ["actualFiles"] = files.Count.ToString(CultureInfo.InvariantCulture),
                 }));
         }
 
@@ -264,8 +299,8 @@ internal static class ReplaceTools
             "The document changed since the preview; preview again.",
             new Dictionary<string, string>
             {
-                ["expected"] = expected.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["actual"] = actual.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["expected"] = expected.ToString(CultureInfo.InvariantCulture),
+                ["actual"] = actual.ToString(CultureInfo.InvariantCulture),
             }));
 
     private static ReplacementItemResult ToItem(ReplacementItem item) =>
@@ -287,6 +322,8 @@ internal sealed class PreviewArgs : IWorkspaceArguments
     public bool? IsRegex { get; init; }
 
     public int? MaxMatches { get; init; }
+
+    public string? Cursor { get; init; }
 
     public int? MaxFiles { get; init; }
 }
@@ -336,7 +373,9 @@ internal sealed record FileReplacementPreview(string Path, long Version, int Rep
 
 /// <summary>
 /// Result of <c>preview_replacement</c>. Document mode fills <see cref="Path"/>, <see cref="Version"/>,
-/// <see cref="Items"/> and <see cref="Truncated"/>; workspace mode fills <see cref="Files"/>. The other fields are null.
+/// <see cref="Items"/>, <see cref="Truncated"/> and <see cref="NextCursor"/>; workspace mode fills <see cref="Files"/>
+/// and <see cref="Truncated"/> (true when some files did not fit; narrow the pattern or lower maxFiles).
+/// The other fields are null.
 /// </summary>
 internal sealed record ReplacementPreviewResult(
     string? Path,
@@ -344,7 +383,8 @@ internal sealed record ReplacementPreviewResult(
     IReadOnlyList<ReplacementItemResult>? Items,
     IReadOnlyList<FileReplacementPreview>? Files,
     int TotalReplacements,
-    bool? Truncated);
+    bool? Truncated,
+    string? NextCursor);
 
 /// <summary>A document after a change, with its new version.</summary>
 internal sealed record ChangedDocument(string Path, long Version);
@@ -359,6 +399,8 @@ internal sealed record WorkspaceReplaceOutcome(IReadOnlyList<ChangedDocument> Ch
 [JsonSerializable(typeof(PreviewArgs))]
 [JsonSerializable(typeof(ReplaceInDocumentArgs))]
 [JsonSerializable(typeof(ReplaceInWorkspaceArgs))]
+[JsonSerializable(typeof(ReplacementItemResult))]
+[JsonSerializable(typeof(FileReplacementPreview))]
 [JsonSerializable(typeof(ReplacementPreviewResult))]
 [JsonSerializable(typeof(ChangedDocument))]
 [JsonSerializable(typeof(WorkspaceReplaceOutcome))]
