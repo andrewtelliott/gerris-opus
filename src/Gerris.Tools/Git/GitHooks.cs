@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Gerris.Core.Results;
 
@@ -59,10 +58,10 @@ public static class GitHooks
 
     private static readonly Regex GpgProgramKey = new("^gpg(\\..+)?\\.program$", RegexOptions.CultureInvariant);
 
-    /// <summary>Bound on remembered config scans; when reached the cache is dropped and the next call rescans.</summary>
+    /// <summary>Bound on remembered config scans; past it the oldest scan is evicted and its repository rescans.</summary>
     public const int MaxCachedScans = 64;
 
-    private static readonly ConcurrentDictionary<string, DriverScan> Scans = new(StringComparer.Ordinal);
+    private static readonly BoundedMap<string, DriverScan> Scans = new(MaxCachedScans);
 
     /// <summary>
     /// Refuses when <paramref name="trusted"/> is false and <paramref name="operation"/> would run an active hook or a
@@ -134,7 +133,7 @@ public static class GitHooks
     private static async Task<OperationResult<IReadOnlyList<string>>> LocalDriverKeysAsync(GitCli git, string workTree, CancellationToken cancellationToken)
     {
         var cacheKey = Path.GetFullPath(workTree);
-        if (Scans.TryGetValue(cacheKey, out var cached) && cached.Sources.All(source => source.Matches()))
+        if (Scans.TryGet(cacheKey, out var cached) && cached.Sources.All(source => source.Matches()))
         {
             return OperationResult.Success(cached.Keys);
         }
@@ -145,12 +144,7 @@ public static class GitHooks
             return OperationResult<IReadOnlyList<string>>.Failure(scan.Error);
         }
 
-        if (Scans.Count >= MaxCachedScans)
-        {
-            Scans.Clear();
-        }
-
-        Scans[cacheKey] = scan.Value;
+        Scans.Set(cacheKey, scan.Value);
         return OperationResult.Success(scan.Value.Keys);
     }
 
