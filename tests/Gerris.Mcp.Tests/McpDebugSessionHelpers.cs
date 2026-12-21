@@ -12,7 +12,7 @@ internal static class McpDebugSessionHelpers
 {
     internal const string StoppedBody = """{"reason":"breakpoint","threadId":1,"allThreadsStopped":true}""";
 
-    internal static async Task<(GerrisEngine Engine, FakeDebugAdapter Adapter, DebugSession Session, string SessionId)> StartSessionAsync(TempWorkspace temp, CancellationToken cancellationToken)
+    internal static async Task<(GerrisEngine Engine, FakeDebugAdapter Adapter, DebugSession Session, string SessionId)> StartSessionAsync(TempWorkspace temp, CancellationToken cancellationToken, string capabilities = ConfigurationDone)
     {
         temp.WriteText("proj/.gerris/debug.json", "{\"configurations\":[{\"name\":\"run\",\"type\":\"fake\",\"request\":\"launch\"}]}");
         var adapter = new FakeDebugAdapter();
@@ -20,7 +20,7 @@ internal static class McpDebugSessionHelpers
         var workspace = engine.Workspaces.Open(temp.PathOf("proj"), watch: false).Value;
         engine.Trust!.Grant(workspace.Root);
         var starting = engine.Debugging.StartAsync(Configuration(engine, "run"), engine.Breakpoints!, cancellationToken);
-        await PlayStartAsync(adapter, ConfigurationDone);
+        await PlayStartAsync(adapter, capabilities);
         var managed = (await starting).Value;
         return (engine, adapter, managed.Session, managed.Id);
     }

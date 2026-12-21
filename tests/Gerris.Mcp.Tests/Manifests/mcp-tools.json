@@ -8431,7 +8431,7 @@
     {
       "name": "set_expression_value",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-268",
       "description": "Evaluate a value and assign it to an assignable expression in the debuggee.",
       "scopes": [
@@ -8441,7 +8441,75 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "expression": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "frameId": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "expression",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "expression",
+        "value"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "value",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "type",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "variablesReference",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "stopGeneration",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "namedVariables",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "indexedVariables",
+            "type": "number",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "set_setting",
@@ -8481,7 +8549,7 @@
     {
       "name": "set_variable_value",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-268",
       "description": "Assign a new value to a variable in the debuggee.",
       "scopes": [
@@ -8491,7 +8559,79 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "variablesReference": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "variablesReference",
+          "stopGeneration",
+          "name",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "variablesReference",
+        "stopGeneration",
+        "name",
+        "value"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "value",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "type",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "variablesReference",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "stopGeneration",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "namedVariables",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "indexedVariables",
+            "type": "number",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "stage_files",
