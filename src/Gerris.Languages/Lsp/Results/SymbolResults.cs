@@ -6,15 +6,16 @@ namespace Gerris.Languages.Lsp.Results;
 /// <summary>
 /// One document or workspace symbol. A DocumentSymbol (LSP 3.17 §3.15) has <see cref="Range"/> and
 /// <see cref="SelectionRange"/> and may have <see cref="Children"/>. A SymbolInformation or WorkspaceSymbol has
-/// <see cref="Location"/> and no children. Fields that the form does not carry are null.
+/// <see cref="Document"/> and no children; its <see cref="Range"/> is null when the server sent only a <c>uri</c>
+/// (a WorkspaceSymbol may omit the range, §3.17). Fields that the form does not carry are null.
 /// </summary>
 internal sealed record SymbolNode(
     string Name,
     int Kind,
     string? ContainerName,
+    LspDocumentUri? Document,
     LspRange? Range,
     LspRange? SelectionRange,
-    LspLocation? Location,
     IReadOnlyList<SymbolNode> Children);
 
 /// <summary>A normalized symbol result. <see cref="DroppedItems"/> counts malformed, over-limit and too-deep entries.</summary>
@@ -83,14 +84,14 @@ internal static class SymbolResults
             return false;
         }
 
-        if (LspJson.TryGet(element, "location", out _))
+        if (LspJson.TryGet(element, "location", out var location))
         {
-            if (!LspJson.TryRequired(element, "location", LocationResults.TryPlainLocation, out LspLocation location))
+            if (!TryLocationForm(location, out var document, out var locationRange))
             {
                 return false;
             }
 
-            node = new SymbolNode(name, kind, container, null, null, location, []);
+            node = new SymbolNode(name, kind, container, document, locationRange, null, []);
             return true;
         }
 
@@ -111,8 +112,17 @@ internal static class SymbolResults
             children = ReadSiblings(child, depth + 1, budget);
         }
 
-        node = new SymbolNode(name, kind, container, range, selection, null, children);
+        node = new SymbolNode(name, kind, container, null, range, selection, children);
         return true;
+    }
+
+    /// <summary>Reads a SymbolInformation or WorkspaceSymbol <c>location</c>: <c>uri</c> is required, <c>range</c> is optional.</summary>
+    private static bool TryLocationForm(JsonElement location, out LspDocumentUri document, out LspRange? range)
+    {
+        document = default!;
+        range = null;
+        return LspJson.TryRequired(location, "uri", LocationResults.TryDocumentUri, out document) &&
+               LspJson.TryOptionalValue(location, "range", LspJson.TryRange, out range);
     }
 
     private sealed class Budget

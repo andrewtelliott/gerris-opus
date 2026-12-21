@@ -1,13 +1,15 @@
 using System.Text.Json;
+using Gerris.Core.Paths;
 using Gerris.Core.Results;
 
 namespace Gerris.Languages.Lsp.Results;
 
 /// <summary>
-/// A document URI (LSP 3.17 <c>DocumentUri</c>), kept as parsed. <see cref="FilePath"/> is set only for <c>file:</c>
-/// URIs. Any other scheme is kept as an external document with no local path.
+/// A document URI (LSP 3.17 <c>DocumentUri</c>), kept as parsed. <see cref="FilePath"/> is set only when the URI is a
+/// <c>file:</c> URI that <see cref="LspFileUri.TryToPath"/> maps to a valid absolute path. Any other URI is an external
+/// document with no local path.
 /// </summary>
-internal sealed record LspDocumentUri(Uri Uri, string? FilePath)
+internal sealed record LspDocumentUri(Uri Uri, AbsolutePath? FilePath)
 {
     /// <summary>True when the document has no local file path.</summary>
     public bool IsExternal => FilePath is null;
@@ -62,7 +64,13 @@ internal static class LocationResults
             return false;
         }
 
-        uri = new LspDocumentUri(parsed, parsed.IsFile ? parsed.LocalPath : null);
+        AbsolutePath? filePath = null;
+        if (LspFileUri.TryToPath(parsed, out var path))
+        {
+            filePath = path;
+        }
+
+        uri = new LspDocumentUri(parsed, filePath);
         return true;
     }
 

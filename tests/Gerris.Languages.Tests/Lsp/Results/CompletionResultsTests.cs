@@ -8,6 +8,69 @@ namespace Gerris.Languages.Tests.Lsp.Results;
 public sealed class CompletionResultsTests
 {
     [TestMethod]
+    public void Normalize_ItemFields_KeepPreselectDeprecatedCommitCharactersTagsAndData()
+    {
+        var json = ResultTestJson.Parse("""[{"label":"a","preselect":true,"deprecated":true,"commitCharacters":[".",","],"tags":[1],"data":{"id":7}}]""");
+
+        var item = CompletionResults.Normalize(json).Value.Items[0];
+
+        Assert.IsTrue(item.Preselect);
+        Assert.IsTrue(item.Deprecated);
+        CollectionAssert.AreEqual(new[] { ".", "," }, item.CommitCharacters.ToArray());
+        CollectionAssert.AreEqual(new[] { 1 }, item.Tags.ToArray());
+        Assert.AreEqual(7, item.Data!.Value.GetProperty("id").GetInt32());
+    }
+
+    [TestMethod]
+    public void Normalize_OptionalItemFieldsAbsent_DefaultToFalseEmptyAndNullData()
+    {
+        var json = ResultTestJson.Parse("""[{"label":"a","data":null}]""");
+
+        var item = CompletionResults.Normalize(json).Value.Items[0];
+
+        Assert.IsFalse(item.Preselect);
+        Assert.IsFalse(item.Deprecated);
+        Assert.AreEqual(0, item.CommitCharacters.Count);
+        Assert.AreEqual(0, item.Tags.Count);
+        Assert.IsNull(item.Data);
+    }
+
+    [TestMethod]
+    public void Normalize_CommitCharactersNotArray_DropsItem()
+    {
+        var json = ResultTestJson.Parse("""[{"label":"bad","commitCharacters":"."},{"label":"ok"}]""");
+
+        var result = CompletionResults.Normalize(json).Value;
+
+        Assert.AreEqual(1, result.Items.Count);
+        Assert.AreEqual("ok", result.Items[0].Label);
+        Assert.AreEqual(1, result.DroppedItems);
+    }
+
+    [TestMethod]
+    public void Normalize_CommitCharactersOverLimit_DropsItem()
+    {
+        string over = string.Join(",", Enumerable.Repeat("\"x\"", LspLimits.CommitCharacters + 1));
+        var json = ResultTestJson.Parse($$"""[{"label":"big","commitCharacters":[{{over}}]}]""");
+
+        var result = CompletionResults.Normalize(json).Value;
+
+        Assert.AreEqual(0, result.Items.Count);
+        Assert.AreEqual(1, result.DroppedItems);
+    }
+
+    [TestMethod]
+    public void Normalize_TagWithNonNumber_DropsItem()
+    {
+        var json = ResultTestJson.Parse("""[{"label":"bad","tags":["x"]}]""");
+
+        var result = CompletionResults.Normalize(json).Value;
+
+        Assert.AreEqual(0, result.Items.Count);
+        Assert.AreEqual(1, result.DroppedItems);
+    }
+
+    [TestMethod]
     public void Normalize_ArrayForm_IsIncompleteFalseAndInsertsLabel()
     {
         var json = ResultTestJson.Parse("""[{"label":"print"}]""");

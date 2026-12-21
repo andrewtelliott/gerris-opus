@@ -36,7 +36,7 @@ public sealed class LocationResultsTests
 
         var location = LocationResults.Normalize(json).Value!.Locations[0];
 
-        Assert.AreEqual("/tmp/gerris/a.cs", location.Target.FilePath);
+        Assert.AreEqual("/tmp/gerris/a.cs", location.Target.FilePath?.Value);
         Assert.IsFalse(location.Target.IsExternal);
     }
 

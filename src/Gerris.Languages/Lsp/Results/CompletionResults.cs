@@ -15,7 +15,9 @@ internal sealed record LspTextEdit(string NewText, LspEditRange Edit);
 /// <summary>
 /// A normalized completion item. <see cref="InsertText"/> is the text that is inserted: the new text of the edit when
 /// one applies, else <c>insertText</c>, else <c>label</c>. <see cref="IsSnippet"/> is true for snippet syntax
-/// (<c>insertTextFormat</c> 2).
+/// (<c>insertTextFormat</c> 2). <see cref="Data"/> is a deep copy of the server's <c>data</c>, passed back unchanged on
+/// <c>completionItem/resolve</c>. <see cref="Preselect"/>, <see cref="CommitCharacters"/>, <see cref="Deprecated"/> and
+/// <see cref="Tags"/> are as the server sent them (LSP 3.17 CompletionItem), defaulting to false and empty.
 /// </summary>
 internal sealed record CompletionItemResult(
     string Label,
@@ -27,7 +29,12 @@ internal sealed record CompletionItemResult(
     LspTextEdit? TextEdit,
     IReadOnlyList<LspTextEdit> AdditionalTextEdits,
     string? FilterText,
-    string? SortText);
+    string? SortText,
+    bool Preselect,
+    IReadOnlyList<string> CommitCharacters,
+    bool Deprecated,
+    IReadOnlyList<int> Tags,
+    JsonElement? Data);
 
 /// <summary>A normalized completion list. <see cref="DroppedItems"/> counts malformed or over-limit items.</summary>
 internal sealed record CompletionResult(IReadOnlyList<CompletionItemResult> Items, bool IsIncomplete, int DroppedItems);
@@ -176,9 +183,34 @@ internal static class CompletionResults
             !LspJson.TryOptional(element, "insertText", LspJson.TryString, out string? insertText) ||
             !LspJson.TryOptionalValue(element, "insertTextFormat", LspJson.TryUInt, out int? format) ||
             !LspJson.TryOptional(element, "textEdit", TryTextEdit, out LspTextEdit? textEdit) ||
-            !LspJson.TryOptional(element, "textEditText", LspJson.TryString, out string? textEditText))
+            !LspJson.TryOptional(element, "textEditText", LspJson.TryString, out string? textEditText) ||
+            !LspJson.TryOptionalValue(element, "preselect", LspJson.TryBool, out bool? preselect) ||
+            !LspJson.TryOptionalValue(element, "deprecated", LspJson.TryBool, out bool? deprecated) ||
+            !LspJson.TryOptionalValue(element, "data", TryClone, out JsonElement? data))
         {
             return false;
+        }
+
+        IReadOnlyList<string> commitCharacters = [];
+        if (LspJson.TryGet(element, "commitCharacters", out var commits))
+        {
+            if (!LspJson.TryArray<string>(commits, LspJson.TryString, LspLimits.CommitCharacters, out List<string> parsedCommits))
+            {
+                return false;
+            }
+
+            commitCharacters = parsedCommits;
+        }
+
+        IReadOnlyList<int> tags = [];
+        if (LspJson.TryGet(element, "tags", out var tagArray))
+        {
+            if (!LspJson.TryArray<int>(tagArray, LspJson.TryUInt, LspLimits.CompletionTags, out List<int> parsedTags))
+            {
+                return false;
+            }
+
+            tags = parsedTags;
         }
 
         int insertTextFormat = format ?? defaults.InsertTextFormat;
@@ -230,7 +262,18 @@ internal static class CompletionResults
             edit,
             additional,
             filterText,
-            sortText);
+            sortText,
+            preselect ?? false,
+            commitCharacters,
+            deprecated ?? false,
+            tags,
+            data);
+        return true;
+    }
+
+    private static bool TryClone(JsonElement element, out JsonElement value)
+    {
+        value = element.Clone();
         return true;
     }
 

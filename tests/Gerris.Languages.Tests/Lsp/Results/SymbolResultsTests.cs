@@ -21,19 +21,32 @@ public sealed class SymbolResultsTests
 
         Assert.AreEqual("Outer", node.Name);
         Assert.AreEqual("Inner", node.Children[0].Name);
-        Assert.IsNull(node.Location);
+        Assert.IsNull(node.Document);
     }
 
     [TestMethod]
-    public void Normalize_SymbolInformationWithoutRange_KeepsLocation()
+    public void Normalize_SymbolInformationWithRange_KeepsDocumentAndRange()
     {
         var json = ResultTestJson.Parse("""[{"name":"Sym","kind":12,"containerName":"Ns","location":{"uri":"untitled:W","range":""" + Range + "}}]");
 
         var node = SymbolResults.Normalize(json).Value!.Symbols[0];
 
         Assert.AreEqual("Ns", node.ContainerName);
-        Assert.IsNotNull(node.Location);
-        Assert.IsNull(node.Range);
+        Assert.IsNotNull(node.Document);
+        Assert.IsNotNull(node.Range);
+        Assert.IsNull(node.SelectionRange);
+    }
+
+    [TestMethod]
+    public void Normalize_WorkspaceSymbolUriOnly_KeepsDocumentWithNullRange()
+    {
+        var json = ResultTestJson.Parse("""[{"name":"Sym","kind":12,"location":{"uri":"untitled:W"}}]""");
+
+        var result = SymbolResults.Normalize(json).Value!;
+
+        Assert.AreEqual(0, result.DroppedItems);
+        Assert.AreEqual("untitled:W", result.Symbols[0].Document!.Uri.ToString());
+        Assert.IsNull(result.Symbols[0].Range);
     }
 
     [TestMethod]

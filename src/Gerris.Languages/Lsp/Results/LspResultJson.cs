@@ -15,6 +15,12 @@ internal static class LspLimits
     /// <summary>Additional text edits on one completion item. An item over the bound is dropped.</summary>
     public const int AdditionalTextEdits = 100;
 
+    /// <summary>Commit characters on one completion item. An item over the bound is dropped.</summary>
+    public const int CommitCharacters = 100;
+
+    /// <summary>Tags on one completion item. An item over the bound is dropped.</summary>
+    public const int CompletionTags = 16;
+
     /// <summary>Locations in one Locations result.</summary>
     public const int Locations = 10000;
 
@@ -229,6 +235,32 @@ internal static class LspJson
         }
 
         return items;
+    }
+
+    /// <summary>
+    /// Reads a JSON array of at most <paramref name="max"/> items. Any element that does not read, or a count past the
+    /// bound, makes the whole array fail, so a partial list is never returned.
+    /// </summary>
+    public static bool TryArray<T>(JsonElement array, ItemReader<T> read, int max, out List<T> items)
+    {
+        items = [];
+        if (array.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        foreach (var element in array.EnumerateArray())
+        {
+            if (items.Count == max || !read(element, out var item))
+            {
+                items = [];
+                return false;
+            }
+
+            items.Add(item);
+        }
+
+        return true;
     }
 
     /// <summary>The failure for a top-level result whose shape is not valid.</summary>
