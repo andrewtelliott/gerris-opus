@@ -28,7 +28,7 @@ public sealed class DebugAdapterEndToEndTests
         var session = await StartAtBreakpointAsync(engine, temp, cts.Token);
         var stop = (await session.Session.WaitForStopAsync(0, TimeSpan.FromSeconds(30), cts.Token)).Value;
         Assert.AreEqual("breakpoint", stop.Reason);
-        Assert.IsTrue((await session.Session.WaitForBreakpointSyncAsync(cts.Token)).Value.Single().Verified);
+        Assert.IsTrue(session.Session.Breakpoints.Single().Verified);
         var pid = ProcessIdOf(session.Session);
 
         var scopes = (await session.Session.ScopesAsync(new StackFrameHandle(stop.ThreadId ?? 1, 0, stop.StopGeneration), cts.Token)).Value;
