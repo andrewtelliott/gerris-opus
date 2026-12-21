@@ -9,7 +9,8 @@ namespace Gerris.Core.Search;
 
 /// <param name="Column">Zero-based UTF-16 column of the match start within its line.</param>
 /// <param name="LineText">The match's line without its terminator, capped at <see cref="WorkspaceSearch.MaxPreviewLength"/>.</param>
-public sealed record WorkspaceMatch(TextRange Range, int Line, int Column, string LineText);
+/// <param name="MatchText">The matched text's first <see cref="TextSearch.MaxMatchTextLength"/> UTF-16 units (never ending mid surrogate pair). The full length is <c>Range.Length</c>.</param>
+public sealed record WorkspaceMatch(TextRange Range, int Line, int Column, string LineText, string MatchText);
 
 /// <param name="Truncated">The file has more matches than <see cref="WorkspaceSearch.MaxMatchesPerFile"/>.</param>
 public sealed record FileSearchHit(WorkspacePath Path, IReadOnlyList<WorkspaceMatch> Matches, bool Truncated);
@@ -212,7 +213,7 @@ public sealed class WorkspaceSearch(WorkspaceRoot root, IgnoreRules exclusions, 
         var column = match.Range.Start - lineStart;
         var previewStart = lineLength <= MaxPreviewLength ? lineStart : Math.Max(lineStart, Math.Min(match.Range.Start - (MaxPreviewLength / 3), lineStart + lineLength - MaxPreviewLength));
         var previewLength = Math.Min(MaxPreviewLength, lineStart + lineLength - previewStart);
-        return new WorkspaceMatch(match.Range, match.Line, column, text.GetText(previewStart, previewLength));
+        return new WorkspaceMatch(match.Range, match.Line, column, text.GetText(previewStart, previewLength), TextSearch.BoundedMatchText(text, match.Range));
     }
 
     private static string EncodeCursor(WorkspacePath last) => Convert.ToBase64String(Encoding.UTF8.GetBytes("v1\0" + last.Value));

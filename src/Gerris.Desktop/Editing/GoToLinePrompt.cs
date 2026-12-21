@@ -32,10 +32,14 @@ internal sealed class GoToLinePrompt : Popup
         // Tunnel: Enter and Escape are the prompt's before the text box or anything around it interprets them.
         Input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
         Input.TextChanging += (_, _) => ShowError(null);
+        Closed += (_, _) => _editor.TextArea.Focus();
 
         // The box joins the visual tree when the popup's content is laid out, which is after Open returns.
         Input.AttachedToVisualTree += (_, _) => Input.Focus();
     }
+
+    /// <summary>Raised after a jump that moved the caret, with the caret offset it left.</summary>
+    public event Action<int>? Jumped;
 
     /// <summary>Where the target is typed.</summary>
     public TextBox Input { get; } = new() { PlaceholderText = "line or line:column", MinWidth = 220 };
@@ -89,6 +93,7 @@ internal sealed class GoToLinePrompt : Popup
         }
 
         var target = GoToLine.Parse(Input.Text);
+        var from = session.Selection.Caret;
         var error = target.IsSuccess ? session.GoTo(target.Value.Line, target.Value.Column).Error : target.Error;
         if (error is not null)
         {
@@ -96,15 +101,13 @@ internal sealed class GoToLinePrompt : Popup
             return;
         }
 
+        Jumped?.Invoke(from);
         Dismiss();
         _editor.TextArea.Caret.BringCaretToView();
     }
 
-    private void Dismiss()
-    {
-        Close();
-        _editor.TextArea.Focus();
-    }
+    // Focus returns in the Closed handler, so every close, light dismiss included, gives it back.
+    private void Dismiss() => Close();
 
     private void ShowError(string? message)
     {

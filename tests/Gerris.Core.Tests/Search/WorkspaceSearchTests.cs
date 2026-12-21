@@ -34,6 +34,30 @@ public sealed class WorkspaceSearchTests
     }
 
     [TestMethod]
+    public void SearchPage_LongMatch_KeepsBoundedMatchTextAndFullRange()
+    {
+        var needle = new string('a', 300);
+        using var fixture = Fixture.Create(("long.txt", "x" + needle + "\n"));
+
+        var match = fixture.Search(new SearchQuery(needle), maxFiles: 50).Value.Files.Single().Matches.Single();
+
+        Assert.AreEqual(300, match.Range.Length);
+        Assert.AreEqual(new string('a', TextSearch.MaxMatchTextLength), match.MatchText);
+    }
+
+    [TestMethod]
+    public void SearchPage_MatchCutInsideSurrogatePair_DropsHalfPair()
+    {
+        // 255 units, then a surrogate pair that straddles the 256-unit bound, then 3 more: the match is 260 units long.
+        var needle = new string('a', 255) + "\U0001F600" + "bbb";
+        using var fixture = Fixture.Create(("pair.txt", "[" + needle + "]\n"));
+
+        var match = fixture.Search(new SearchQuery(needle), maxFiles: 50).Value.Files.Single().Matches.Single();
+
+        Assert.AreEqual(new string('a', 255), match.MatchText);
+    }
+
+    [TestMethod]
     public void SearchPage_Paging_WalksAllHitsOnceInStableOrder()
     {
         var files = Enumerable.Range(0, 23).Select(i => ($"d{i % 3}/f{i:00}.txt", $"line\nneedle {i}\n")).ToArray();

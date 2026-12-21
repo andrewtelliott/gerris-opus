@@ -157,6 +157,33 @@ public sealed class TerminalSessionTests
         Assert.IsTrue(page.Truncated);
     }
 
+    [TestMethod]
+    public void Interrupt_RunningSession_SendsEtxAsTheOnlyInput()
+    {
+        var terminal = new FakePseudoTerminal();
+        var session = Start(terminal);
+
+        var result = session.Interrupt();
+        session.Close();
+
+        Assert.IsTrue(result.IsSuccess);
+        Assert.AreEqual("\u0003", terminal.Input);
+    }
+
+    [TestMethod]
+    public async Task Interrupt_ExitedSession_ReportsInvalidStateAndSendsNothing()
+    {
+        var terminal = new FakePseudoTerminal();
+        var session = Start(terminal);
+        terminal.Exit(0);
+        await TerminalWait.UntilAsync(session, () => session.State == TerminalState.Exited);
+
+        var result = session.Interrupt();
+
+        Assert.AreEqual(ErrorCodes.InvalidState, result.Error!.Code);
+        Assert.AreEqual(string.Empty, terminal.Input);
+    }
+
     internal static TerminalSession Start(FakePseudoTerminal terminal, TerminalLimits? limits = null) =>
         new("term-1", "fake", terminal, TerminalSize.Default, limits ?? TerminalLimits.Default);
 }
