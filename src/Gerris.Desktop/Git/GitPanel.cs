@@ -31,7 +31,7 @@ internal sealed class GitPanel : DockPanel
     public const string CommitCommand = "gerris.git.commit";
     public const string SwitchBranchCommand = "gerris.git.switch-branch";
     public const string CreateBranchCommand = "gerris.git.create-branch";
-    public const string TrustFolderCommand = "gerris.git.trust-folder";
+    public const string TrustFolderCommand = "gerris.workspace.trust-folder";
 
     /// <summary>Most rows shown per list; the header says how many were hidden.</summary>
     public const int MaxRowsPerGroup = 1000;
@@ -163,6 +163,15 @@ internal sealed class GitPanel : DockPanel
     /// <summary>Raised on the UI thread after every applied refresh or diff, so tests can wait on the signal.</summary>
     internal event Action? Applied;
 
+    /// <summary>Number of refreshes started; tests use it to check that bursts of change events coalesce.</summary>
+    internal int RefreshCount { get; private set; }
+
+    /// <summary>True while the panel watches the repository's <c>HEAD</c> and <c>index</c>.</summary>
+    internal bool MetadataWatchActive => _watch is not null;
+
+    /// <summary>True once a status for a workspace folder has been applied; the placeholder view for no folder does not count.</summary>
+    internal bool StatusLoaded { get; private set; }
+
     /// <summary>Selects rows by key in a list (test and keyboard helper); unknown keys are ignored.</summary>
     internal void SelectStaged(params string[] keys) => Select(_staged, keys);
 
@@ -207,7 +216,7 @@ internal sealed class GitPanel : DockPanel
         Register(CommitCommand, "Git: Commit");
         Register(SwitchBranchCommand, "Git: Switch Branch");
         Register(CreateBranchCommand, "Git: Create Branch");
-        Register(TrustFolderCommand, "Git: Trust This Folder");
+        RegisterTrustCommand(_engine);
     }
 
     private void Register(string id, string title)
@@ -234,7 +243,6 @@ internal sealed class GitPanel : DockPanel
             CommitCommand => await CommitAsync(request, token).ConfigureAwait(false),
             SwitchBranchCommand => await SwitchBranchAsync(request, token).ConfigureAwait(false),
             CreateBranchCommand => await CreateBranchAsync(request, token).ConfigureAwait(false),
-            TrustFolderCommand => await TrustFolderAsync(request, token).ConfigureAwait(false),
             _ => OperationResult.Success(),
         };
         await _dispatcher.InvokeAsync(() => { _actionError = outcome.IsSuccess ? null : outcome.Error.Message; });
@@ -273,6 +281,7 @@ internal sealed class GitPanel : DockPanel
         return await GitIndex.StageAsync(_git, root, request.Stageable, ct).ConfigureAwait(false);
     }
 
+    // Unstage only resets index entries: it runs no hooks or filters, so it is not trust-gated.
     private async Task<OperationResult<Unit>> UnstageAsync(Request request, CancellationToken ct)
     {
         if (request.Root is not { } root || !request.IsRepository)
@@ -321,7 +330,7 @@ internal sealed class GitPanel : DockPanel
         {
             return OperationResult.Success();
         }
-        if (result.Error.Code == GitBranchReasons.DirtyConflict)
+        if (result.Error.Details?.GetValueOrDefault("reason") == GitBranchReasons.DirtyConflict)
         {
             return new OperationError(
                 result.Error.Code,
@@ -355,19 +364,43 @@ internal sealed class GitPanel : DockPanel
     private Task<OperationResult<Unit>> TrustGateAsync(string root, Request request, GitTrustedOperation operation, CancellationToken ct) =>
         GitHooks.RequireTrustAsync(_git, root, IsTrusted(request), operation, ct);
 
-    /// <summary>Grants trust to the current workspace after the user asked for it. Nothing else trusts it.</summary>
-    private async Task<OperationResult<Unit>> TrustFolderAsync(Request request, CancellationToken ct)
+    /// <summary>Registers the shared workspace trust command. It is not tied to the panel, so it works from the palette too.</summary>
+    private static void RegisterTrustCommand(GerrisEngine engine)
     {
-        if (request.Workspace is not { } workspace)
+        var registered = engine.Commands.Register(
+            new CommandDescriptor(TrustFolderCommand, "Workspace: Trust This Folder", "Workspace", UiOnly: true),
+            (_, _, token) => TrustCurrentFolderAsync(engine, token));
+        if (!registered.IsSuccess)
         {
-            return NotRepository();
+            throw new InvalidOperationException(registered.Error.Message);
         }
-        if (_engine.Trust is not { } store)
-        {
-            return OperationResult<Unit>.Failure(ErrorCodes.InvalidState, "Folder trust storage is not available.");
-        }
-        return await Task.Run(() => store.Grant(workspace), ct).ConfigureAwait(false);
     }
+
+    /// <summary>Grants trust to the current folder, then asks any open Git panel to refresh its view.</summary>
+    private static async ValueTask<OperationResult<JsonElement?>> TrustCurrentFolderAsync(GerrisEngine engine, CancellationToken token)
+    {
+        if (engine.Workspaces.Current is not { } workspace)
+        {
+            return OperationResult<JsonElement?>.Failure(ErrorCodes.InvalidState, "No folder is open.");
+        }
+        if (engine.Trust is not { } store)
+        {
+            return OperationResult<JsonElement?>.Failure(ErrorCodes.InvalidState, "Folder trust storage is not available.");
+        }
+        var granted = await Task.Run(() => store.Grant(workspace.Root), token).ConfigureAwait(false);
+        if (!granted.IsSuccess)
+        {
+            return OperationResult<JsonElement?>.Failure(granted.Error);
+        }
+        if (ActivePanels.TryGetValue(engine, out var slot) && slot.Value is { } panel)
+        {
+            panel.RequestRefresh();
+        }
+        return OperationResult.Success<JsonElement?>(null);
+    }
+
+    /// <summary>Refreshes after the trust state changed. Safe from any thread.</summary>
+    internal void RequestRefresh() => _dispatcher.Post(QueueRefresh, DispatcherPriority.Background);
 
     private void OnWorkspaceChanged(Workspace? workspace)
     {
@@ -391,7 +424,7 @@ internal sealed class GitPanel : DockPanel
     // Called on a watcher or workspace thread; marshal to the UI and coalesce into one refresh.
     private void OnFilesChanged(IReadOnlyList<FileChange> _) => _dispatcher.Post(QueueRefresh, DispatcherPriority.Background);
 
-    private void OnGitMetadataChanged() => _dispatcher.Post(QueueRefresh, DispatcherPriority.Background);
+    internal void OnGitMetadataChanged() => _dispatcher.Post(QueueRefresh, DispatcherPriority.Background);
 
     /// <summary>Schedules one refresh; repeated calls before it runs are absorbed. UI thread only.</summary>
     private void QueueRefresh()
@@ -413,6 +446,7 @@ internal sealed class GitPanel : DockPanel
     {
         var root = _workspace?.Root.Path.Value;
         var workspace = _workspace?.Root;
+        RefreshCount++;
         var generation = ++_generation;
         _loadCts?.Cancel();
         var cts = _loadCts = new CancellationTokenSource();
@@ -524,6 +558,8 @@ internal sealed class GitPanel : DockPanel
         {
             _summary.Text = view.Summary;
             TrustButton.IsVisible = view.NeedsTrust;
+            SetActionsEnabled(view.IsRepository);
+            StatusLoaded = view.Root is not null;
             _message.Text = _actionError ?? _watchError ?? view.Message ?? string.Empty;
             _stagedHeader.Text = Header("Staged", view.Staged);
             _unstagedHeader.Text = Header("Unstaged", view.Unstaged);
@@ -715,6 +751,7 @@ internal sealed class GitPanel : DockPanel
         CommitButton = MakeButton("Commit", CommitCommand);
         SwitchButton = MakeButton("Switch", SwitchBranchCommand);
         CreateButton = MakeButton("Create", CreateBranchCommand);
+        SetActionsEnabled(false);
 
         _commitMessage.KeyDown += OnCommitBoxKeyDown;
         _newBranch.KeyDown += OnNewBranchKeyDown;
@@ -764,6 +801,16 @@ internal sealed class GitPanel : DockPanel
         grid.Children.Add(middle);
         grid.Children.Add(right);
         return grid;
+    }
+
+    /// <summary>Repository actions stay disabled until a status shows a repository, so a click is never silently ignored.</summary>
+    private void SetActionsEnabled(bool enabled)
+    {
+        StageButton.IsEnabled = enabled;
+        UnstageButton.IsEnabled = enabled;
+        CommitButton.IsEnabled = enabled;
+        SwitchButton.IsEnabled = enabled;
+        CreateButton.IsEnabled = enabled;
     }
 
     private Button MakeButton(string text, string commandId)

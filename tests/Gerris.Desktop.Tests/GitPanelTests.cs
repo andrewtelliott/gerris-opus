@@ -226,6 +226,248 @@ public sealed class GitPanelTests
         });
     }
 
+    [TestMethod]
+    public void Actions_NoRepository_AreDisabled()
+    {
+        using var temp = TempWorkspace.Create();
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.StatusLoaded);
+
+            Assert.IsFalse(shell.Git.StageButton.IsEnabled);
+            Assert.IsFalse(shell.Git.UnstageButton.IsEnabled);
+            Assert.IsFalse(shell.Git.CommitButton.IsEnabled);
+            Assert.IsFalse(shell.Git.SwitchButton.IsEnabled);
+            Assert.IsFalse(shell.Git.CreateButton.IsEnabled);
+        });
+    }
+
+    [TestMethod]
+    public void Actions_Repository_AreEnabledAfterLoad()
+    {
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.StatusLoaded);
+
+            Assert.IsTrue(shell.Git.StageButton.IsEnabled);
+            Assert.IsTrue(shell.Git.UnstageButton.IsEnabled);
+            Assert.IsTrue(shell.Git.CommitButton.IsEnabled);
+            Assert.IsTrue(shell.Git.SwitchButton.IsEnabled);
+            Assert.IsTrue(shell.Git.CreateButton.IsEnabled);
+        });
+    }
+
+    [TestMethod]
+    public void Refresh_UntrustedRepoWithFilter_OffersTrustWithoutRunningFilter()
+    {
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+        Git(temp.Root, "config", "filter.mark.clean", "sh -c 'touch filter-ran; cat'");
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.TrustButton.IsVisible);
+
+            Assert.IsTrue(shell.Git.MessageText.Contains("not trusted", StringComparison.Ordinal));
+            Assert.IsFalse(shell.Git.StageButton.IsEnabled);
+            Assert.IsFalse(File.Exists(Path.Combine(temp.Root, "filter-ran")));
+        });
+    }
+
+    [TestMethod]
+    public void TrustButton_AfterClick_GrantsTrustAndLoadsStatus()
+    {
+        using var temp = TempWorkspace.Create();
+        using var data = TempWorkspace.Create();
+        InitRepo(temp.Root);
+        Git(temp.Root, "config", "filter.mark.clean", "sh -c 'touch filter-ran; cat'");
+
+        UiSession.RunAsync(async () =>
+        {
+            // Trust is persisted under the engine's data directory; the desktop app engine has none, so this test builds its own.
+            using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Desktop, DataDirectory: data.Root));
+            var shell = new ShellWindow(engine, new FakeShellDialogs());
+            shell.Show();
+            ShellTesting.Settle(shell);
+            Assert.IsTrue(engine.Workspaces.Open(temp.Root, watch: false).IsSuccess);
+
+            await WaitUntilAsync(shell.Git, () => shell.Git.TrustButton.IsVisible);
+            shell.Git.TrustButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(shell.Git, () => !shell.Git.TrustButton.IsVisible);
+
+            Assert.AreEqual("main", shell.Git.SummaryText);
+            Assert.IsTrue(shell.Git.CommitButton.IsEnabled);
+            Assert.IsTrue(engine.IsTrusted(engine.Workspaces.Current!.Root));
+            shell.Close();
+        });
+    }
+
+    [TestMethod]
+    public void StageButton_UntrustedRepoWithHooks_IsRefusedAndHooksDoNotRun()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Hooks are shell scripts; the test runs on Unix.");
+        }
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+        temp.WriteText("c.txt", "untracked\n");
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.UntrackedKeys.Count > 0);
+            InstallHooks(temp.Root, "post-index-change");
+            shell.Git.SelectUntracked("c.txt");
+            shell.Git.StageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(shell.Git, () => shell.Git.MessageText.Contains("not trusted", StringComparison.Ordinal));
+
+            Assert.AreEqual(0, shell.Git.StagedKeys.Count);
+            Assert.IsFalse(File.Exists(Path.Combine(temp.Root, "hook-ran")));
+        });
+    }
+
+    [TestMethod]
+    public void CommitButton_UntrustedRepoWithHooks_IsRefusedAndHooksDoNotRun()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Hooks are shell scripts; the test runs on Unix.");
+        }
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+        temp.WriteText("b.txt", "new\n");
+        Git(temp.Root, "add", "b.txt");
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.StagedKeys.Count > 0);
+            InstallHooks(temp.Root, "pre-commit");
+            shell.Git.CommitMessage = "Add b";
+            shell.Git.CommitButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(shell.Git, () => shell.Git.MessageText.Contains("not trusted", StringComparison.Ordinal));
+
+            Assert.AreEqual("initial", GitText(temp.Root, "log", "-1", "--format=%s").Trim());
+            Assert.IsFalse(File.Exists(Path.Combine(temp.Root, "hook-ran")));
+        });
+    }
+
+    [TestMethod]
+    public void CreateButton_UntrustedRepoWithHooks_IsRefusedAndHooksDoNotRun()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Hooks are shell scripts; the test runs on Unix.");
+        }
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.StatusLoaded);
+            InstallHooks(temp.Root, "reference-transaction");
+            shell.Git.NewBranchName = "feature";
+            shell.Git.CreateButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(shell.Git, () => shell.Git.MessageText.Contains("not trusted", StringComparison.Ordinal));
+
+            CollectionAssert.AreEqual(new[] { "main" }, shell.Git.BranchKeys.ToArray());
+            Assert.IsFalse(File.Exists(Path.Combine(temp.Root, "hook-ran")));
+        });
+    }
+
+    [TestMethod]
+    public void SwitchButton_UntrustedRepoWithHooks_IsRefusedAndHooksDoNotRun()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Hooks are shell scripts; the test runs on Unix.");
+        }
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+        Git(temp.Root, "branch", "other");
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.BranchKeys.Count > 1);
+            InstallHooks(temp.Root, "post-checkout");
+            shell.Git.SelectBranch("other");
+            shell.Git.SwitchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(shell.Git, () => shell.Git.MessageText.Contains("not trusted", StringComparison.Ordinal));
+
+            Assert.AreEqual("main", GitText(temp.Root, "branch", "--show-current").Trim());
+            Assert.IsFalse(File.Exists(Path.Combine(temp.Root, "hook-ran")));
+        });
+    }
+
+    [TestMethod]
+    public void MetadataChangedBurst_RefreshesOnce()
+    {
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.StatusLoaded);
+            var before = shell.Git.RefreshCount;
+            for (var i = 0; i < 5; i++)
+            {
+                shell.Git.OnGitMetadataChanged();
+            }
+            await WaitUntilAsync(shell.Git, () => shell.Git.RefreshCount > before);
+            UiSession.Pump();
+
+            Assert.AreEqual(before + 1, shell.Git.RefreshCount);
+        });
+    }
+
+    [TestMethod]
+    public void WorkspaceClose_DisposesMetadataWatch()
+    {
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+
+        WithShell(temp.Root, async (shell, engine) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.MetadataWatchActive);
+            Assert.IsTrue(engine.Workspaces.Close().IsSuccess);
+            await WaitUntilAsync(shell.Git, () => !shell.Git.MetadataWatchActive);
+        });
+    }
+
+    [TestMethod]
+    public void EngineStage_ShowsInPanelWithoutManualRefresh()
+    {
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+        temp.WriteText("c.txt", "untracked\n");
+
+        WithShell(temp.Root, async (shell, engine) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.UntrackedKeys.Count > 0);
+            Assert.IsTrue((await GitIndex.StageAsync(engine.Git, temp.Root, ["c.txt"])).IsSuccess);
+            await WaitUntilAsync(shell.Git, () => shell.Git.StagedKeys.Count > 0);
+
+            CollectionAssert.AreEqual(new[] { "c.txt" }, shell.Git.StagedKeys.ToArray());
+        });
+    }
+
+    /// <summary>Installs hooks that create <c>hook-ran</c> in the worktree when Git runs them. They are shell scripts, so Unix only.</summary>
+    private static void InstallHooks(string root, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            var path = Path.Combine(root, ".git", "hooks", name);
+            File.WriteAllText(path, "#!/bin/sh\ntouch hook-ran\n");
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+    }
+
     /// <summary>Creates a repository on <c>main</c> with one commit of <c>a.txt</c> and a local identity.</summary>
     private static void InitRepo(string root)
     {
