@@ -6,4 +6,8 @@
     <ProjectReference Include="..\..\src\Gerris.Mcp\Gerris.Mcp.csproj" />
     <ProjectReference Include="..\Gerris.TestKit\Gerris.TestKit.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The in-process debug adapter that answers the DAP handshake through EngineOptions.AdapterProcessStarter. -->
+    <Compile Include="..\Gerris.Debugging.Tests\FakeDebugAdapter.cs" Link="FakeDebugAdapter.cs" />
+  </ItemGroup>
 </Project>
