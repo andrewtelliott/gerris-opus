@@ -44,8 +44,12 @@ public sealed class McpToolRegistryTests
         CollectionAssert.AreEqual(
             new[]
             {
+                "close_document",
                 "get_child_nodes",
                 "get_comments",
+                "get_document_diff",
+                "get_document_info",
+                "get_document_version",
                 "get_enclosing_node",
                 "get_parent_node",
                 "get_supported_languages",
@@ -53,9 +57,13 @@ public sealed class McpToolRegistryTests
                 "get_syntax_node",
                 "get_syntax_tokens",
                 "get_syntax_tree",
+                "get_unsaved_changes",
                 "get_workspace",
+                "list_open_documents",
+                "open_document",
                 "query_syntax_tree",
                 "read_document",
+                "read_document_range",
             },
             names);
     }
