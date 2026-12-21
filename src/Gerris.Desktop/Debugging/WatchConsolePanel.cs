@@ -83,12 +83,13 @@ internal sealed class WatchConsolePanel : DockPanel
         {
             _watchSession = session;
             _watchList?.Dispose();
-            _watchList = new WatchList(session, _ => Task.FromResult(OperationResult.Success(_selection.Frame)));
+            _watchList = new WatchList(session, Permission, _ => Task.FromResult(OperationResult.Success(_selection.Frame)));
             _watchList.Changed += () => _dispatcher.Post(RenderWatches);
             _watchValues = [];
             _outputCursor = 0;
         }
 
+        _watchList?.SetFrame(_selection.Frame);
         ReadOutput(session);
     }
 
@@ -99,7 +100,7 @@ internal sealed class WatchConsolePanel : DockPanel
             return;
         }
 
-        var added = _watchList.Add(expression, Permission());
+        var added = _watchList.Add(expression);
         if (added.Error is { } error)
         {
             ShowStatus(error.Message);
@@ -169,7 +170,7 @@ internal sealed class WatchConsolePanel : DockPanel
             return;
         }
 
-        var refreshed = await _watchList.RefreshAsync(_selection.Frame, Permission());
+        var refreshed = await _watchList.RefreshAsync(_selection.Frame);
         if (refreshed.Error is { } error)
         {
             ShowStatus(error.Message);
