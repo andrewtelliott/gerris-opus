@@ -82,15 +82,24 @@ and `args` (the arguments that make it speak the Debug Adapter Protocol over std
 definitions declare `coreclr` and `python`. Their commands are not verified by running (B2): netcoredbg's
 `--interpreter=vscode` mode is documented in its README (https://github.com/Samsung/netcoredbg), and debugpy's adapter
 runs over stdio when started with `python3 -m debugpy.adapter` (https://github.com/microsoft/debugpy, `src/debugpy/adapter/__main__.py`).
-To use a different adapter, or one installed elsewhere, put your own `debugAdapter` in a definition under the
-`languages` folder of the data directory; a definition there with the same `type` is rejected. Put your real adapter
-there, with an absolute `command` if it is not on `PATH`.
+To use a different adapter, or one installed elsewhere, override it as described in the next section, with an absolute
+`command` if it is not on `PATH`.
+
+### Use another language server or debug adapter
+
+Put a JSON file in `<data directory>/languages` with the same `id` as a built-in language to replace its provider. Only the keys you write apply; the rest of the built-in definition stays. `"languageServer": null` turns the server off. A file can also claim a built-in extension or debugger type that no other definition contests. A second user file with the same `id` is rejected, and a workspace definition never replaces a built-in one. A file that is rejected leaves the built-in definition in place and records a diagnostic naming the file and the property. For example, `python.json` that switches Python to another server:
+
+```json
+{
+  "id": "python",
+  "languageServer": { "command": "my-pylsp", "args": [ "--stdio" ] }
+}
+```
 
 ## Unsupported capabilities
 
 - **Razor and Blazor**: no Razor language server (B1). C# editing uses `csharp-ls`, which has no Razor support.
-- **Debugging**: no debug adapter is available in this repository. `start_debugging` and the other launch paths stop at `provider_unavailable` (B2). Browser, Node and Blazor WASM debugging are not available (B3).
-- **Headless host**: it configures no debug adapter. A debug configuration is listed, but starting it fails with `provider_unavailable`.
+- **Debugging**: Gerris ships no debug adapter, and none has been run with it (B2). Until one is installed, starting a debug session answers `provider_unavailable` and names the missing command. Browser, Node and Blazor WASM debugging are not available (B3).
 - **Python**: `pyright-langserver` and `debugpy` are not installed in the development environment (B6).
 - **PowerShell**: no `pwsh` runtime (B7).
 - **XML**: no XML language server (B8).

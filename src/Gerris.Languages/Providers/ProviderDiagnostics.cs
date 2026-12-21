@@ -74,9 +74,9 @@ public static class ProviderDiagnostics
         ArgumentNullException.ThrowIfNull(language);
         ArgumentNullException.ThrowIfNull(libraries);
         return new LanguageProviderReport(language.Id, language.DisplayName, [
-            Command(PrerequisiteKind.LanguageServer, "language server", "languageServer", language.LanguageServer, language.Origin, workspace, searchPath),
+            Command(PrerequisiteKind.LanguageServer, "language server", "languageServer", language.LanguageServer, language.LanguageServerCommandOrigin, workspace, searchPath),
             Command(PrerequisiteKind.DebugAdapter, language.DebugAdapter is { } adapter ? $"debug adapter for type '{adapter.Type}'" : "debug adapter",
-                "debugAdapter", language.DebugAdapter?.Provider, language.Origin, workspace, searchPath),
+                "debugAdapter", language.DebugAdapter?.Provider, language.DebugAdapterCommandOrigin, workspace, searchPath),
             Grammar(language.Grammar, libraries),
         ]);
     }
@@ -102,14 +102,14 @@ public static class ProviderDiagnostics
         if (resolved.IsSuccess)
         {
             return new ProviderPrerequisite(kind, PrerequisiteState.Ready, command.Command, resolved.Value.Executable, null,
-                $"{Capitalize(what)} '{command.Command}' is available at '{resolved.Value.Executable}'.");
+                $"{Capitalize(what)} '{command.Command}' is available at '{resolved.Value.Executable}', from the {OriginName(origin)} language definition.");
         }
 
         var error = resolved.Error!;
         var reason = error.Details?.GetValueOrDefault("reason");
         var state = error.Code == ErrorCodes.PermissionDenied ? PrerequisiteState.Refused : PrerequisiteState.Missing;
         return new ProviderPrerequisite(kind, state, command.Command, null, reason,
-            $"{Capitalize(what)} cannot start: {error.Message} Its command is set by \"{configKey}\" in the language definition.");
+            $"{Capitalize(what)} cannot start: {error.Message} Its command is set by \"{configKey}\" in the {OriginName(origin)} language definition.");
     }
 
     private static ProviderPrerequisite Grammar(string? grammarId, NativeLibraryLocator libraries)
@@ -130,4 +130,12 @@ public static class ProviderDiagnostics
     }
 
     private static string Capitalize(string text) => char.ToUpperInvariant(text[0]) + text[1..];
+
+    /// <summary>Names the file a command came from, so a user override is told apart from the built-in definition.</summary>
+    private static string OriginName(DefinitionOrigin origin) => origin switch
+    {
+        DefinitionOrigin.BuiltIn => "built-in",
+        DefinitionOrigin.User => "user",
+        _ => "workspace",
+    };
 }

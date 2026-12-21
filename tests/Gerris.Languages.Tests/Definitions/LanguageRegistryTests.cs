@@ -85,7 +85,7 @@ public sealed class LanguageRegistryTests
     }
 
     [TestMethod]
-    public void Load_SeveralDirectories_EarlierDirectoryWinsAndOriginFollowsTheDirectory()
+    public void Load_SeveralDirectories_UserFileOverridesBuiltInAndOriginFollowsTheDirectory()
     {
         using var workspace = TempWorkspace.Create();
         workspace.WriteText("builtin/alpha.json", """{ "id": "alpha", "extensions": [".a"] }""");
@@ -98,9 +98,8 @@ public sealed class LanguageRegistryTests
             new DefinitionDirectory(workspace.PathOf("user"), DefinitionOrigin.User));
 
         Assert.AreEqual(DefinitionOrigin.BuiltIn, registry.Find("alpha")!.Origin);
+        CollectionAssert.AreEqual(new[] { ".other" }, registry.Find("alpha")!.Extensions.ToList());
         Assert.AreEqual(DefinitionOrigin.User, registry.Find("beta")!.Origin);
-        CollectionAssert.AreEquivalent(
-            new[] { workspace.PathOf("user/alpha.json"), workspace.PathOf("user/broken.json") },
-            registry.Diagnostics.Select(d => d.Source).ToList());
+        CollectionAssert.AreEqual(new[] { workspace.PathOf("user/broken.json") }, registry.Diagnostics.Select(d => d.Source).ToList());
     }
 }
