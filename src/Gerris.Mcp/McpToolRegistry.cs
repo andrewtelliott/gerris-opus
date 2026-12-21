@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Gerris.Core.Results;
+using Gerris.Core.Security;
 using Gerris.Core.Workspaces;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
@@ -111,10 +112,12 @@ public sealed class McpToolRegistry
 
     private readonly List<(McpToolInfo Info, Tool Tool, McpToolHandler Handler)> _tools;
     private readonly Dictionary<string, int> _index;
+    private readonly SecretRedactor? _redactor;
 
-    private McpToolRegistry(List<(McpToolInfo, Tool, McpToolHandler)> tools)
+    private McpToolRegistry(List<(McpToolInfo, Tool, McpToolHandler)> tools, SecretRedactor? redactor)
     {
         _tools = tools;
+        _redactor = redactor;
         _index = new Dictionary<string, int>(tools.Count, StringComparer.Ordinal);
         for (var i = 0; i < tools.Count; i++)
         {
@@ -123,8 +126,9 @@ public sealed class McpToolRegistry
     }
 
     /// <summary>Builds the registry in registration order.</summary>
+    /// <param name="redactor">When set, every tool result leaving <see cref="Call"/> has its secrets replaced (G-290).</param>
     /// <exception cref="ArgumentException">A name is not a catalog tool, or is registered twice.</exception>
-    public static McpToolRegistry Create(IEnumerable<McpToolRegistration> registrations)
+    public static McpToolRegistry Create(IEnumerable<McpToolRegistration> registrations, SecretRedactor? redactor = null)
     {
         ArgumentNullException.ThrowIfNull(registrations);
         var tools = new List<(McpToolInfo, Tool, McpToolHandler)>();
@@ -152,7 +156,7 @@ public sealed class McpToolRegistry
             tools.Add((info, tool, registration.Handler));
         }
 
-        return new McpToolRegistry(tools);
+        return new McpToolRegistry(tools, redactor);
     }
 
     /// <summary>The tools <paramref name="session"/> may call, in registration order.</summary>
@@ -179,6 +183,83 @@ public sealed class McpToolRegistry
     /// <exception cref="McpProtocolException">No tool of that name is registered (JSON-RPC -32602).</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled; it is not mapped to a tool error.</exception>
     public async ValueTask<CallToolResult> Call(
+        McpSession session,
+        string name,
+        IDictionary<string, JsonElement>? arguments,
+        CancellationToken cancellationToken)
+    {
+        var result = await Invoke(session, name, arguments, cancellationToken).ConfigureAwait(false);
+        return _redactor is null ? result : Redact(result, _redactor);
+    }
+
+    /// <summary>
+    /// Masks secrets in the text blocks and the string values of the structured content, in place, so annotations, meta and
+    /// every other member are kept. Masking keeps lengths, so offsets an agent takes from read_document stay valid.
+    /// </summary>
+    private static CallToolResult Redact(CallToolResult result, SecretRedactor redactor)
+    {
+        foreach (var block in result.Content)
+        {
+            if (block is TextContentBlock text)
+            {
+                text.Text = redactor.Mask(text.Text) ?? string.Empty;
+            }
+        }
+
+        if (result.StructuredContent is { } value)
+        {
+            result.StructuredContent = MaskStrings(value, redactor);
+        }
+
+        return result;
+    }
+
+    /// <summary>Copies <paramref name="value"/> with every string value masked; property names and other values are kept.</summary>
+    private static JsonElement MaskStrings(JsonElement value, SecretRedactor redactor)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            WriteMasked(writer, value, redactor);
+        }
+
+        using var document = JsonDocument.Parse(buffer.WrittenMemory);
+        return document.RootElement.Clone();
+    }
+
+    private static void WriteMasked(Utf8JsonWriter writer, JsonElement element, SecretRedactor redactor)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in element.EnumerateObject())
+                {
+                    writer.WritePropertyName(property.Name);
+                    WriteMasked(writer, property.Value, redactor);
+                }
+
+                writer.WriteEndObject();
+                break;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in element.EnumerateArray())
+                {
+                    WriteMasked(writer, item, redactor);
+                }
+
+                writer.WriteEndArray();
+                break;
+            case JsonValueKind.String:
+                writer.WriteStringValue(redactor.Mask(element.GetString()));
+                break;
+            default:
+                element.WriteTo(writer);
+                break;
+        }
+    }
+
+    private async ValueTask<CallToolResult> Invoke(
         McpSession session,
         string name,
         IDictionary<string, JsonElement>? arguments,

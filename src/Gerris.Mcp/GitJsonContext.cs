@@ -141,7 +141,9 @@ internal sealed record GitHashResult(string Hash);
 /// <summary>The one source-generated JSON contract for the Git tools (NativeAOT-safe); options match <see cref="McpJsonContext"/>.</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(GitWorkspaceArgs))]
 [JsonSerializable(typeof(GitPagedArgs))]
 [JsonSerializable(typeof(GitScopeArgs))]

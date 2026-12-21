@@ -47,7 +47,9 @@ internal sealed record RunConfigurationEntry(string Id, string? Description);
 /// </summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(ListProjectsArgs))]
 [JsonSerializable(typeof(ListRunConfigurationsArgs))]
 [JsonSerializable(typeof(SelectStartupProjectArgs))]

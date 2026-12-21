@@ -53,7 +53,9 @@ internal sealed record OperationStatus(string OperationId, string ConfigurationI
 /// <summary>The source-generated JSON contract of the build and run tools. Same options as <see cref="McpJsonContext"/>.</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(ListBuildConfigurationsArgs))]
 [JsonSerializable(typeof(StartConfigurationArgs))]
 [JsonSerializable(typeof(OperationArgs))]

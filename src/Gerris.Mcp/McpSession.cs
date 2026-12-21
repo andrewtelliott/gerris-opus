@@ -87,7 +87,21 @@ public sealed class McpSession : IDisposable
     internal McpOwnedRuns<ExecutionTools.OwnedExecution> Runs { get; } =
         new(run => run.Operation.Snapshot().State != ExecutionState.Running);
 
-    /// <summary>Ends the session: every transaction it still holds is rolled back and released, and every run it still has going is stopped.</summary>
+    /// <summary>Owner key this session starts <see cref="McpOperations"/> work under; <see cref="Close"/> cancels it.</summary>
+    public string Owner { get; } = Mint();
+
+    /// <summary>
+    /// Ends the session: cancels and forgets every operation it started (<see cref="McpOperations.CancelOwner"/>), then
+    /// releases what it still holds (<see cref="Dispose"/>).
+    /// </summary>
+    public void Close(McpOperations operations)
+    {
+        ArgumentNullException.ThrowIfNull(operations);
+        operations.CancelOwner(Owner);
+        Dispose();
+    }
+
+    /// <summary>Rolls back and releases every transaction the session still holds, and stops every run it still has going.</summary>
     public void Dispose()
     {
         _transactions.Dispose();
