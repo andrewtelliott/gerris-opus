@@ -37,18 +37,18 @@ public sealed class WorkspaceWatcherTests
     [TestCategory("Integration")]
     public void Watcher_BurstOfWrites_CoalescesIntoOneChange()
     {
-        using var fixture = Fixture.Start();
+        // maxDelay far above the burst, so only a quiet gap can end a batch: each extra batch needs one full Quiet interval.
+        using var fixture = Fixture.Start(maxDelay: TimeSpan.FromSeconds(30));
         File.WriteAllText(fixture.Path("burst.log"), string.Empty);
         Assert.AreEqual("Created burst.log", fixture.NextLogical());
 
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         for (var i = 0; i < 200; i++)
         {
             File.AppendAllText(fixture.Path("burst.log"), $"line {i}\n");
         }
 
-        // The contract flushes at the latest maxDelay (1 s) after the first event, so a burst that outlasts it on a loaded
-        // machine legitimately arrives as several batches. Each batch must still be exactly one coalesced change, and
-        // 200 writes must not produce anywhere near 200 changes.
+        var elapsed = stopwatch.Elapsed;
         var batches = fixture.NextBatches();
         Assert.IsNotEmpty(batches);
         foreach (var batch in batches)
@@ -56,7 +56,8 @@ public sealed class WorkspaceWatcherTests
             Assert.AreEqual("Changed burst.log", batch);
         }
 
-        Assert.IsLessThan(200, batches.Count, "200 writes must coalesce into far fewer changes than writes.");
+        var maxBatches = 1 + (int)(elapsed / Quiet);
+        Assert.IsLessThanOrEqualTo(maxBatches, batches.Count, "A batch can only end after a quiet gap, so the writes allow at most one batch per Quiet interval.");
     }
 
     [TestMethod]
