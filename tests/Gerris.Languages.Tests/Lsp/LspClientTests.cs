@@ -265,6 +265,131 @@ public sealed class LspClientTests
         Assert.AreEqual("initialized", (await session.Server.ReceiveAsync()).Method);
     }
 
+    [TestMethod]
+    public async Task InitializeAsync_AdvertisesOnlyImplementedWorkspaceCapabilities()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        await using var session = Session.Start();
+
+        var init = session.Client.InitializeAsync(root);
+        var request = await session.Server.ReceiveAsync();
+        var workspaceCapabilities = request.Params.GetProperty("capabilities").GetProperty("workspace");
+
+        Assert.IsTrue(workspaceCapabilities.GetProperty("configuration").GetBoolean());
+        Assert.IsFalse(workspaceCapabilities.GetProperty("didChangeConfiguration").GetProperty("dynamicRegistration").GetBoolean());
+        await session.Server.RespondAsync(request, "{\"capabilities\":{}}");
+        Assert.IsTrue((await init.WaitAsync(Patience)).IsSuccess);
+    }
+
+    [TestMethod]
+    public async Task ConfigurationRequest_AnswersEachSectionFromSettings_NullWhenAbsentAndWholeWhenNoSection()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        await using var session = Session.Start();
+        await InitializeAsync(session, root);
+        Assert.IsTrue((await session.Client.NotifyConfigurationAsync(Json("{\"gerris\":{\"lsp\":{\"trace\":true}}}"))).IsSuccess);
+        var notification = await session.Server.ReceiveAsync();
+        Assert.AreEqual("workspace/didChangeConfiguration", notification.Method);
+        Assert.IsTrue(notification.Params.GetProperty("settings").GetProperty("gerris").GetProperty("lsp").GetProperty("trace").GetBoolean());
+
+        var id = await session.Server.RequestAsync("workspace/configuration", "{\"items\":[{\"section\":\"gerris.lsp\"},{\"section\":\"gerris.missing\"},{}]}");
+        var items = (await ResponseTo(session.Server, id)).Result;
+
+        Assert.AreEqual(3, items.GetArrayLength());
+        Assert.IsTrue(items[0].GetProperty("trace").GetBoolean());
+        Assert.AreEqual(JsonValueKind.Null, items[1].ValueKind);
+        Assert.IsTrue(items[2].GetProperty("gerris").GetProperty("lsp").GetProperty("trace").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task NotifyConfigurationAsync_BeforeInitialize_FailsButKeepsSettingsForLaterRequests()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        await using var session = Session.Start();
+
+        var early = await session.Client.NotifyConfigurationAsync(Json("{\"gerris\":{\"lsp\":{\"trace\":true}}}"));
+        Assert.AreEqual(ErrorCodes.InvalidState, early.Error!.Code);
+
+        await InitializeAsync(session, root);
+        var id = await session.Server.RequestAsync("workspace/configuration", "{\"items\":[{\"section\":\"gerris.lsp.trace\"}]}");
+        var items = (await ResponseTo(session.Server, id)).Result;
+        Assert.IsTrue(items[0].GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task NotifyConfigurationAsync_NonObjectSettings_FailsWithoutSending()
+    {
+        await using var session = Session.Start();
+
+        var result = await session.Client.NotifyConfigurationAsync(Json("[1]"));
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, result.Error!.Code);
+    }
+
+    [TestMethod]
+    public async Task WorkspaceFoldersRequest_AnswersTheRootFolder()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        await using var session = Session.Start();
+        await InitializeAsync(session, root);
+
+        var id = await session.Server.RequestAsync("workspace/workspaceFolders");
+        var folders = (await ResponseTo(session.Server, id)).Result;
+
+        Assert.AreEqual(1, folders.GetArrayLength());
+        Assert.AreEqual(LspFileUri.ToUri(root.Path).AbsoluteUri, folders[0].GetProperty("uri").GetString());
+        Assert.AreEqual(root.Path.Segments[^1], folders[0].GetProperty("name").GetString());
+    }
+
+    [TestMethod]
+    public async Task WorkspaceFoldersRequest_BeforeInitialize_RespondsWithError()
+    {
+        await using var session = Session.Start();
+
+        var id = await session.Server.RequestAsync("workspace/workspaceFolders");
+        var response = await ResponseTo(session.Server, id);
+
+        Assert.AreEqual(JsonValueKind.Undefined, response.Result.ValueKind);
+        Assert.AreEqual(JsonValueKind.Object, response.Error.ValueKind);
+    }
+
+    [TestMethod]
+    public async Task ConfigurationRequest_MalformedItems_RespondsWithError()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        await using var session = Session.Start();
+        await InitializeAsync(session, root);
+
+        var id = await session.Server.RequestAsync("workspace/configuration", "{\"items\":[1]}");
+        var response = await ResponseTo(session.Server, id);
+
+        Assert.AreEqual(JsonValueKind.Object, response.Error.ValueKind);
+    }
+
+    /// <summary>Reads client frames until the response to server request <paramref name="id"/> arrives.</summary>
+    private static async Task<ReceivedMessage> ResponseTo(FakeLanguageServer server, long id)
+    {
+        while (true)
+        {
+            var message = await server.ReceiveAsync();
+            if (message.Method is null && message.Id.ValueKind == JsonValueKind.Number && message.Id.GetInt64() == id)
+            {
+                return message;
+            }
+        }
+    }
+
+    private static JsonElement Json(string text)
+    {
+        using var document = JsonDocument.Parse(text);
+        return document.RootElement.Clone();
+    }
+
     /// <summary>An <see cref="LspClient"/> over an in-memory pair, with the server end scripted by <see cref="FakeLanguageServer"/>.</summary>
     private sealed class Session : IAsyncDisposable
     {
@@ -281,14 +406,7 @@ public sealed class LspClientTests
         public static Session Start()
         {
             var (client, server) = InMemoryTransport.CreatePair();
-            var connection = new JsonRpcConnection(
-                client.Input,
-                client.Output,
-                _ => { },
-                new Dictionary<string, Func<JsonElement, OperationResult<JsonElement>>>(),
-                _ => { });
-            connection.Start();
-            return new Session(new FakeLanguageServer(server), new LspClient(connection));
+            return new Session(new FakeLanguageServer(server), new LspClient(client.Input, client.Output, _ => { }, _ => { }));
         }
 
         public async ValueTask DisposeAsync() => await Client.DisposeAsync();
