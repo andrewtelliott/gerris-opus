@@ -4,6 +4,17 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>gerris-headless</AssemblyName>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <!-- Same TreeSitter.DotNet 1.3.0 suppression as Gerris.Desktop: the MarshalArrayItem<T> warnings (IL3050, IL2091)
+         and their assembly summaries (IL3053, IL2104). Gerris.Headless's own calls are checked at build time. -->
+    <IlcArg Include="--nowarn:IL3050" />
+    <IlcArg Include="--nowarn:IL2091" />
+    <IlcArg Include="--nowarn:IL3053" />
+    <IlcArg Include="--nowarn:IL2104" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Gerris.Engine\Gerris.Engine.csproj" />
     <ProjectReference Include="..\Gerris.Mcp\Gerris.Mcp.csproj" />
