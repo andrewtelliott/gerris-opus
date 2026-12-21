@@ -53,12 +53,16 @@ public sealed class DebugSessionStopTests
     [TestMethod]
     public async Task EndDebuggingAsync_TerminateAnsweredWithoutTerminatedEvent_EscalatesWithDisconnectAfterTheTimeout()
     {
-        var time = new FakeTimeProvider();
+        var time = new SignallingTimeProvider();
         var adapter = new FakeDebugAdapter();
         await using var session = await StoppedSessionAsync(adapter, Launch(), Terminating, new DebugSessionOptions { Time = time });
 
         var ending = session.EndDebuggingAsync(TimeSpan.FromSeconds(2));
-        await adapter.RespondAsync(await adapter.ReceiveAsync("terminate"));
+        var terminate = await adapter.ReceiveAsync("terminate");
+        time.ForgetTimers();
+        await adapter.RespondAsync(terminate);
+        // The answer is handled on another thread: the clock may only move once the wait for the event has its timer.
+        await time.TimerCreatedAsync();
         time.Advance(TimeSpan.FromMilliseconds(1999));
         var completedEarly = ending.IsCompleted;
         time.Advance(TimeSpan.FromMilliseconds(1));
@@ -153,6 +157,28 @@ public sealed class DebugSessionStopTests
 
         Assert.AreEqual(ErrorCodes.StaleVersion, whilePending.Error!.Code);
         Assert.AreEqual("stale_frame", whilePending.Error.Details!["reason"]);
+    }
+
+    /// <summary>A fake clock that signals each timer created on it, so that a test never advances past one not yet registered.</summary>
+    private sealed class SignallingTimeProvider : FakeTimeProvider
+    {
+        private readonly SemaphoreSlim _created = new(0);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            _created.Release();
+            return timer;
+        }
+
+        public void ForgetTimers()
+        {
+            while (_created.Wait(0))
+            {
+            }
+        }
+
+        public async Task TimerCreatedAsync() => Assert.IsTrue(await _created.WaitAsync(Patience), "No timer was created.");
     }
 
     /// <summary>A session that has completed its initialize exchange and is stopped at a breakpoint.</summary>
