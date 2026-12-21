@@ -391,7 +391,8 @@ internal static class SyntaxTools
         return dtos;
     }
 
-    private static int? NextOffset(SyntaxNodePage page) => page.HasMore ? page.Offset + page.Nodes.Count : null;
+    private static int? NextOffset(SyntaxNodePage page) =>
+        page.Offset + page.Nodes.Count < page.Total ? page.Offset + page.Nodes.Count : null;
 
     private static SyntaxCaptureDto ToDto(SyntaxCapture capture) =>
         new(capture.Name, capture.NodeType, capture.Range.Start, capture.Range.Length, capture.PatternIndex, capture.MatchIndex);
