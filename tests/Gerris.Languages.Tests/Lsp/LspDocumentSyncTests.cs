@@ -266,6 +266,87 @@ public sealed class LspDocumentSyncTests
         Assert.IsTrue((await sync.CloseAsync()).IsSuccess);
     }
 
+    [TestMethod]
+    public async Task NotifySavedAsync_IncludeTextRequested_SendsSavedText()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (client, server) = InMemoryTransport.CreatePair();
+        await using var lsp = new LspClient(client.Input, client.Output, _ => { }, _ => { });
+        var fake = new FakeLanguageServer(server);
+        await InitializeAsync(lsp, fake, root, "{\"openClose\":true,\"change\":0,\"save\":{\"includeText\":true}}");
+        var document = NewDocument("a");
+        var sync = NewSync(lsp, workspace, document);
+        Assert.IsTrue((await sync.OpenAsync("plaintext")).IsSuccess);
+        Assert.AreEqual("textDocument/didOpen", (await fake.ReceiveAsync()).Method);
+        Assert.IsTrue(document.ApplyEdits(document.Current.Version, [TextEdit.Insert(1, "bc")]).IsSuccess);
+
+        var saved = await sync.NotifySavedAsync(document.CaptureSavePoint());
+
+        Assert.IsTrue(saved.IsSuccess);
+        var message = await fake.ReceiveAsync();
+        Assert.AreEqual("textDocument/didSave", message.Method);
+        Assert.AreEqual("abc", message.Params.GetProperty("text").GetString());
+        var uri = LspFileUri.ToUri(AbsolutePath.FromOs(Path.Combine(workspace.Root, "doc.txt"))).AbsoluteUri;
+        Assert.AreEqual(uri, message.Params.GetProperty("textDocument").GetProperty("uri").GetString());
+    }
+
+    [TestMethod]
+    public async Task NotifySavedAsync_IncludeTextNotRequested_OmitsText()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (client, server) = InMemoryTransport.CreatePair();
+        await using var lsp = new LspClient(client.Input, client.Output, _ => { }, _ => { });
+        var fake = new FakeLanguageServer(server);
+        await InitializeAsync(lsp, fake, root, "{\"openClose\":true,\"change\":0,\"save\":true}");
+        var sync = NewSync(lsp, workspace);
+        Assert.IsTrue((await sync.OpenAsync("plaintext")).IsSuccess);
+        Assert.AreEqual("textDocument/didOpen", (await fake.ReceiveAsync()).Method);
+
+        Assert.IsTrue((await sync.NotifySavedAsync(NewDocument("a").CaptureSavePoint())).IsSuccess);
+
+        var message = await fake.ReceiveAsync();
+        Assert.AreEqual("textDocument/didSave", message.Method);
+        Assert.IsFalse(message.Params.TryGetProperty("text", out _));
+    }
+
+    [TestMethod]
+    public async Task NotifySavedAsync_SaveNotOffered_SendsNothing()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (client, server) = InMemoryTransport.CreatePair();
+        await using var lsp = new LspClient(client.Input, client.Output, _ => { }, _ => { });
+        var fake = new FakeLanguageServer(server);
+        await InitializeAsync(lsp, fake, root, "{\"openClose\":true,\"change\":0}");
+        var sync = NewSync(lsp, workspace);
+        Assert.IsTrue((await sync.OpenAsync("plaintext")).IsSuccess);
+        Assert.AreEqual("textDocument/didOpen", (await fake.ReceiveAsync()).Method);
+
+        Assert.IsTrue((await sync.NotifySavedAsync(NewDocument("a").CaptureSavePoint())).IsSuccess);
+        await lsp.NotifyAsync("sentinel");
+
+        Assert.AreEqual("sentinel", (await fake.ReceiveAsync()).Method);
+    }
+
+    [TestMethod]
+    public async Task NotifySavedAsync_NotOpen_FailsWithInvalidState()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (client, server) = InMemoryTransport.CreatePair();
+        await using var lsp = new LspClient(client.Input, client.Output, _ => { }, _ => { });
+        var fake = new FakeLanguageServer(server);
+        await InitializeAsync(lsp, fake, root, "{\"openClose\":true,\"change\":0,\"save\":true}");
+        var sync = NewSync(lsp, workspace);
+
+        var result = await sync.NotifySavedAsync(NewDocument("a").CaptureSavePoint());
+
+        Assert.AreEqual(ErrorCodes.InvalidState, result.Error!.Code);
+        Assert.AreEqual("not_open", result.Error.Details!["reason"]);
+    }
+
     private static IReadOnlyList<TextEdit> RandomEdits(Random random, string text)
     {
         var boundaries = Enumerable.Range(0, text.Length + 1).Where(offset => IsBoundary(text, offset)).ToArray();

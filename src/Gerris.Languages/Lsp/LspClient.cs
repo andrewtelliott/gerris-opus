@@ -22,6 +22,7 @@ internal sealed class LspClient : IAsyncDisposable
     private LspServerCapabilities? _capabilities;
     private WorkspaceRoot? _root;
     private JsonElement _settings = EmptyObject();
+    private readonly LspFileWatchers _watchers = new();
 
     /// <summary>
     /// Opens the JSON-RPC connection over <paramref name="input"/> and <paramref name="output"/> and answers the server
@@ -37,6 +38,8 @@ internal sealed class LspClient : IAsyncDisposable
         {
             ["workspace/configuration"] = AnswerConfiguration,
             ["workspace/workspaceFolders"] = AnswerWorkspaceFolders,
+            ["client/registerCapability"] = AnswerRegisterCapability,
+            ["client/unregisterCapability"] = AnswerUnregisterCapability,
         };
         _connection = new JsonRpcConnection(input, output, onNotification, handlers, onClosed, onFault, time);
         _connection.Start();
@@ -224,6 +227,49 @@ internal sealed class LspClient : IAsyncDisposable
         return OperationResult<JsonElement>.Success(ParseOwned(buffer));
     }
 
+    /// <summary>
+    /// Sends <c>workspace/didChangeWatchedFiles</c> for the changes that a registered watcher accepts. Sends nothing when
+    /// no change matches, so an unregistered server receives no file events.
+    /// </summary>
+    public async Task<OperationResult<Unit>> NotifyWatchedFilesAsync(IReadOnlyList<WatchedFileChange> changes, CancellationToken cancellationToken = default)
+    {
+        var matched = _watchers.Matching(changes);
+        if (matched.Count == 0)
+        {
+            return OperationResult<Unit>.Success(Unit.Value);
+        }
+
+        var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, JsonRpcMessage.WriterOptions))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartArray("changes");
+            foreach (var change in matched)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("uri", LspFileUri.ToUri(change.Path).AbsoluteUri);
+                writer.WriteNumber("type", (int)change.Type);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        using var document = JsonDocument.Parse(buffer.ToArray());
+        return await NotifyAsync(LspFileWatchers.Method, document.RootElement.Clone(), cancellationToken).ConfigureAwait(false);
+    }
+
+    private OperationResult<JsonElement> AnswerRegisterCapability(JsonElement parameters) =>
+        AnswerNull(_watchers.Register(parameters));
+
+    private OperationResult<JsonElement> AnswerUnregisterCapability(JsonElement parameters) =>
+        AnswerNull(_watchers.Unregister(parameters));
+
+    /// <summary>Maps a registration outcome to the null result that client requests answer with.</summary>
+    private static OperationResult<JsonElement> AnswerNull(OperationResult<Unit> outcome) =>
+        outcome.IsSuccess ? OperationResult<JsonElement>.Success(default) : OperationResult<JsonElement>.Failure(outcome.Error!);
+
     /// <summary>Answers <c>workspace/workspaceFolders</c> with the single root folder; fails before initialization.</summary>
     private OperationResult<JsonElement> AnswerWorkspaceFolders(JsonElement _)
     {
@@ -353,6 +399,9 @@ internal sealed class LspClient : IAsyncDisposable
             writer.WriteBoolean("configuration", true);
             writer.WriteStartObject("didChangeConfiguration");
             writer.WriteBoolean("dynamicRegistration", false);
+            writer.WriteEndObject();
+            writer.WriteStartObject("didChangeWatchedFiles");
+            writer.WriteBoolean("dynamicRegistration", true);
             writer.WriteEndObject();
             writer.WriteEndObject();
             writer.WriteEndObject();

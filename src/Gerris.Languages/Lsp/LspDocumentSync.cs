@@ -23,6 +23,7 @@ internal sealed class LspDocumentSync
     private const string DidOpen = "textDocument/didOpen";
     private const string DidChange = "textDocument/didChange";
     private const string DidClose = "textDocument/didClose";
+    private const string DidSave = "textDocument/didSave";
 
     private readonly LspClient _client;
     private readonly Document _document;
@@ -96,6 +97,35 @@ internal sealed class LspDocumentSync
             else
             {
                 done.SetResult(OperationResult<Unit>.Success(Unit.Value));
+            }
+        }
+
+        return await done.Task.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sends <c>textDocument/didSave</c> for a save point. The text is the saved text, included only when the server asked
+    /// for <c>includeText</c>. Nothing is sent when the server did not offer save notifications. Fails when the document is
+    /// not open. The caller marks the save point saved with <see cref="Document.MarkSaved"/> separately.
+    /// </summary>
+    public async Task<OperationResult<Unit>> NotifySavedAsync(SavePoint savePoint, CancellationToken cancellationToken = default)
+    {
+        var done = new TaskCompletionSource<OperationResult<Unit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            if (_state != SyncState.Open)
+            {
+                return OperationResult<Unit>.Failure(ErrorCodes.InvalidState, "The document is not open.", new Dictionary<string, string> { ["reason"] = _state == SyncState.Closed ? "closed" : "not_open" });
+            }
+
+            if (!_sync.Save)
+            {
+                done.SetResult(OperationResult<Unit>.Success(Unit.Value));
+            }
+            else
+            {
+                var text = _sync.IncludeText ? savePoint.Snapshot.GetText() : null;
+                Enqueue(new Outgoing(Kind.Save, savePoint.Version.Value, null, text, null, cancellationToken, done));
             }
         }
 
@@ -207,6 +237,7 @@ internal sealed class LspDocumentSync
             {
                 Kind.Open => (DidOpen, OpenParameters(message)),
                 Kind.Close => (DidClose, CloseParameters()),
+                Kind.Save => (DidSave, SaveParameters(message)),
                 _ => (DidChange, ChangeParameters(message)),
             };
             var result = await _client.NotifyAsync(method, parameters, message.Cancellation).ConfigureAwait(false);
@@ -230,6 +261,20 @@ internal sealed class LspDocumentSync
         writer.WriteNumber("version", message.Version);
         writer.WriteString("text", message.Text);
         writer.WriteEndObject();
+        writer.WriteEndObject();
+    });
+
+    private JsonElement SaveParameters(Outgoing message) => Build(writer =>
+    {
+        writer.WriteStartObject();
+        writer.WriteStartObject("textDocument");
+        writer.WriteString("uri", _uri);
+        writer.WriteEndObject();
+        if (message.Text is { } text)
+        {
+            writer.WriteString("text", text);
+        }
+
         writer.WriteEndObject();
     });
 
@@ -352,6 +397,7 @@ internal sealed class LspDocumentSync
     {
         Open,
         Close,
+        Save,
         Change,
     }
 
