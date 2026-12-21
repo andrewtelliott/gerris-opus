@@ -92,7 +92,8 @@ public sealed class DebugAdapterConnection : IAsyncDisposable
 
 /// <summary>A debug session owned by a <see cref="DebugSessionManager"/>, under the id that addresses it.</summary>
 /// <param name="Id">Stable for the lifetime of the manager and never reused (<c>debug-1</c>, <c>debug-2</c>, …).</param>
-public sealed record ManagedDebugSession(string Id, DebugSession Session);
+/// <param name="Watches">The watch expressions of this session, shared by every client; disposed when the session ends.</param>
+public sealed record ManagedDebugSession(string Id, DebugSession Session, WatchList Watches);
 
 /// <summary>
 /// Owns the debug sessions that run side by side (e.g. a backend and a frontend), each with its own adapter,
@@ -119,6 +120,7 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
     private readonly DebugAdapterStarter _startAdapter;
     private readonly DebugSessionOptions _options;
     private readonly TimeSpan _disconnectTimeout;
+    private readonly Func<EvaluationPermission> _watchPermission;
     private Entry? _active;
     private long _lastId;
     private bool _disposed;
@@ -129,12 +131,21 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
     /// How long an ending session waits for the adapter to answer <c>disconnect</c> before the adapter is released
     /// regardless (default 5 s).
     /// </param>
-    public DebugSessionManager(DebugAdapterStarter startAdapter, DebugSessionOptions? options = null, TimeSpan? disconnectTimeout = null)
+    /// <param name="watchPermission">
+    /// Read before every watch evaluation round of every session (<see cref="WatchList"/>). Without it watches are
+    /// read-only: they are evaluated only by a permission that grants execution.
+    /// </param>
+    public DebugSessionManager(
+        DebugAdapterStarter startAdapter,
+        DebugSessionOptions? options = null,
+        TimeSpan? disconnectTimeout = null,
+        Func<EvaluationPermission>? watchPermission = null)
     {
         ArgumentNullException.ThrowIfNull(startAdapter);
         _startAdapter = startAdapter;
         _options = options ?? new DebugSessionOptions();
         _disconnectTimeout = disconnectTimeout ?? DefaultDisconnectTimeout;
+        _watchPermission = watchPermission ?? (() => EvaluationPermission.ReadOnly);
         Events = new EventStream<DebugEvent>(EventCapacity, _options.Time);
     }
 
@@ -268,8 +279,19 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
 
         var store = session.Store;
         var breakpoints = store is null ? entry.Breakpoints : DebugSession.SourceBreakpointsOf(store);
+        var expressions = managed.Watches.Watches.Select(watch => watch.Expression).ToArray();
         await TerminateAsync(entry.Id).ConfigureAwait(false);
         var started = await StartCoreAsync(configuration, breakpoints, store, cancellationToken).ConfigureAwait(false);
+
+        // The watch expressions carry over with the breakpoints; their ids are new. An expression is refused only
+        // while the workspace is untrusted, when it could not be evaluated either.
+        if (started.IsSuccess)
+        {
+            foreach (var expression in expressions)
+            {
+                _ = started.Value.Watches.Add(expression);
+            }
+        }
 
         // Ending the old session selects another one; the session that replaces the active one becomes active.
         if (started.IsSuccess && wasActive)
@@ -469,7 +491,8 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
 
             var options = entry.Connection.RunInTerminal is { } runInTerminal ? _options with { RunInTerminal = runInTerminal } : _options;
             session = new DebugSession(entry.Connection.FromAdapter, entry.Connection.ToAdapter, configuration, options);
-            entry.Session = new ManagedDebugSession(entry.Id, session);
+            var watches = new WatchList(session, _watchPermission, ct => TopFrameAsync(session, ct));
+            entry.Session = new ManagedDebugSession(entry.Id, session, watches);
             _active ??= entry;
         }
 
@@ -512,6 +535,7 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
         // before the adapter answers launch); one that is being terminated does not wait for that.
         await Task.WhenAny(entry.StartCompleted.Task, entry.TerminationRequested.Task).ConfigureAwait(false);
         var session = entry.Session?.Session;
+        entry.Session?.Watches.Dispose();
         try
         {
             if (session is not null)
@@ -547,6 +571,26 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
 
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// The top frame of the thread of the session's latest stop: the frame watches are evaluated in unless the owner
+    /// selects another. Null when there is no stop with a thread or the stack is empty.
+    /// </summary>
+    private static async Task<OperationResult<StackFrameHandle?>> TopFrameAsync(DebugSession session, CancellationToken cancellationToken)
+    {
+        if (session.LastStop?.ThreadId is not { } threadId)
+        {
+            return OperationResult.Success<StackFrameHandle?>(null);
+        }
+
+        var page = await session.StackTraceAsync(threadId, 0, 1, cancellationToken).ConfigureAwait(false);
+        if (page.Error is { } error)
+        {
+            return error;
+        }
+
+        return OperationResult.Success<StackFrameHandle?>(page.Value.Frames.Count == 0 ? null : page.Value.Frames[0].Handle);
     }
 
     /// <summary>The listed session with this id. Call with the lock held.</summary>

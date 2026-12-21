@@ -4,7 +4,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 
 | Tool | Kind | Status | Scopes | Required arguments | Result fields | Hints | Backlog | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `add_watch` | tool | not available | Debug, Execute | - | - | Destructive, OpenWorld | G-269 | Add a watch expression that is evaluated whenever execution stops. |
+| `add_watch` | tool | available | Debug, Execute | workspaceId, expression | watchId, expression, result, type, variablesReference, stopGeneration, errorCode, errorMessage | Destructive, OpenWorld | G-269 | Add a watch expression that is evaluated whenever execution stops. |
 | `apply_edits` | tool | available | Edit | workspaceId, path, expectedVersion, edits | path, version | Destructive | G-251 | Apply text edits to a document at an expected version. |
 | `attach_debugger` | tool | available | Debug, Execute | workspaceId, configurationName | sessions | Destructive, OpenWorld | G-262 | Attach the debugger to a running process. |
 | `begin_transaction` | tool | available | Edit | workspaceId, changes | transactionId, documents | - | G-277 | Begin a multi-document edit transaction. |
@@ -30,7 +30,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `disable_breakpoint` | tool | available | Debug | workspaceId, path, line | path, line, enabled, condition, hitCondition, logMessage | Idempotent | G-265 | Disable a breakpoint without removing it. |
 | `discover_tests` | tool | available | Execute | workspaceId | discoveryId, items, nextCursor | Destructive, OpenWorld | G-272 | Discover the tests of a project. |
 | `enable_breakpoint` | tool | available | Debug | workspaceId, path, line | path, line, enabled, condition, hitCondition, logMessage | Idempotent | G-265 | Enable a breakpoint. |
-| `evaluate_expression` | tool | not available | Debug, Execute | - | - | Destructive, OpenWorld | G-269 | Evaluate an expression in a stack frame; the expression can have side effects. |
+| `evaluate_expression` | tool | available | Debug, Execute | workspaceId, expression | result, type, variablesReference, stopGeneration, namedVariables, indexedVariables | Destructive, OpenWorld | G-269 | Evaluate an expression in a stack frame; the expression can have side effects. |
 | `execute_command` | tool | available | Execute | commandId | result | Destructive, OpenWorld | G-276 | Invoke a registered non-visual command; the command's own scope is also required. |
 | `find_declaration` | tool | available | Read | workspaceId, path, offset | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the declaration of the symbol at a position. |
 | `find_definition` | tool | available | Read | workspaceId, path, offset | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the definition of the symbol at a position. |
@@ -98,7 +98,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_unsaved_changes` | tool | available | Read | workspaceId | documents, nextCursor | ReadOnly, Idempotent | G-253 | Summarize the unsaved changes in open documents. |
 | `get_variable_children` | tool | available | Read | workspaceId, variablesReference, stopGeneration | items, nextStart, nextCursor | ReadOnly, Idempotent | G-267 | List the children of a structured variable, paged. |
 | `get_variable_value` | tool | available | Read | workspaceId, variablesReference, stopGeneration, name | text, nextCursor | ReadOnly, Idempotent | G-267 | Return one variable's value. |
-| `get_watch_values` | tool | not available | Debug, Execute | - | - | Destructive, OpenWorld | G-269 | Evaluate the watch expressions and return their values. |
+| `get_watch_values` | tool | available | Debug, Execute | workspaceId | items, nextCursor | Destructive, OpenWorld | G-269 | Evaluate the watch expressions and return their values. |
 | `get_workspace` | tool | available | Read | - | workspaceId, root | ReadOnly, Idempotent | G-245 | Describe the open workspace: root, exclusions and state. |
 | `get_workspace_tree` | tool | available | Read | workspaceId | entries, nextCursor | ReadOnly, Idempotent | G-246 | List the workspace directory tree, paged, honoring exclusions. |
 | `interrupt_terminal` | tool | available | Execute | workspaceId, terminalId | - | Destructive | G-275 | Send an interrupt to a terminal's foreground process. |
@@ -131,7 +131,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `redo_edit` | tool | available | Edit | workspaceId, path | path, version | Destructive | G-251 | Redo the last undone edit in a document's shared history. |
 | `reload_document` | tool | available | Edit | workspaceId, path | path, version | Destructive, Idempotent | G-252 | Reload a document from disk, replacing its text. |
 | `remove_breakpoint` | tool | available | Debug | workspaceId, path, line | path, line, enabled, condition, hitCondition, logMessage | Destructive, Idempotent | G-265 | Remove one breakpoint. |
-| `remove_watch` | tool | not available | Debug | - | - | Destructive, Idempotent | G-269 | Remove a watch expression. |
+| `remove_watch` | tool | available | Debug | workspaceId, watchId | watchId, expression, result, type, variablesReference, stopGeneration, errorCode, errorMessage | Destructive, Idempotent | G-269 | Remove a watch expression. |
 | `rename_path` | tool | available | Edit | workspaceId, path, newName | path, kind, length, lastWriteUtc, isLink, unreadable | - | G-248 | Rename a file or directory in place. |
 | `replace_document` | tool | available | Edit | workspaceId, path, expectedVersion, text | path, version | Destructive, Idempotent | G-251 | Replace a document's whole text. |
 | `replace_in_document` | tool | available | Edit | workspaceId, path, expectedVersion, pattern, replacement | path, version | Destructive | G-255 | Replace search matches in one document. |

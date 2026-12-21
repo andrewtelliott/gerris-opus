@@ -91,6 +91,18 @@ public sealed class WatchList : IDisposable
     /// </summary>
     public event Action? Changed;
 
+    /// <summary>The frame the watches are evaluated in now (set by <see cref="SetFrame"/>, a refresh or the stop); null for the global scope.</summary>
+    public StackFrameHandle? Frame
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _frame;
+            }
+        }
+    }
+
     /// <summary>
     /// Adds a watch; it is evaluated from the next stop on, or by <see cref="RefreshAsync"/>. Fails with
     /// <c>permission_denied</c> without execution permission, <c>invalid_argument</c>

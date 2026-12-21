@@ -3,7 +3,7 @@
     {
       "name": "add_watch",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-269",
       "description": "Add a watch expression that is evaluated whenever execution stops.",
       "scopes": [
@@ -13,7 +13,74 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "expression": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "expression"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "expression"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "watchId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "expression",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "result",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "type",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "variablesReference",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "stopGeneration",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "errorCode",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "errorMessage",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "apply_edits",
@@ -1422,7 +1489,7 @@
     {
       "name": "evaluate_expression",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-269",
       "description": "Evaluate an expression in a stack frame; the expression can have side effects.",
       "scopes": [
@@ -1432,7 +1499,73 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "expression": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "expression"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "expression"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "result",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "type",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "variablesReference",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "stopGeneration",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "namedVariables",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "indexedVariables",
+            "type": "number",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "execute_command",
@@ -5688,7 +5821,7 @@
     {
       "name": "get_watch_values",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-269",
       "description": "Evaluate the watch expressions and return their values.",
       "scopes": [
@@ -5698,7 +5831,42 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_workspace",
@@ -7427,7 +7595,7 @@
     {
       "name": "remove_watch",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-269",
       "description": "Remove a watch expression.",
       "scopes": [
@@ -7436,7 +7604,74 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "watchId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "watchId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "watchId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "watchId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "expression",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "result",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "type",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "variablesReference",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "stopGeneration",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "errorCode",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "errorMessage",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "rename_path",
