@@ -31,6 +31,28 @@ public sealed class TerminalScreenTests
     }
 
     [TestMethod]
+    public void Capture_RowsScrolledOffAfterTheHistoryIsFull_KeepCounting()
+    {
+        // Ten line feeds on a 4-row screen move the bottom row off 7 times; a 3-row history can hold only 3 of them.
+        var screen = new TerminalScreen(new TerminalSize(20, 4), historyRows: 3);
+        for (var i = 0; i < 10; i++)
+        {
+            Write(screen, "row\r\n");
+        }
+
+        var full = screen.Capture();
+        Assert.AreEqual(3, full.HistoryRows);
+        Assert.AreEqual(7L, full.ScrolledRows);
+
+        for (var i = 0; i < 3; i++)
+        {
+            Write(screen, "row\r\n");
+        }
+
+        Assert.AreEqual(10L, screen.Capture().ScrolledRows);
+    }
+
+    [TestMethod]
     public void Write_CursorMovement_PlacesTextAndReportsCursor()
     {
         var screen = new TerminalScreen(new TerminalSize(20, 4), historyRows: 10);

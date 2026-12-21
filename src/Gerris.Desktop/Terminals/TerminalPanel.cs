@@ -16,6 +16,7 @@ namespace Gerris.Desktop.Terminals;
 /// </summary>
 internal sealed class TerminalPanel : Grid
 {
+    private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
     private readonly TerminalService _service;
     private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal };
     private readonly TextBlock _status = new() { Name = "Status", Margin = new Thickness(12, 2), FontSize = 11 };
@@ -67,13 +68,13 @@ internal sealed class TerminalPanel : Grid
     /// <summary>Service changes can come from any thread; the tabs are rebuilt on the UI thread.</summary>
     private void OnServiceChanged()
     {
-        if (Dispatcher.UIThread.CheckAccess())
+        if (_dispatcher.CheckAccess())
         {
             Refresh();
         }
         else
         {
-            Dispatcher.UIThread.Post(Refresh);
+            _dispatcher.Post(Refresh);
         }
     }
 

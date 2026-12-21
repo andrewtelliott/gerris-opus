@@ -196,6 +196,20 @@ public sealed class TerminalPanelTests
     }
 
     [TestMethod]
+    public void ShellStart_SelectsTerminalTab_AndStartsNoShell()
+    {
+        UiSession.Run(() =>
+        {
+            var app = (App)Application.Current!;
+            using var engine = app.Engine;
+            var shell = ShellTesting.Launch(app);
+
+            Assert.AreEqual("terminal", shell.BottomPanel.SelectedId);
+            Assert.AreEqual(0, engine.Terminals.List().Count);
+        });
+    }
+
+    [TestMethod]
     public void Wheel_ScrollsBackIntoHistory_AndStopsAtTheHistoryCap()
     {
         UiSession.Run(() =>
@@ -248,6 +262,28 @@ public sealed class TerminalPanelTests
             WaitFor(session, () => ScreenText(session).Contains("tail", StringComparison.Ordinal));
 
             Assert.AreEqual(offset + 10, harness.Panel.Display.ScrollOffset);
+            Assert.AreEqual(top, TopRow(session, harness.Panel.Display.ScrollOffset));
+        });
+    }
+
+    [TestMethod]
+    public void Output_WhileScrolledUpAtTheHistoryCap_KeepsTheSameLinesInView()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness(new TerminalLimits(ScreenHistoryRows: 20));
+            var (session, shell) = StartShell(harness);
+            shell.Emit(Lines(0, 100));
+            WaitFor(session, () => session.Screen.Capture().HistoryRows == 20);
+            Wheel(harness, 1);
+            var top = TopRow(session, harness.Panel.Display.ScrollOffset);
+
+            // History is full, so HistoryRows no longer grows; the ten new rows still scroll the view's lines up.
+            // One notch is 3 rows, so the view ends at 13 and the top line is still inside the 20-row history.
+            shell.Emit(Lines(100, 110) + "tail");
+            WaitFor(session, () => ScreenText(session).Contains("tail", StringComparison.Ordinal));
+
+            Assert.AreEqual(13, harness.Panel.Display.ScrollOffset);
             Assert.AreEqual(top, TopRow(session, harness.Panel.Display.ScrollOffset));
         });
     }

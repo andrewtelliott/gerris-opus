@@ -21,6 +21,7 @@ namespace Gerris.Desktop.Terminals;
 /// </summary>
 internal sealed class TerminalCanvas : Control
 {
+    private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
     private const double FontSize = 13;
     private const int TextStyles = (int)(TerminalCellStyle.Bold | TerminalCellStyle.Dim | TerminalCellStyle.Italic
         | TerminalCellStyle.Underline | TerminalCellStyle.Strikethrough);
@@ -42,7 +43,7 @@ internal sealed class TerminalCanvas : Control
     private readonly ITextClipboard _clipboard;
     private TerminalSession? _session;
     private int _scrollOffset;
-    private int _historyRows;
+    private long _scrolledRows;
     private int _redrawQueued;
     private double _cellWidth;
     private double _cellHeight;
@@ -76,7 +77,7 @@ internal sealed class TerminalCanvas : Control
 
             _session = value;
             _scrollOffset = 0;
-            _historyRows = value?.Screen.Capture(0).HistoryRows ?? 0;
+            _scrolledRows = value?.Screen.Capture(0).ScrolledRows ?? 0;
             if (_session is not null)
             {
                 _session.Changed += OnSessionChanged;
@@ -95,14 +96,14 @@ internal sealed class TerminalCanvas : Control
     {
         var screen = _session!.Screen;
         var snapshot = screen.Capture(_scrollOffset);
-        if (snapshot.HistoryRows != _historyRows)
+        if (snapshot.ScrolledRows != _scrolledRows)
         {
             if (_scrollOffset > 0)
             {
-                _scrollOffset = Math.Max(0, _scrollOffset + snapshot.HistoryRows - _historyRows);
+                _scrollOffset += (int)(snapshot.ScrolledRows - _scrolledRows);
             }
 
-            _historyRows = snapshot.HistoryRows;
+            _scrolledRows = snapshot.ScrolledRows;
             snapshot = screen.Capture(_scrollOffset);
         }
 
@@ -261,7 +262,7 @@ internal sealed class TerminalCanvas : Control
     {
         if (Interlocked.Exchange(ref _redrawQueued, 1) == 0)
         {
-            Dispatcher.UIThread.Post(() =>
+            _dispatcher.Post(() =>
             {
                 Interlocked.Exchange(ref _redrawQueued, 0);
                 InvalidateVisual();

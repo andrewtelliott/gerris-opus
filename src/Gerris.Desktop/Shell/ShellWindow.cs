@@ -31,6 +31,7 @@ namespace Gerris.Desktop.Shell;
 /// </summary>
 internal sealed class ShellWindow : Window
 {
+    private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
     public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
     public const string FindInFilesCommand = "gerris.view.find-in-files";
@@ -275,7 +276,7 @@ internal sealed class ShellWindow : Window
 
         // Posted, not called: closing from inside the window's own Closing handler would re-enter it.
         _closeConfirmed = true;
-        Dispatcher.UIThread.Post(() => Close());
+        _dispatcher.Post(() => Close());
     }
 
     protected override void OnClosed(EventArgs e)
@@ -342,7 +343,7 @@ internal sealed class ShellWindow : Window
         _engine.Commands.Register(new CommandDescriptor(id, title, category, UiOnly: true), async (_, _, _) =>
         {
             // The result goes back to whoever invoked the command, failures included.
-            var result = Dispatcher.UIThread.CheckAccess() ? run() : await Dispatcher.UIThread.InvokeAsync(run);
+            var result = _dispatcher.CheckAccess() ? run() : await _dispatcher.InvokeAsync(run);
             return result.IsSuccess
                 ? OperationResult.Success<JsonElement?>(null)
                 : OperationResult<JsonElement?>.Failure(result.Error);
@@ -371,13 +372,13 @@ internal sealed class ShellWindow : Window
     /// <summary>Workspaces open and close on any thread (MCP included); the shell re-reads the engine on the UI thread.</summary>
     private void OnWorkspaceChanged(Workspace? workspace)
     {
-        if (Dispatcher.UIThread.CheckAccess())
+        if (_dispatcher.CheckAccess())
         {
             ShowWorkspace();
         }
         else
         {
-            Dispatcher.UIThread.Post(ShowWorkspace);
+            _dispatcher.Post(ShowWorkspace);
         }
     }
 

@@ -28,6 +28,7 @@ internal enum CloseDecision
 /// </summary>
 internal sealed class EditorTab
 {
+    private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
     private readonly TextBlock _title = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _dirtyMarker = new()
     {
@@ -109,7 +110,7 @@ internal sealed class EditorTab
     /// The core raises this on whichever thread changed the document, under the document's write lock: nothing is
     /// done here but the hop to the UI thread, which then reads the state that is current by then.
     /// </summary>
-    private void OnDirtyChanged(bool dirty) => Dispatcher.UIThread.Post(Refresh);
+    private void OnDirtyChanged(bool dirty) => _dispatcher.Post(Refresh);
 }
 
 /// <summary>
@@ -120,6 +121,7 @@ internal sealed class EditorTab
 /// </summary>
 internal sealed class EditorTabs : Decorator
 {
+    private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
     private readonly GerrisEngine _engine;
     private readonly CodeEditor _editor;
     private readonly List<EditorTab> _tabs = [];
@@ -170,7 +172,7 @@ internal sealed class EditorTabs : Decorator
     /// </summary>
     public OperationResult<EditorTab> Open(string path)
     {
-        Dispatcher.UIThread.VerifyAccess();
+        _dispatcher.VerifyAccess();
         if (_engine.Workspaces.Current is not { } workspace)
         {
             return OperationResult<EditorTab>.Failure(ErrorCodes.InvalidState, "No workspace is open.");
@@ -194,7 +196,7 @@ internal sealed class EditorTabs : Decorator
     public void Activate(EditorTab tab)
     {
         ArgumentNullException.ThrowIfNull(tab);
-        Dispatcher.UIThread.VerifyAccess();
+        _dispatcher.VerifyAccess();
         if (_tabs.Contains(tab))
         {
             Show(tab);
@@ -211,7 +213,7 @@ internal sealed class EditorTabs : Decorator
     public async Task<OperationResult<Unit>> CloseAsync(EditorTab tab)
     {
         ArgumentNullException.ThrowIfNull(tab);
-        Dispatcher.UIThread.VerifyAccess();
+        _dispatcher.VerifyAccess();
         if (tab.IsClosing)
         {
             return OperationResult<Unit>.Failure(ErrorCodes.InvalidState, $"'{tab.Title}' is already being closed.");
@@ -312,7 +314,7 @@ internal sealed class EditorTabs : Decorator
     {
         if (Interlocked.Exchange(ref _reconcileQueued, 1) == 0)
         {
-            Dispatcher.UIThread.Post(Reconcile);
+            _dispatcher.Post(Reconcile);
         }
     }
 

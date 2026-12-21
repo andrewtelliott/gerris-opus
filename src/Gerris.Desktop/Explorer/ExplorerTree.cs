@@ -24,6 +24,7 @@ namespace Gerris.Desktop.Explorer;
 /// </summary>
 internal sealed class ExplorerTree : DockPanel
 {
+    private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
     /// <summary>Entries read per page; a folder with more shows a "Load more…" row. Settable internally so tests can page small folders.</summary>
     internal int PageSize { get; set; } = 500;
 
@@ -172,13 +173,13 @@ internal sealed class ExplorerTree : DockPanel
 
     private void OnWorkspaceChanged(Workspace? _)
     {
-        if (Dispatcher.UIThread.CheckAccess())
+        if (_dispatcher.CheckAccess())
         {
             ShowWorkspace(_engine.Workspaces.Current);
         }
         else
         {
-            Dispatcher.UIThread.Post(() => ShowWorkspace(_engine.Workspaces.Current));
+            _dispatcher.Post(() => ShowWorkspace(_engine.Workspaces.Current));
         }
     }
 
@@ -217,7 +218,7 @@ internal sealed class ExplorerTree : DockPanel
     private void StartWatching(Workspace workspace)
     {
         _watched = workspace;
-        _onBatch = batch => Dispatcher.UIThread.Post(() =>
+        _onBatch = batch => _dispatcher.Post(() =>
         {
             if (ReferenceEquals(workspace, _workspace))
             {
@@ -451,7 +452,7 @@ internal sealed class ExplorerTree : DockPanel
     private void KeepKeyboardOn(TreeNode node)
     {
         _list.SelectedItem = node.Row;
-        Dispatcher.UIThread.Post(() => _list.ContainerFromIndex(_list.SelectedIndex)?.Focus());
+        _dispatcher.Post(() => _list.ContainerFromIndex(_list.SelectedIndex)?.Focus());
     }
 
     /// <summary>Replaces a node's own row with a rebuilt one, keeping its place in the list.</summary>

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Gerris.Core.Documents;
 using Gerris.Core.Text;
@@ -254,6 +255,25 @@ public sealed class SearchPanelTests
             Assert.AreEqual(SearchPanel.MaxPreviewRows, shell.Search.Rows.Count(r => r.Range is not null));
             Assert.AreEqual($"… {extra} more replacements not listed", shell.Search.Rows[^1].Text);
             Assert.AreEqual($"Showing {SearchPanel.MaxPreviewRows} of {SearchPanel.MaxPreviewRows + extra} replacements.", shell.Search.Status.Text);
+        });
+    }
+
+    [TestMethod]
+    public void ShortcutCommandShiftF_OpensSearchTabAndFocusesQuery()
+    {
+        UiSession.Run(() =>
+        {
+            var app = (App)Application.Current!;
+            using var engine = app.Engine;
+            var shell = ShellTesting.Launch(app);
+            var modifiers = (RawInputModifiers)(int)(app.PlatformSettings!.HotkeyConfiguration.CommandModifiers | KeyModifiers.Shift);
+
+            shell.KeyPress(Key.F, modifiers, PhysicalKey.None, null);
+            ShellTesting.Settle(shell);
+
+            Assert.IsTrue(shell.BottomPanel.IsVisible);
+            Assert.AreEqual("search", shell.BottomPanel.SelectedId);
+            Assert.IsTrue(shell.Search.Query.IsFocused, "typing goes to the query");
         });
     }
 
