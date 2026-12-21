@@ -11,6 +11,7 @@ public sealed class LanguageRegistry
     private readonly Dictionary<string, LanguageDefinition> _byId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LanguageDefinition> _byExtension = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, LanguageDefinition> _byFileName = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, LanguageDefinition> _byDebugType = new(StringComparer.Ordinal);
     private readonly List<LanguageDefinition> _languages = [];
     private readonly List<DefinitionDiagnostic> _diagnostics = [];
 
@@ -72,6 +73,18 @@ public sealed class LanguageRegistry
 
     public LanguageDefinition? Find(string id) => _byId.GetValueOrDefault(id);
 
+    /// <summary>The debug adapter registered for a debugger type, or null when no definition declares that type.</summary>
+    public DebugAdapterBinding? FindDebugAdapter(string type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return _byDebugType.GetValueOrDefault(type) is { DebugAdapter: { } setting } language
+            ? new DebugAdapterBinding(setting.Provider, language.Origin)
+            : null;
+    }
+
+    /// <summary>Every debugger type some registered definition declares.</summary>
+    public IEnumerable<string> DebugAdapterTypes => _byDebugType.Keys;
+
     /// <summary>
     /// The language of a file, from its name alone (the file need not exist; '/' and '\' both separate directories).
     /// An exact file name wins over extensions, and the longest matching extension wins (<c>.d.ts</c> over
@@ -126,6 +139,11 @@ public sealed class LanguageRegistry
             }
         }
 
+        if (definition.DebugAdapter is { } debugAdapter && _byDebugType.TryGetValue(debugAdapter.Type, out var typeOwner))
+        {
+            Reject("debugAdapter.type", $"Debugger type '{debugAdapter.Type}' is already claimed by {Describe(typeOwner)}.");
+        }
+
         if (!accepted)
         {
             return;
@@ -143,6 +161,11 @@ public sealed class LanguageRegistry
             _byFileName.Add(fileName, definition);
         }
 
+        if (definition.DebugAdapter is { } debugType)
+        {
+            _byDebugType.Add(debugType.Type, definition);
+        }
+
         void Reject(string property, string message)
         {
             accepted = false;
@@ -156,3 +179,6 @@ public sealed class LanguageRegistry
 
 /// <summary>A directory of definition files and the trust origin its definitions get.</summary>
 public readonly record struct DefinitionDirectory(string Path, DefinitionOrigin Origin);
+
+/// <summary>A debugger type's adapter: the command that starts it and the origin of the definition that declares it.</summary>
+public sealed record DebugAdapterBinding(ProviderCommand Command, DefinitionOrigin Origin);

@@ -104,7 +104,8 @@ public sealed class GerrisEngine : IDisposable
             watchPermission: () => Workspaces.Current?.Root is { } root && IsTrusted(root) ? EvaluationPermission.Execute : EvaluationPermission.ReadOnly);
         DebugConfigurations = new DebugConfigurationStore(
             () => Workspaces.Current,
-            new DebugAdapterCatalog(_debugAdapters.Keys.Select(type => new DebugAdapterDefinition(type, type, [], []))));
+            new DebugAdapterCatalog(_debugAdapters.Keys.Concat(Languages.DebugAdapterTypes).Distinct(StringComparer.Ordinal)
+                .Select(type => new DebugAdapterDefinition(type, type, [], []))));
         LanguageServers = new LanguageServerHost();
         // Read once at construction: a changed languageServer.idleTimeoutMinutes applies from the next engine start.
         var idleMinutes = Settings?.Load().Settings.LanguageServerIdleTimeoutMinutes ?? EditorSettings.DefaultLanguageServerIdleTimeoutMinutes;
@@ -331,9 +332,9 @@ public sealed class GerrisEngine : IDisposable
         Workspaces.Current?.Documents.OpenDocuments.FirstOrDefault(open => ReferenceEquals(open.Document, document))?.Location.Absolute.Value;
 
     /// <summary>
-    /// Resolves the adapter command of a debug configuration from the host's trusted <see cref="EngineOptions.DebugAdapters"/>
-    /// and starts it. Launch needs a trusted workspace; an adapter type with no configured command is
-    /// <c>provider_unavailable</c> and names what to configure.
+    /// Resolves the adapter command of a debug configuration and starts it. The host's <see cref="EngineOptions.DebugAdapters"/>
+    /// entry for the type wins; otherwise the command comes from the <c>debugAdapter</c> of the language definition declaring
+    /// that type. Launch needs a trusted workspace; a type with no adapter is <c>provider_unavailable</c> and names how to configure it.
     /// </summary>
     private ValueTask<OperationResult<DebugAdapterConnection>> StartDebugAdapterAsync(DebugConfiguration configuration, CancellationToken cancellationToken)
     {
@@ -345,17 +346,33 @@ public sealed class GerrisEngine : IDisposable
                 new Dictionary<string, string> { ["reason"] = "workspace_untrusted" }));
         }
 
-        if (!_debugAdapters.TryGetValue(configuration.Type, out var command))
+        var type = configuration.Type;
+        ProviderCommand command;
+        DefinitionOrigin origin;
+        if (_debugAdapters.TryGetValue(type, out var hostCommand))
+        {
+            (command, origin) = (hostCommand, DefinitionOrigin.BuiltIn);
+        }
+        else if (Languages.FindDebugAdapter(type) is { } binding)
+        {
+            (command, origin) = (binding.Command, binding.Origin);
+        }
+        else
         {
             return ValueTask.FromResult(OperationResult<DebugAdapterConnection>.Failure(ErrorCodes.ProviderUnavailable,
-                $"No debug adapter is configured for type '{configuration.Type}'. Configure its command in EngineOptions.DebugAdapters.",
-                new Dictionary<string, string> { ["reason"] = "adapter_not_configured", ["type"] = configuration.Type }));
+                $"No debug adapter is configured for type '{type}'. Declare it in a language definition under the data directory's languages folder, "
+                + $"as \"debugAdapter\": {{\"type\": \"{type}\", \"command\": \"<program>\"}}, or give EngineOptions.DebugAdapters an entry for it.",
+                new Dictionary<string, string> { ["reason"] = "adapter_not_configured", ["type"] = type }));
         }
 
-        var spec = ProviderExecutableResolver.Resolve(command, DefinitionOrigin.BuiltIn, root is null ? null : new ProviderWorkspace(root, IsTrusted(root)));
+        var spec = ProviderExecutableResolver.Resolve(command, origin, root is null ? null : new ProviderWorkspace(root, IsTrusted(root)));
         if (!spec.IsSuccess)
         {
-            return ValueTask.FromResult(OperationResult<DebugAdapterConnection>.Failure(spec.Error));
+            var details = new Dictionary<string, string>(spec.Error.Details ?? new Dictionary<string, string>()) { ["type"] = type };
+            return ValueTask.FromResult(OperationResult<DebugAdapterConnection>.Failure(spec.Error.Code,
+                $"Debug adapter for type '{type}' cannot start '{command.Command}': {spec.Error.Message} "
+                + "Its command is set by \"debugAdapter\" in a language definition (type, command, args).",
+                details));
         }
 
         var adapter = _startAdapterProcess(spec.Value);

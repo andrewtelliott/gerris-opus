@@ -405,6 +405,49 @@ public sealed partial class DebugSession
         }
     }
 
+    /// <summary>
+    /// Records the start sequence's <c>setBreakpoints</c> answers as the statuses a sync pass would record, without a
+    /// second request. Each result's breakpoints are in the order the store's enabled breakpoints were sent.
+    /// </summary>
+    internal void RecordStartBreakpoints(BreakpointStore store, IReadOnlyList<SourceBreakpointsResult> results)
+    {
+        var capabilities = Capabilities;
+        foreach (var result in results)
+        {
+            if (result.Source.Path is not { } path)
+            {
+                continue;
+            }
+
+            var stored = store.InFile(path);
+            if (stored.Count == 0)
+            {
+                continue;
+            }
+
+            var (requested, slots, statuses, conditional) = PrepareSource(stored, capabilities);
+            var fileKey = stored[0].FileKey;
+            long revision;
+            SourceSync source;
+            lock (_breakpointGate)
+            {
+                if (!_sources.TryGetValue(fileKey, out source!))
+                {
+                    source = new SourceSync(fileKey, stored[0].Path);
+                    _sources.Add(fileKey, source);
+                }
+
+                revision = ++source.Revision;
+                source.Conditional = conditional;
+                source.Features = BreakpointFeatures(capabilities);
+                source.Path = stored[0].Path;
+                source.AdapterMayHold |= requested.Count > 0;
+            }
+
+            ApplyStatuses(source, revision, statuses.ToArray(), slots, result.Error is null ? result.Breakpoints.ToArray() : null, result.Error, fromAdapter: true);
+        }
+    }
+
     private void MarkDirty(string fileKey, string path)
     {
         if (!_sources.TryGetValue(fileKey, out var source))
@@ -480,39 +523,9 @@ public sealed partial class DebugSession
 
     private async Task SendSourceBreakpointsAsync(BreakpointStore store, SourceSync source)
     {
-        var stored = store.WithFileKey(source.FileKey);
         var capabilities = Capabilities;
-        var statuses = new List<SessionBreakpoint>(stored.Count);
-        var requested = new List<SourceBreakpoint>(stored.Count);
-
-        // Position in `statuses` of each requested breakpoint: the response is in request order.
-        var slots = new List<int>(stored.Count);
-        var conditional = false;
-        foreach (var breakpoint in stored)
-        {
-            if (!breakpoint.Enabled)
-            {
-                continue;
-            }
-
-            conditional |= breakpoint.Condition is not null || breakpoint.HitCondition is not null || breakpoint.LogMessage is not null;
-            var unsupported = UnsupportedBreakpoint(breakpoint, capabilities);
-            if (unsupported is null)
-            {
-                slots.Add(statuses.Count);
-                requested.Add(new SourceBreakpoint
-                {
-                    Line = breakpoint.Line,
-                    Condition = breakpoint.Condition,
-                    HitCondition = breakpoint.HitCondition,
-                    LogMessage = breakpoint.LogMessage,
-                });
-            }
-
-            // Never sent without its condition: the breakpoint would stop (or not log) where the user did not ask.
-            statuses.Add(new SessionBreakpoint(breakpoint, null, unsupported));
-        }
-
+        var stored = store.WithFileKey(source.FileKey);
+        var (requested, slots, statuses, conditional) = PrepareSource(stored, capabilities);
         var pending = statuses.ToArray();
         long revision;
         string path;
@@ -579,21 +592,24 @@ public sealed partial class DebugSession
     /// </summary>
     private void ApplySourceResponse(SourceSync source, long revision, SessionBreakpoint[] statuses, List<int> slots, OperationResult<JsonElement> response, bool fromAdapter)
     {
-        var error = response.Error;
-        Breakpoint[]? reported = null;
-        if (error is null)
+        // "The array elements are in the same order as the elements of the `breakpoints` … array in the arguments."
+        ApplyStatuses(source, revision, statuses, slots, response.IsSuccess ? ReadBreakpoints(response.Value) : null, response.Error, fromAdapter);
+    }
+
+    /// <summary>
+    /// Records what the adapter (<paramref name="reported"/>, in request order) or a local failure (<paramref name="error"/>)
+    /// made of one request's slots. A reply whose count does not match the request is a malformed response.
+    /// </summary>
+    private void ApplyStatuses(SourceSync source, long revision, SessionBreakpoint[] statuses, List<int> slots, Breakpoint[]? reported, OperationError? error, bool fromAdapter)
+    {
+        if (error is null && (reported is null || reported.Length != slots.Count))
         {
-            // "The array elements are in the same order as the elements of the `breakpoints` … array in the arguments."
-            reported = ReadBreakpoints(response.Value);
-            if (reported is null || reported.Length != slots.Count)
+            reported = null;
+            error = new OperationError(ErrorCodes.ProviderFailure, $"The debug adapter's setBreakpoints response does not describe the {slots.Count.ToString(CultureInfo.InvariantCulture)} requested breakpoint(s).", new Dictionary<string, string>
             {
-                reported = null;
-                error = new OperationError(ErrorCodes.ProviderFailure, $"The debug adapter's setBreakpoints response does not describe the {slots.Count.ToString(CultureInfo.InvariantCulture)} requested breakpoint(s).", new Dictionary<string, string>
-                {
-                    ["reason"] = "malformed_response",
-                    ["command"] = SetBreakpointsCommand,
-                });
-            }
+                ["reason"] = "malformed_response",
+                ["command"] = SetBreakpointsCommand,
+            });
         }
 
         lock (_breakpointGate)
@@ -624,6 +640,47 @@ public sealed partial class DebugSession
         }
 
         BreakpointsChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// The request for one source's stored breakpoints: the enabled, supported ones as <c>requested</c> (in order),
+    /// their status slots, every enabled breakpoint's status, and whether any has a condition.
+    /// </summary>
+    private (List<SourceBreakpoint> Requested, List<int> Slots, List<SessionBreakpoint> Statuses, bool Conditional) PrepareSource(
+        IReadOnlyList<StoredBreakpoint> stored, DebugAdapterCapabilities capabilities)
+    {
+        var statuses = new List<SessionBreakpoint>(stored.Count);
+        var requested = new List<SourceBreakpoint>(stored.Count);
+
+        // Position in `statuses` of each requested breakpoint: the response is in request order.
+        var slots = new List<int>(stored.Count);
+        var conditional = false;
+        foreach (var breakpoint in stored)
+        {
+            if (!breakpoint.Enabled)
+            {
+                continue;
+            }
+
+            conditional |= breakpoint.Condition is not null || breakpoint.HitCondition is not null || breakpoint.LogMessage is not null;
+            var unsupported = UnsupportedBreakpoint(breakpoint, capabilities);
+            if (unsupported is null)
+            {
+                slots.Add(statuses.Count);
+                requested.Add(new SourceBreakpoint
+                {
+                    Line = breakpoint.Line,
+                    Condition = breakpoint.Condition,
+                    HitCondition = breakpoint.HitCondition,
+                    LogMessage = breakpoint.LogMessage,
+                });
+            }
+
+            // Never sent without its condition: the breakpoint would stop (or not log) where the user did not ask.
+            statuses.Add(new SessionBreakpoint(breakpoint, null, unsupported));
+        }
+
+        return (requested, slots, statuses, conditional);
     }
 
     /// <summary>Drops a source that has no breakpoints here or in the adapter. Call with the lock held.</summary>

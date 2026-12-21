@@ -30,7 +30,7 @@ public enum DefinitionOrigin
 /// <param name="Comments">Comment markers; none by default.</param>
 /// <param name="Indentation">Indentation; <see cref="IndentationSettings.Default"/> when omitted.</param>
 /// <param name="LanguageServer">How the language server is started; null when the language has none.</param>
-/// <param name="DebugAdapter">How the debug adapter is started; null when the language has none.</param>
+/// <param name="DebugAdapter">The debug adapter this language's debugger type is started with; null when the language has none.</param>
 public sealed record LanguageDefinition(
     string Id,
     string? Name = null,
@@ -41,7 +41,7 @@ public sealed record LanguageDefinition(
     CommentSettings? Comments = null,
     IndentationSettings? Indentation = null,
     ProviderCommand? LanguageServer = null,
-    ProviderCommand? DebugAdapter = null)
+    DebugAdapterSetting? DebugAdapter = null)
 {
     public IReadOnlyList<string> Extensions { get; init; } = Extensions ?? [];
 
@@ -116,6 +116,28 @@ public sealed record ProviderCommand(
 
     [JsonPropertyName("env")]
     public IReadOnlyDictionary<string, string> Environment { get; init; } = Environment ?? ReadOnlyDictionary<string, string>.Empty;
+}
+
+/// <summary>
+/// A debug adapter for one debugger <c>type</c> (the key a debug configuration names, e.g. <c>coreclr</c>), started
+/// like a <see cref="ProviderCommand"/>. Declared flat in a definition: <c>"debugAdapter": {"type": "coreclr",
+/// "command": "netcoredbg", "args": []}</c>.
+/// </summary>
+public sealed record DebugAdapterSetting(
+    string Type,
+    string Command,
+    IReadOnlyList<string>? Arguments = null,
+    IReadOnlyDictionary<string, string>? Environment = null)
+{
+    [JsonPropertyName("args")]
+    public IReadOnlyList<string> Arguments { get; init; } = Arguments ?? [];
+
+    [JsonPropertyName("env")]
+    public IReadOnlyDictionary<string, string> Environment { get; init; } = Environment ?? ReadOnlyDictionary<string, string>.Empty;
+
+    /// <summary>The command as a provider command, which is what <c>ProviderExecutableResolver</c> starts.</summary>
+    [JsonIgnore]
+    public ProviderCommand Provider => new(Command, Arguments, Environment);
 }
 
 [JsonSourceGenerationOptions(

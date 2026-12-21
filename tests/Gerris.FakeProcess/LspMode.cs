@@ -119,7 +119,7 @@ internal static class LspMode
             : parameters.GetProperty("contentChanges").EnumerateArray().Last().GetProperty("text").GetString() ?? string.Empty;
 
     /// <summary>Next frame payload, or null at a clean end of stream between frames.</summary>
-    private static string? ReadFrame(Stream input)
+    internal static string? ReadFrame(Stream input)
     {
         var header = new List<byte>(64);
         while (true)
@@ -159,7 +159,7 @@ internal static class LspMode
         return Encoding.UTF8.GetString(body);
     }
 
-    private static void WriteFrame(Stream output, string payload)
+    internal static void WriteFrame(Stream output, string payload)
     {
         var body = Encoding.UTF8.GetBytes(payload);
         var header = Encoding.ASCII.GetBytes($"Content-Length: {body.Length}\r\n\r\n");
