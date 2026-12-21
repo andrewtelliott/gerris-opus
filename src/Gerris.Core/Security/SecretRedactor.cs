@@ -1,0 +1,106 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Gerris.Core.Results;
+
+namespace Gerris.Core.Security;
+
+/// <summary>
+/// Replaces secret values with <see cref="Marker"/> in diagnostics, logs, MCP output and error messages. The secrets are
+/// the registered values plus the values of environment variables whose names look secret (token, secret, password,
+/// and similar). Each secret is also matched in its URL-escaped and JSON-escaped forms, since those appear in logged
+/// URLs and serialized payloads. When several secrets match at one position the longest wins, and the text is scanned
+/// once, so a marker is never itself searched for secrets.
+/// </summary>
+/// <remarks>
+/// Values shorter than <see cref="MinSecretLength"/> are ignored: a one-letter "secret" would shred ordinary text.
+/// The redactor is immutable and thread-safe.
+/// </remarks>
+public sealed class SecretRedactor
+{
+    /// <summary>What a secret is replaced with.</summary>
+    public const string Marker = "[redacted]";
+
+    /// <summary>Shortest value that is redacted.</summary>
+    public const int MinSecretLength = 6;
+
+    private static readonly string[] SecretNameParts = ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "APIKEY", "API_KEY", "PRIVATE_KEY", "CREDENTIAL"];
+
+    private readonly Regex? _pattern;
+
+    /// <param name="secrets">Configured secret values, such as tokens from settings.</param>
+    /// <param name="environment">Environment variables; only those whose names look secret contribute values.</param>
+    public SecretRedactor(IEnumerable<string> secrets, IEnumerable<KeyValuePair<string, string?>>? environment = null)
+    {
+        ArgumentNullException.ThrowIfNull(secrets);
+        var forms = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var secret in secrets)
+        {
+            AddForms(forms, secret);
+        }
+
+        if (environment is not null)
+        {
+            foreach (var (name, value) in environment)
+            {
+                if (value is not null && IsSecretName(name))
+                {
+                    AddForms(forms, value);
+                }
+            }
+        }
+
+        if (forms.Count > 0)
+        {
+            // Alternation tries branches in order at each position, so longer forms go first.
+            var alternatives = forms
+                .OrderByDescending(form => form.Length)
+                .ThenBy(form => form, StringComparer.Ordinal)
+                .Select(Regex.Escape);
+            _pattern = new Regex(string.Join('|', alternatives), RegexOptions.CultureInvariant);
+        }
+    }
+
+    /// <summary>Returns <paramref name="text"/> with every secret replaced; null stays null.</summary>
+    [return: NotNullIfNotNull(nameof(text))]
+    public string? Redact(string? text) => text is null || _pattern is null ? text : _pattern.Replace(text, Marker);
+
+    /// <summary>Redacts the message and every detail key and value; the code is not secret and is kept.</summary>
+    public OperationError Redact(OperationError error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        var message = Redact(error.Message);
+        if (error.Details is null)
+        {
+            return error with { Message = message };
+        }
+
+        var details = new Dictionary<string, string>(error.Details.Count, StringComparer.Ordinal);
+        foreach (var (key, value) in error.Details)
+        {
+            details[Redact(key)] = Redact(value);
+        }
+
+        return error with { Message = message, Details = details };
+    }
+
+    /// <summary>The error for an exception, with secrets removed from its message (see <see cref="OperationError.FromException"/>).</summary>
+    public OperationError FromException(Exception exception) => Redact(OperationError.FromException(exception));
+
+    private static void AddForms(HashSet<string> forms, string secret)
+    {
+        if (secret.Length < MinSecretLength)
+        {
+            return;
+        }
+
+        forms.Add(secret);
+        forms.Add(Uri.EscapeDataString(secret));
+        forms.Add(JsonEncodedText.Encode(secret).ToString());
+        forms.Add(JsonEncodedText.Encode(secret, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString());
+    }
+
+    private static bool IsSecretName(string name) =>
+        SecretNameParts.Any(part => name.Contains(part, StringComparison.OrdinalIgnoreCase));
+}
