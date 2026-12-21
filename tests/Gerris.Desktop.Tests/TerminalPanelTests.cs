@@ -438,7 +438,9 @@ public sealed class TerminalPanelTests
     /// <summary>Pumps the UI until <paramref name="condition"/> holds, woken by the session's change signal (bounded).</summary>
     private static void WaitFor(TerminalSession session, Func<bool> condition)
     {
-        using var signal = new SemaphoreSlim(0);
+        // Not disposed: RaiseChanged may still hold this handler after the unsubscribe below, and a
+        // disposed semaphore would throw on the session's pump thread and abort the test host.
+        var signal = new SemaphoreSlim(0);
         void OnChanged(TerminalSession _) => signal.Release();
         session.Changed += OnChanged;
         try
