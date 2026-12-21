@@ -190,7 +190,7 @@ public sealed class VariablesPanelTests
         "{\"variables\":[" + string.Join(",", Enumerable.Range(from, count).Select(i => $"{{\"name\":\"c{i}\",\"value\":\"{i}\",\"variablesReference\":0}}")) + "]}";
 
     private static List<VariablesPanel.Row> Listed(VariablesPanel panel) =>
-        panel.GetLogicalDescendants().OfType<ListBox>().Single(l => l.Name == "VariablesList").ItemsSource!.Cast<VariablesPanel.Row>().ToList();
+        panel.GetLogicalDescendants().OfType<ListBox>().Single(l => l.Name == "VariablesList").ItemsSource?.Cast<VariablesPanel.Row>().ToList() ?? [];
 
     private static TextBox Editor(VariablesPanel panel) =>
         panel.GetLogicalDescendants().OfType<TextBox>().Single(t => t.Name == "VariableEditor");
