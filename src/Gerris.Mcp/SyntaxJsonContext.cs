@@ -179,7 +179,9 @@ internal sealed record SupportedLanguageDto(
 // Same options as McpJsonContext: an argument the schema does not name is an invalid_argument.
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(SyntaxTreeArgs))]
 [JsonSerializable(typeof(SyntaxNodeArgs))]
 [JsonSerializable(typeof(ChildNodesArgs))]

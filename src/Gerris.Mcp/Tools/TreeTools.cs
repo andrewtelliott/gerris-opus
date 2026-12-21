@@ -141,7 +141,9 @@ internal sealed record EntryPage(IReadOnlyList<FileEntryInfo> Entries, string? N
 /// <summary>Source-generated JSON contract for the tree and metadata tools (NativeAOT-safe; same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(WorkspaceTreeArgs))]
 [JsonSerializable(typeof(ListFilesArgs))]
 [JsonSerializable(typeof(FileInfoArgs))]

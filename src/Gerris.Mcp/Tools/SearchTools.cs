@@ -312,7 +312,9 @@ internal sealed record FindFilesResult(IReadOnlyList<FoundFile> Files, bool Trun
 /// <summary>The search tools' JSON contract (NativeAOT-safe, same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(SearchDocumentArgs))]
 [JsonSerializable(typeof(SearchWorkspaceArgs))]
 [JsonSerializable(typeof(FindFilesArgs))]
