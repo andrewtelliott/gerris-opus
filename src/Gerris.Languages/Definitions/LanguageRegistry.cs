@@ -20,9 +20,28 @@ public sealed class LanguageRegistry
     /// <summary>The language of every file nothing else claims: no grammar, no providers, default editing settings.</summary>
     public static LanguageDefinition PlainText { get; } = new("plaintext") { Name = "Plain Text", Source = "built-in" };
 
-    /// <summary>The definition files shipped next to the application (<c>languages/*.json</c>).</summary>
-    public static DefinitionDirectory BuiltInDirectory { get; } =
-        new(Path.Combine(AppContext.BaseDirectory, "languages"), DefinitionOrigin.BuiltIn);
+    /// <summary>
+    /// The definition files shipped with the application (<c>languages/*.json</c>): beside the executable, or, in a macOS
+    /// app bundle (executable in <c>Contents/MacOS</c>), in <c>Contents/Resources</c> so the bundle can be sealed.
+    /// </summary>
+    public static DefinitionDirectory BuiltInDirectory { get; } = new(BuiltInDefinitionsPath(), DefinitionOrigin.BuiltIn);
+
+    private static string BuiltInDefinitionsPath()
+    {
+        var beside = Path.Combine(AppContext.BaseDirectory, "languages");
+        if (Directory.Exists(beside))
+        {
+            return beside;
+        }
+
+        var baseDirectory = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        if (!baseDirectory.EndsWith(Path.Combine("Contents", "MacOS"), StringComparison.Ordinal))
+        {
+            return beside;
+        }
+
+        return Path.GetFullPath(Path.Combine(baseDirectory, "..", "..", "Resources", "languages"));
+    }
 
     /// <summary>
     /// The user's definition directory: <c>languages/</c> under the host's data directory (G-322). Its definitions are

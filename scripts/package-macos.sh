@@ -27,13 +27,14 @@ mkdir -p "$OUT"
 ./scripts/dotnet publish src/Gerris.Desktop/Gerris.Desktop.csproj -c Release -r osx-arm64 -o "$PUB/desktop" -nologo -v quiet
 ./scripts/dotnet publish src/Gerris.Headless/Gerris.Headless.csproj -c Release -r osx-arm64 -o "$PUB/headless" -nologo -v quiet
 
-# The desktop publish carries the grammar and language data (languages/) next to its executable; AppContext.BaseDirectory
-# is the directory of the executable, so the headless host finds the same folder beside it.
+# Executables and native libraries stay in Contents/MacOS. Language data (non-code) goes to Contents/Resources: the
+# definitions are found there by LanguageRegistry.BuiltInDirectory, and codesign cannot seal data files in MacOS.
 mkdir -p "$MACOS" "$APP/Contents/Resources"
 cp -R "$PUB/desktop/." "$MACOS/"
 cp "$PUB/headless/gerris-headless" "$MACOS/"
 rm -rf "$PUB"
 find "$MACOS" -maxdepth 1 \( -name '*.pdb' -o -name '*.dSYM' \) -exec rm -rf {} +
+mv "$MACOS/languages" "$APP/Contents/Resources/languages"
 
 # Native libraries carry their build machine's install names (/usr/local/lib/...). Point each one at its own folder, then
 # sign it again: install_name_tool invalidates the signature it changes.
@@ -105,6 +106,10 @@ NOTICES="$APP/Contents/Resources/THIRD-PARTY-NOTICES.txt"
     echo "$id $ver: ${license:-NO LICENSE METADATA}"
   done
 } > "$NOTICES"
+
+# Ad-hoc seal of the whole bundle (Info.plist and Resources included). Not Developer ID: see docs/evidence/G-294.md.
+codesign --force --deep --sign - "$APP"
+codesign --verify --strict "$APP"
 
 ditto -c -k --keepParent "$APP" "$ZIP"
 echo "$ZIP"

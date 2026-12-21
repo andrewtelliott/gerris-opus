@@ -29,8 +29,34 @@ public sealed class PackagedMacBundleTests
         using var process = Process.Start(Info(Path.Combine(app, "Contents", "MacOS", "Gerris"), [sample], temp))!;
         try
         {
-            var firstFrame = await ReadUntilAsync(process.StandardOutput, line => line.StartsWith("GERRIS_FIRST_FRAME ", StringComparison.Ordinal), cts.Token);
-            Assert.IsNotNull(firstFrame, "The desktop app exited before its first frame.");
+            string? firstFrame;
+            using (var firstFrameCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token))
+            {
+                firstFrameCts.CancelAfter(TimeSpan.FromSeconds(60));
+                try
+                {
+                    firstFrame = await ReadUntilAsync(process.StandardOutput, line => line.StartsWith("GERRIS_FIRST_FRAME ", StringComparison.Ordinal), firstFrameCts.Token);
+                }
+                catch (OperationCanceledException) when (!cts.IsCancellationRequested)
+                {
+                    firstFrame = null;
+                }
+            }
+
+            if (firstFrame is null)
+            {
+                // No window server session (a shell started by a service, for example): the app exits or stalls with
+                // one of these native errors instead of drawing. Anything else is a real failure.
+                await StopAsync(process);
+                var stderr = await process.StandardError.ReadToEndAsync(cts.Token);
+                if (stderr.Contains("was not able to start the RenderTimer", StringComparison.Ordinal)
+                    || stderr.Contains("sandbox_extension_issue_file_to_process", StringComparison.Ordinal))
+                {
+                    Assert.Inconclusive("No window server session: the app cannot draw from this shell. Run from a logged-in macOS session.");
+                }
+
+                Assert.Fail($"The desktop app did not show its first frame: {stderr}");
+            }
 
             var grammar = await WaitForLoadedAsync(process.Id, "libtree-sitter-json.dylib", cts.Token);
             Assert.IsTrue(grammar.EndsWith("/Gerris.app/Contents/MacOS/libtree-sitter-json.dylib", StringComparison.Ordinal), grammar);
@@ -42,6 +68,18 @@ public sealed class PackagedMacBundleTests
 
         var leftover = await RunAsync(Info("/usr/bin/pgrep", ["-f", app], temp), cts.Token);
         Assert.AreEqual(1, leftover.ExitCode, $"Processes still running from the bundle: {leftover.Output}");
+    }
+
+    [TestMethod]
+    public async Task Bundle_SealedWithAdHocSignatureVerifiesStrictly()
+    {
+        RequireOptIn();
+        using var temp = TempWorkspace.Create();
+        var app = await ExtractAsync(temp);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+
+        var verify = await RunAsync(Info("/usr/bin/codesign", ["--verify", "--strict", app], temp), cts.Token);
+        Assert.AreEqual(0, verify.ExitCode, verify.Output);
     }
 
     [TestMethod]
