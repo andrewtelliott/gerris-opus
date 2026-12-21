@@ -12,6 +12,7 @@ using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Debugging;
+using Gerris.Desktop.Build;
 using Gerris.Desktop.Commands;
 using Gerris.Desktop.Debugging;
 using Gerris.Desktop.Dialogs;
@@ -24,6 +25,7 @@ using Gerris.Desktop.Recovery;
 using Gerris.Desktop.Search;
 using Gerris.Desktop.Session;
 using Gerris.Desktop.Terminals;
+using Gerris.Desktop.Testing;
 using Gerris.Engine;
 using Gerris.Languages.Highlighting;
 using Gerris.Languages.Providers;
@@ -139,6 +141,10 @@ internal sealed class ShellWindow : Window
         var bottom = new BottomTabs { Name = "BottomPanel" };
         Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
         bottom.AddTab("search", "SEARCH", Search);
+        BuildCommands.Register(engine);
+        TestCommands.Register(engine);
+        bottom.AddTab("build", "BUILD", new BuildPanel(engine, OpenAt));
+        bottom.AddTab("tests", "TESTS", new TestResultsPanel(engine, OpenAt));
         bottom.AddTab("debug", "DEBUG", new DebugPanel(engine, Tabs, Editor));
         bottom.AddTab("diagnostics", "DIAGNOSTICS", _language.Ui.Diagnostics);
         Git = new GitPanel(engine, Editor);
@@ -316,6 +322,19 @@ internal sealed class ShellWindow : Window
 
         BottomPanel.AddTab("search", "SEARCH", Search);
         Search.FocusQuery();
+    }
+
+    /// <summary>Opens a workspace file at a line and column for the build panel. Paths outside the workspace are refused.</summary>
+    private void OpenAt(string file, int line, int column)
+    {
+        var resolved = _engine.Workspaces.Current?.Root.Resolve(file);
+        if (resolved is not { IsSuccess: true, Value: var path } || !Navigation.OpenNewLocation(path.Relative).IsSuccess)
+        {
+            return;
+        }
+
+        Editor.Session?.GoTo(line, column);
+        Editor.TextArea.Focus();
     }
 
     /// <summary>

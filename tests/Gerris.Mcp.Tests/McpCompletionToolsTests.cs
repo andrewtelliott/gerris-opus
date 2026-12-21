@@ -32,7 +32,7 @@ public sealed class McpCompletionToolsTests
         await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = await WorkspaceIdAsync(client, cts.Token);
 
-        var result = await client.CallToolAsync("get_completions", Args(workspaceId, "a.cs", ("position", 6)), cancellationToken: cts.Token);
+        var result = await client.CallToolAsync("get_completions", Args(workspaceId, "a.cs", ("offset", 6)), cancellationToken: cts.Token);
 
         Assert.IsTrue(result.IsError);
         Assert.AreEqual(ErrorCodes.PermissionDenied, McpTestHost.CodeOf(result));
@@ -52,7 +52,7 @@ public sealed class McpCompletionToolsTests
         await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = await WorkspaceIdAsync(client, cts.Token);
 
-        var result = await client.CallToolAsync("get_hover_information", Args(workspaceId, "notes.txt", ("position", 0)), cancellationToken: cts.Token);
+        var result = await client.CallToolAsync("get_hover_information", Args(workspaceId, "notes.txt", ("offset", 0)), cancellationToken: cts.Token);
 
         Assert.IsTrue(result.IsError);
         Assert.AreEqual(ErrorCodes.ProviderUnavailable, McpTestHost.CodeOf(result));
@@ -72,7 +72,7 @@ public sealed class McpCompletionToolsTests
         await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = await WorkspaceIdAsync(client, cts.Token);
 
-        var result = await client.CallToolAsync("get_signature_help", Args(workspaceId, "missing.cs", ("position", 0)), cancellationToken: cts.Token);
+        var result = await client.CallToolAsync("get_signature_help", Args(workspaceId, "missing.cs", ("offset", 0)), cancellationToken: cts.Token);
 
         Assert.IsTrue(result.IsError);
         Assert.AreEqual(ErrorCodes.NotFound, McpTestHost.CodeOf(result));
@@ -95,7 +95,7 @@ public sealed class McpCompletionToolsTests
         await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = await WorkspaceIdAsync(client, cts.Token);
 
-        var result = await client.CallToolAsync("get_hover_information", Args(workspaceId, "a.demo", ("position", 0)), cancellationToken: cts.Token);
+        var result = await client.CallToolAsync("get_hover_information", Args(workspaceId, "a.demo", ("offset", 0)), cancellationToken: cts.Token);
 
         Assert.IsFalse(result.IsError == true);
         Assert.IsTrue(Structured(result).GetProperty("text").GetString()!.Contains("unsaved-marker let x", StringComparison.Ordinal));
@@ -117,7 +117,7 @@ public sealed class McpCompletionToolsTests
         await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = await WorkspaceIdAsync(client, cts.Token);
 
-        var result = await client.CallToolAsync("get_completions", Args(workspaceId, "a.demo", ("position", 3)), cancellationToken: cts.Token);
+        var result = await client.CallToolAsync("get_completions", Args(workspaceId, "a.demo", ("offset", 3)), cancellationToken: cts.Token);
 
         Assert.IsFalse(result.IsError == true);
         var structured = Structured(result);
@@ -142,7 +142,7 @@ public sealed class McpCompletionToolsTests
         await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = await WorkspaceIdAsync(client, cts.Token);
 
-        var result = await client.CallToolAsync("get_signature_help", Args(workspaceId, "a.demo", ("position", 0)), cancellationToken: cts.Token);
+        var result = await client.CallToolAsync("get_signature_help", Args(workspaceId, "a.demo", ("offset", 0)), cancellationToken: cts.Token);
 
         Assert.IsFalse(result.IsError == true);
         Assert.AreEqual("unsaved-marker let x\n", Structured(result).GetProperty("label").GetString());

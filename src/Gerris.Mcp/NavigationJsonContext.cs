@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using Gerris.Languages.Lsp;
 
 namespace Gerris.Mcp;
 
@@ -13,7 +12,7 @@ internal sealed class NavigationArgs : ICaretArguments
 
     public required string Path { get; init; }
 
-    public required int Position { get; init; }
+    public required int Offset { get; init; }
 
     public string? Cursor { get; init; }
 
@@ -23,8 +22,9 @@ internal sealed class NavigationArgs : ICaretArguments
 /// <summary>
 /// One location as the client sees it: the workspace-relative <see cref="Path"/> when the target is inside the
 /// workspace, and no URI, so a target outside the workspace is masked (<see cref="Path"/> null, <see cref="IsExternal"/>).
+/// <see cref="Length"/> is the UTF-16 length of the range, omitted when an offset is unknown.
 /// </summary>
-internal sealed record NavigationItem(string? Path, bool IsExternal, SourcePosition Start, SourcePosition End);
+internal sealed record NavigationItem(string? Path, bool IsExternal, TextPosition Start, TextPosition End, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Length);
 
 /// <summary>The locations of one page of a navigation request, at the document version the request used.</summary>
 internal sealed record NavigationResult(string Path, long Version, int DroppedItems, IReadOnlyList<NavigationItem> Items, string? NextCursor);

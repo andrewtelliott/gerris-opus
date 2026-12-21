@@ -16,6 +16,8 @@ internal static class LspMode
     public static void Run(Stream input, Stream output, string label)
     {
         var encodedLabel = JsonEncodedText.Encode(label).ToString();
+        var positionEncoding = label == Utf8Label ? "\"positionEncoding\":\"utf-8\"," : string.Empty;
+        var rangeJson = label == Utf8Label ? Utf8Range : Range;
         var text = string.Empty;
         var uri = string.Empty;
         while (ReadFrame(input) is { } payload)
@@ -39,6 +41,13 @@ internal static class LspMode
                     {
                         uri = parameters.GetProperty("textDocument").GetProperty("uri").GetString() ?? string.Empty;
                     }
+
+                    // A document whose text starts with "diagnostic-target" gets one error diagnostic, sent before any reply;
+                    // any other document gets an empty set, as a real server clears diagnostics once a document is fixed.
+                    var diagnostics = text.StartsWith("diagnostic-target", StringComparison.Ordinal)
+                        ? $"[{{\"range\":{rangeJson},\"severity\":1,\"source\":\"demo\",\"message\":\"broken\"}}]"
+                        : "[]";
+                    WriteFrame(output, $"{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":{JsonSerializer.Serialize(uri)},\"diagnostics\":{diagnostics}}}}}");
                 }
 
                 continue;
@@ -46,21 +55,38 @@ internal static class LspMode
 
             var result = method switch
             {
-                "initialize" => """{"capabilities":{"textDocumentSync":1,"completionProvider":{},"hoverProvider":true,"signatureHelpProvider":{},"definitionProvider":true,"referencesProvider":true}}""",
+                "initialize" => $"{{\"capabilities\":{{{positionEncoding}{CapabilityFields}}}}}",
                 "textDocument/completion" => $"{{\"isIncomplete\":false,\"items\":[{{\"label\":\"{encodedLabel}\"}}]}}",
                 "textDocument/hover" => $"{{\"contents\":{{\"kind\":\"plaintext\",\"value\":{JsonSerializer.Serialize(text)}}}}}",
                 "textDocument/signatureHelp" => $"{{\"signatures\":[{{\"label\":{JsonSerializer.Serialize(text)}}}],\"activeSignature\":0}}",
-                "textDocument/definition" or "textDocument/references" => $"[{{\"uri\":{JsonSerializer.Serialize(TargetUri(text, uri))},\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\"line\":0,\"character\":3}}}}}}]",
+                "textDocument/definition" or "textDocument/declaration" or "textDocument/implementation" or "textDocument/typeDefinition" or "textDocument/references" => $"[{{\"uri\":{JsonSerializer.Serialize(TargetUri(text, uri))},\"range\":{rangeJson}}}]",
+                "textDocument/documentSymbol" => $"[{{\"name\":\"Demo\",\"kind\":12,\"range\":{rangeJson},\"selectionRange\":{rangeJson}}}]",
+                "workspace/symbol" => $"[{{\"name\":\"Demo\",\"kind\":12,\"location\":{{\"uri\":{JsonSerializer.Serialize(TargetUri(text, uri))},\"range\":{rangeJson}}}}}]",
                 _ => "null",
             };
             WriteFrame(output, $"{{\"jsonrpc\":\"2.0\",\"id\":{id.GetRawText()},\"result\":{result}}}");
         }
     }
 
-    // The location answered by definition/references: the document itself, or a file outside any workspace when the
-    // text starts with "outside-target" (so a test can ask for an external target by editing the document).
+    // The label that negotiates UTF-8 positions. Its answers name the "x" of "é😀x": UTF-8 columns 6 to 7, which
+    // are UTF-16 columns 3 to 4.
+    private const string Utf8Label = "demoUtf8";
+
+    private const string Utf8Range = "{\"start\":{\"line\":0,\"character\":6},\"end\":{\"line\":0,\"character\":7}}";
+
+    // The range every other label names: the first three characters of line 0.
+    private const string Range = "{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":3}}";
+
+    // The capabilities every label advertises; the Utf8Label prepends its position encoding.
+    private const string CapabilityFields = "\"textDocumentSync\":1,\"completionProvider\":{},\"hoverProvider\":true,\"signatureHelpProvider\":{},\"definitionProvider\":true,\"declarationProvider\":true,\"implementationProvider\":true,\"typeDefinitionProvider\":true,\"referencesProvider\":true,\"documentSymbolProvider\":true,\"workspaceSymbolProvider\":true";
+
+    // The location answered by definition/references: the document itself, a file outside any workspace when the
+    // text starts with "outside-target" (so a test can ask for an external target by editing the document), or the
+    // sibling other.demo when it starts with "cross-target" (so a test can ask for a target in another open document).
     private static string TargetUri(string text, string documentUri) =>
-        text.StartsWith("outside-target", StringComparison.Ordinal) ? "file:///outside/elsewhere.demo" : documentUri;
+        text.StartsWith("outside-target", StringComparison.Ordinal) ? "file:///outside/elsewhere.demo"
+        : text.StartsWith("cross-target", StringComparison.Ordinal) ? documentUri[..(documentUri.LastIndexOf('/') + 1)] + "other.demo"
+        : documentUri;
 
     private static string ReadDocumentText(JsonElement parameters, string? method) =>
         method == "textDocument/didOpen"

@@ -72,6 +72,9 @@ Which tool needs which scope is listed per tool in [mcp-tools.md](mcp-tools.md).
 - **Paging.** List and search results return `nextCursor`. Pass it back unchanged to get the next page. A `nextCursor`
   of null means the last page. A page is at most 64 KiB. A cursor from an older version is `stale_version`: start
   again without a cursor.
+- **Positions.** Position inputs are `offset`: a UTF-16 offset from 0 in the document. Result positions are 1-based `line`
+  and `column` with UTF-16 `offset` and `length`; when a column cannot be converted, `column` and `offset` are omitted and
+  `characterUnknown` is true.
 - **Errors.** A failed tool call returns `isError: true` and the structured content `{"code","message","details"}`. The
   codes are the ones in `src/Gerris.Core/Results/OperationError.cs`, for example `invalid_argument`, `not_found`,
   `stale_version`, `permission_denied`, `unsupported`. A call to an unknown tool name, or a malformed call, is a
@@ -150,6 +153,43 @@ host never grants trust itself. Without a grant, `run_tests` returns `permission
 {"tool": "get_test_status", "arguments": {"workspaceId": "$workspaceId", "runId": "$runId"}, "pollWhile": {"status": "running"}, "expect": {"status": "completed", "passed": 1, "failed": 0}}
 ```
 
+### Debug
+
+The headless host configures no debug adapter (`EngineOptions.DebugAdapters` is empty there). A configuration in
+`.gerris/debug.json` is still listed, but starting it stops at `provider_unavailable` with `reason` `adapter_not_configured`,
+and no program runs. Launching needs a trusted workspace; the test grants trust as it does for `run_tests`.
+Breakpoints, stepping, continue, pause and events need a running session, so no example here reaches them.
+
+The `debug` profile cannot edit. The configuration file is therefore written under `full`, which has the Edit scope.
+
+```json
+{"tool": "get_workspace", "profile": "full", "arguments": {}, "capture": {"workspaceId": "workspaceId"}}
+```
+
+```json
+{"tool": "create_file", "profile": "full", "arguments": {"workspaceId": "$workspaceId", "path": ".gerris/debug.json", "text": "{\"configurations\":[{\"name\":\"run\",\"type\":\"fake\",\"request\":\"launch\"}]}\n"}}
+```
+
+```json
+{"tool": "get_workspace", "profile": "debug", "arguments": {}, "capture": {"workspaceId": "workspaceId"}}
+```
+
+```json
+{"tool": "list_debug_configurations", "profile": "debug", "arguments": {"workspaceId": "$workspaceId"}, "expect": {"diagnosticCount": 0, "items.0.name": "run", "items.0.request": "launch"}}
+```
+
+```json
+{"tool": "start_debugging", "profile": "debug", "arguments": {"workspaceId": "$workspaceId", "configurationName": "run"}, "expectError": "provider_unavailable", "expect": {"details.reason": "adapter_not_configured"}}
+```
+
+```json
+{"tool": "list_debug_sessions", "profile": "debug", "arguments": {"workspaceId": "$workspaceId"}, "expect": {"items": []}}
+```
+
+```json
+{"tool": "stop_debugging", "profile": "debug", "arguments": {"workspaceId": "$workspaceId", "sessionId": "no-such-session"}, "expectError": "not_found", "expect": {"details.reason": "unknown_session"}}
+```
+
 ### Profile gating
 
 The `readonly` profile cannot edit. The call is refused with `permission_denied` and the file is not changed. This
@@ -162,8 +202,3 @@ section runs last because it restarts the host under the `readonly` profile.
 ```json
 {"tool": "create_file", "profile": "readonly", "arguments": {"workspaceId": "$workspaceId", "path": "refused.txt", "text": "x"}, "expectError": "permission_denied"}
 ```
-
-### Debug
-
-Not yet available. The debug tools (`start_debugging`, `stop_debugging`, breakpoints, stepping) are listed in
-[mcp-tools.md](mcp-tools.md) as not available, so there are no executable debug examples in this document.
