@@ -1,0 +1,6 @@
+{
+  "id": "toml",
+  "name": "TOML",
+  "extensions": [".toml"],
+  "comments": { "line": "#" }
+}
