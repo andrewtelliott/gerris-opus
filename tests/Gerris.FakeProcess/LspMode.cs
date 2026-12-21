@@ -42,11 +42,12 @@ internal static class LspMode
                         uri = parameters.GetProperty("textDocument").GetProperty("uri").GetString() ?? string.Empty;
                     }
 
-                    // A document whose text starts with "diagnostic-target" gets one error diagnostic, sent before any reply.
-                    if (text.StartsWith("diagnostic-target", StringComparison.Ordinal))
-                    {
-                        WriteFrame(output, $"{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":{JsonSerializer.Serialize(uri)},\"diagnostics\":[{{\"range\":{rangeJson},\"severity\":1,\"source\":\"demo\",\"message\":\"broken\"}}]}}}}");
-                    }
+                    // A document whose text starts with "diagnostic-target" gets one error diagnostic, sent before any reply;
+                    // any other document gets an empty set, as a real server clears diagnostics once a document is fixed.
+                    var diagnostics = text.StartsWith("diagnostic-target", StringComparison.Ordinal)
+                        ? $"[{{\"range\":{rangeJson},\"severity\":1,\"source\":\"demo\",\"message\":\"broken\"}}]"
+                        : "[]";
+                    WriteFrame(output, $"{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":{JsonSerializer.Serialize(uri)},\"diagnostics\":{diagnostics}}}}}");
                 }
 
                 continue;
