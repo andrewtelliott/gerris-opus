@@ -1,18 +1,20 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Text.Json;
 using Gerris.Bench;
 
-// External-process benchmark harness (docs/benchmarks/methodology.md).
-//   launch [--runs N] [--settle-ms N] [--marker TEXT] [--label L] [--json FILE] -- exe [args...]
-//   idle   [--settle-ms N] [--window-ms N] [--marker TEXT] [--label L] [--json FILE] -- exe [args...]
+// External-process benchmark harness (docs/benchmarks/methodology.md). Measures the Gerris process tree only.
+//   launch --data-root DIR [--scenario ID] [--runs N] [--settle-ms N] [--target-ms N] [--target-mib N] [--label L] [--json FILE] -- exe [args...]
+//   idle   --data-root DIR [--scenario ID] [--settle-ms N] [--window-ms N] [--target-cpu P] [--label L] [--json FILE] -- exe [args...]
+//   typing --data-root DIR [--scenario ID] [--runs N] [--keys N] [--file SOURCE] [--target-ms N] [--label L] [--json FILE] -- exe [args...]
+// Each run gets a fresh GERRIS_DATA_DIRECTORY under DIR, so the user's profile is never touched. The app is started with
+// GERRIS_FIRST_FRAME=1 and the harness reads its line for the first composed frame.
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
 var separator = Array.IndexOf(args, "--");
 if (args.Length < 3 || separator < 1 || separator == args.Length - 1)
 {
-    Console.Error.WriteLine("usage: Gerris.Bench <launch|idle> [options] -- <exe> [args...]");
+    Console.Error.WriteLine("usage: Gerris.Bench <launch|idle> --data-root DIR [options] -- <exe> [args...]");
     return 2;
 }
 
@@ -20,48 +22,172 @@ var command = args[0];
 var options = ParseOptions(args[1..separator]);
 var exe = args[separator + 1];
 var exeArgs = args[(separator + 2)..];
-var marker = options.GetValueOrDefault("marker", "GERRIS_FIRST_FRAME");
+if (!options.TryGetValue("data-root", out var dataRootOption))
+{
+    Console.Error.WriteLine("--data-root is required: every run needs its own data directory, never the user's profile.");
+    return 2;
+}
+
+var dataRoot = Path.GetFullPath(dataRootOption);
+var scenario = options.GetValueOrDefault("scenario", "ad-hoc");
 var label = options.GetValueOrDefault("label", Path.GetFileName(exe));
-var settleMs = int.Parse(options.GetValueOrDefault("settle-ms", "5000"));
+var settleMs = IntOption(options, "settle-ms", 5000);
+var machine = Report.Machine();
+var git = Report.Git();
 const double MiB = 1024 * 1024;
 
 switch (command)
 {
     case "launch":
     {
-        var runs = int.Parse(options.GetValueOrDefault("runs", "20"));
+        var runs = IntOption(options, "runs", 20);
+        var targetMs = DoubleOption(options, "target-ms");
+        var targetMib = DoubleOption(options, "target-mib");
+        var loadBefore = Report.Load1();
         var results = new List<LaunchResult>();
         for (var i = 0; i < runs; i++)
         {
-            var result = await Harness.LaunchAsync(exe, exeArgs, marker, settleMs, idleWindowMs: 0);
+            var result = await Harness.LaunchAsync(exe, exeArgs, Path.Combine(dataRoot, $"run-{i}"), settleMs, idleWindowMs: 0);
             results.Add(result);
-            Console.WriteLine($"run {i + 1,2}: start {result.StartMs,7:F1} ms (in-process {result.InProcessMs,7:F1} ms)  " +
-                              $"footprint {result.Root.PhysFootprintBytes / MiB,6:F1} MiB  rss {result.Root.ResidentBytes / MiB,6:F1} MiB  " +
-                              $"tree {result.TreeFootprintBytes / MiB,6:F1} MiB / {result.Tree.Count} proc");
+            Console.WriteLine($"run {i + 1,2}: first frame {result.StartMs,7:F1} ms  footprint {result.Root.PhysFootprintBytes / MiB,6:F1} MiB  " +
+                              $"rss {result.Root.ResidentBytes / MiB,6:F1} MiB  tree {result.TreeFootprintBytes / MiB,6:F1} MiB / {result.Tree.Count} proc");
         }
 
+        var loadAfter = Report.Load1();
         var start = results.Select(r => r.StartMs).ToList();
-        var inProcess = results.Select(r => r.InProcessMs).ToList();
         var footprint = results.Select(r => r.Root.PhysFootprintBytes / MiB).ToList();
         var rss = results.Select(r => r.Root.ResidentBytes / MiB).ToList();
         var tree = results.Select(r => r.TreeFootprintBytes / MiB).ToList();
+        var meets = Judge(
+            (targetMs is null || (Stats.Median(start) <= targetMs && Stats.P95(start) <= targetMs)) &&
+            (targetMib is null || Stats.Median(footprint) <= targetMib),
+            targetMs is null && targetMib is null);
+        var verdict = Report.Verdict(meets, loadBefore, loadAfter);
+
         Console.WriteLine();
-        Console.WriteLine("| label | runs | start median ms | start p95 ms | first-run ms | in-process median ms | footprint median MiB | footprint max MiB | RSS median MiB | tree footprint median MiB |");
-        Console.WriteLine("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
-        Console.WriteLine($"| {label} | {runs} | {Stats.Median(start):F1} | {Stats.P95(start):F1} | {start[0]:F1} | {Stats.Median(inProcess):F1} | " +
-                          $"{Stats.Median(footprint):F1} | {footprint.Max():F1} | {Stats.Median(rss):F1} | {Stats.Median(tree):F1} |");
-        WriteJson(options, new { label, command, exe, exeArgs, runs, settleMs, results });
+        Console.WriteLine("| label | runs | first frame median ms | first frame p95 ms | footprint median MiB | footprint max MiB | RSS median MiB | tree footprint median MiB | verdict |");
+        Console.WriteLine("|---|---:|---:|---:|---:|---:|---:|---:|---|");
+        Console.WriteLine($"| {label} | {runs} | {Stats.Median(start):F1} | {Stats.P95(start):F1} | {Stats.Median(footprint):F1} | {footprint.Max():F1} | " +
+                          $"{Stats.Median(rss):F1} | {Stats.Median(tree):F1} | {verdict} |");
+        Report.WriteJson(options.GetValueOrDefault("json"), new
+        {
+            scenario,
+            label,
+            command,
+            verdict,
+            official = runs >= 20 && settleMs >= 5000,
+            externalProviders = "excluded",
+            target = new { firstFrameMs = targetMs, footprintMiB = targetMib },
+            samples = new { runs, firstFrameMs = Summary(start), footprintMiB = Summary(footprint), rssMiB = Summary(rss), treeFootprintMiB = Summary(tree) },
+            load = new { before = loadBefore, after = loadAfter, cores = Environment.ProcessorCount, invalidAbove = Environment.ProcessorCount * Report.InvalidLoadPerCore },
+            settleMs,
+            exe,
+            exeArgs,
+            machine,
+            git,
+            runs = results,
+        });
         break;
     }
 
     case "idle":
     {
-        var windowMs = int.Parse(options.GetValueOrDefault("window-ms", "60000"));
-        var result = await Harness.LaunchAsync(exe, exeArgs, marker, settleMs, windowMs);
-        Console.WriteLine($"| label | settle ms | window ms | CPU % of one core (tree) | CPU % (root) | footprint MiB |");
-        Console.WriteLine("|---|---:|---:|---:|---:|---:|");
-        Console.WriteLine($"| {label} | {settleMs} | {windowMs} | {result.IdleTreeCpuPercent:F3} | {result.IdleRootCpuPercent:F3} | {result.Root.PhysFootprintBytes / MiB:F1} |");
-        WriteJson(options, new { label, command, exe, exeArgs, settleMs, windowMs, result });
+        var windowMs = IntOption(options, "window-ms", 60_000);
+        var targetCpu = DoubleOption(options, "target-cpu");
+        var loadBefore = Report.Load1();
+        var result = await Harness.LaunchAsync(exe, exeArgs, Path.Combine(dataRoot, "run-idle"), settleMs, windowMs);
+        var loadAfter = Report.Load1();
+        var meets = Judge(targetCpu is null || result.IdleTreeCpuPercent <= targetCpu, targetCpu is null);
+        var verdict = Report.Verdict(meets, loadBefore, loadAfter);
+
+        Console.WriteLine("| label | settle ms | window ms | CPU % of one core (tree) | CPU % (root) | footprint MiB | verdict |");
+        Console.WriteLine("|---|---:|---:|---:|---:|---:|---|");
+        Console.WriteLine($"| {label} | {settleMs} | {windowMs} | {result.IdleTreeCpuPercent:F3} | {result.IdleRootCpuPercent:F3} | {result.Root.PhysFootprintBytes / MiB:F1} | {verdict} |");
+        Report.WriteJson(options.GetValueOrDefault("json"), new
+        {
+            scenario,
+            label,
+            command,
+            verdict,
+            official = settleMs >= 10_000 && windowMs >= 60_000,
+            externalProviders = "excluded",
+            target = new { cpuPercentOfOneCore = targetCpu },
+            samples = new { windowMs, treeCpuPercent = result.IdleTreeCpuPercent, rootCpuPercent = result.IdleRootCpuPercent },
+            load = new { before = loadBefore, after = loadAfter, cores = Environment.ProcessorCount, invalidAbove = Environment.ProcessorCount * Report.InvalidLoadPerCore },
+            settleMs,
+            exe,
+            exeArgs,
+            machine,
+            git,
+            run = result,
+        });
+        break;
+    }
+
+    case "typing":
+    {
+        var runs = IntOption(options, "runs", 3);
+        var keys = IntOption(options, "keys", 200);
+        var targetMs = DoubleOption(options, "target-ms") ?? 8.0;
+        var loadBefore = Report.Load1();
+        var samples = new List<double>();
+        var perRun = new List<object>();
+        var allDone = true;
+        for (var i = 0; i < runs; i++)
+        {
+            var runDirectory = Path.Combine(dataRoot, $"run-{i}");
+            if (Directory.Exists(runDirectory))
+            {
+                Directory.Delete(runDirectory, recursive: true);
+            }
+
+            var workspace = Path.Combine(runDirectory, "workspace");
+            Directory.CreateDirectory(workspace);
+            var file = Path.Combine(workspace, "sample.cs");
+            if (options.TryGetValue("file", out var sourceFile))
+            {
+                // Each run types into its own copy, so the source fixture is never modified.
+                File.Copy(Path.GetFullPath(sourceFile), file, overwrite: true);
+            }
+            else
+            {
+                File.WriteAllText(file, "class Sample\n{\n    void Run() { }\n}\n");
+            }
+            var run = await RunTypingAsync(exe, exeArgs, workspace, file, Path.Combine(runDirectory, "data"), keys);
+            samples.AddRange(run.Milliseconds);
+            allDone &= run.Done;
+            perRun.Add(new { run = i + 1, keystrokes = run.Milliseconds.Count, done = run.Done, exitCode = run.ExitCode, error = run.Error, medianMs = Stats.Median(run.Milliseconds), p95Ms = Stats.P95(run.Milliseconds) });
+            Console.WriteLine($"run {i + 1,2}: {run.Milliseconds.Count} keystrokes  median {Stats.Median(run.Milliseconds):F3} ms  p95 {Stats.P95(run.Milliseconds):F3} ms  done={run.Done}");
+        }
+
+        var loadAfter = Report.Load1();
+        var p95 = Stats.P95(samples);
+        var meets = allDone && samples.Count > 0 ? p95 <= targetMs : (bool?)false;
+        var verdict = Report.Verdict(meets, loadBefore, loadAfter);
+
+        Console.WriteLine();
+        Console.WriteLine("| label | runs | keystrokes | median ms | p95 ms | target p95 ms | bound | verdict |");
+        Console.WriteLine("|---|---:|---:|---:|---:|---:|---|---|");
+        Console.WriteLine($"| {label} | {runs} | {samples.Count} | {Stats.Median(samples):F3} | {p95:F3} | {targetMs:F1} | lower | {verdict} |");
+        Report.WriteJson(options.GetValueOrDefault("json"), new
+        {
+            scenario,
+            label,
+            command,
+            verdict,
+            official = runs >= 3 && keys >= 200,
+            externalProviders = "excluded",
+            bound = "lower",
+            boundMeaning = "render-thread commit of the edit; pixels reach the display later (vsync/compositor, up to one refresh interval)",
+            target = new { keystrokeP95Ms = targetMs },
+            samples = new { keystrokes = samples.Count, keystrokeMs = Summary(samples) },
+            load = new { before = loadBefore, after = loadAfter, cores = Environment.ProcessorCount, invalidAbove = Environment.ProcessorCount * Report.InvalidLoadPerCore },
+            exe,
+            exeArgs,
+            machine,
+            git,
+            runs = perRun,
+        });
         break;
     }
 
@@ -71,6 +197,74 @@ switch (command)
 }
 
 return 0;
+
+// Starts one typing run: the app types <keys> keystrokes into <file> and exits. Samples are the GERRIS_INPUT_MS lines.
+static async Task<TypingRun> RunTypingAsync(string exe, string[] exeArgs, string workspace, string file, string dataDirectory, int keys)
+{
+    var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+    foreach (var arg in exeArgs)
+    {
+        psi.ArgumentList.Add(arg);
+    }
+
+    psi.ArgumentList.Add(workspace);
+    psi.Environment["GERRIS_DATA_DIRECTORY"] = dataDirectory;
+    psi.Environment["GERRIS_BENCH_INPUT"] = keys.ToString(CultureInfo.InvariantCulture);
+    psi.Environment["GERRIS_BENCH_INPUT_FILE"] = file;
+
+    var milliseconds = new List<double>();
+    var done = false;
+    var error = (string?)null;
+    using var process = new Process { StartInfo = psi };
+    process.OutputDataReceived += (_, e) =>
+    {
+        if (e.Data is not { } line)
+        {
+            return;
+        }
+
+        if (line.StartsWith("GERRIS_INPUT_MS ", StringComparison.Ordinal))
+        {
+            milliseconds.Add(double.Parse(line["GERRIS_INPUT_MS ".Length..], CultureInfo.InvariantCulture));
+        }
+        else if (line.StartsWith("GERRIS_INPUT_DONE", StringComparison.Ordinal))
+        {
+            done = true;
+        }
+        else if (line.StartsWith("GERRIS_INPUT_ERROR", StringComparison.Ordinal))
+        {
+            error = line;
+        }
+    };
+    process.Start();
+    process.BeginOutputReadLine();
+    var stderr = process.StandardError.ReadToEndAsync();
+    using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+    try
+    {
+        await process.WaitForExitAsync(timeout.Token);
+    }
+    catch (OperationCanceledException)
+    {
+        process.Kill(entireProcessTree: true);
+        error ??= "timed out after 5 minutes";
+    }
+
+    var exitCode = process.HasExited ? process.ExitCode : -1;
+    _ = await stderr;
+    return new TypingRun(milliseconds, done, exitCode, error);
+}
+
+// A verdict input: null when the scenario has no target at all, so the verdict reads "no-target".
+static bool? Judge(bool meets, bool noTarget) => noTarget ? null : meets;
+
+static object Summary(IReadOnlyList<double> values) => new { count = values.Count, median = Stats.Median(values), p95 = Stats.P95(values) };
+
+static int IntOption(Dictionary<string, string> options, string key, int fallback) =>
+    options.TryGetValue(key, out var value) ? int.Parse(value, CultureInfo.InvariantCulture) : fallback;
+
+static double? DoubleOption(Dictionary<string, string> options, string key) =>
+    options.TryGetValue(key, out var value) ? double.Parse(value, CultureInfo.InvariantCulture) : null;
 
 static Dictionary<string, string> ParseOptions(string[] raw)
 {
@@ -88,18 +282,8 @@ static Dictionary<string, string> ParseOptions(string[] raw)
     return map;
 }
 
-static void WriteJson(Dictionary<string, string> options, object payload)
-{
-    if (options.TryGetValue("json", out var path))
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        File.WriteAllText(path, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
-    }
-}
-
 public sealed record LaunchResult(
     double StartMs,
-    double InProcessMs,
     string MarkerLine,
     ProcessSample Root,
     IReadOnlyList<ProcessSample> Tree,
@@ -111,13 +295,28 @@ public sealed record LaunchResult(
 
 public static class Harness
 {
-    public static async Task<LaunchResult> LaunchAsync(string exe, string[] args, string marker, int settleMs, int idleWindowMs, int timeoutMs = 60_000)
+    /// <summary>The line the product prints once the first frame with content is composed (see App.axaml.cs).</summary>
+    public const string Marker = "GERRIS_FIRST_FRAME";
+
+    /// <summary>
+    /// Starts the app with a fresh data directory, waits for the marker, settles, and samples its process tree. The start
+    /// time is the wall time from process start to the marker line as read by this harness.
+    /// </summary>
+    public static async Task<LaunchResult> LaunchAsync(string exe, string[] args, string dataDirectory, int settleMs, int idleWindowMs, int timeoutMs = 60_000)
     {
+        if (Directory.Exists(dataDirectory))
+        {
+            Directory.Delete(dataDirectory, recursive: true);
+        }
+
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var arg in args)
         {
             psi.ArgumentList.Add(arg);
         }
+
+        psi.Environment["GERRIS_DATA_DIRECTORY"] = dataDirectory;
+        psi.Environment["GERRIS_FIRST_FRAME"] = "1";
 
         var markerSeen = new TaskCompletionSource<(TimeSpan Elapsed, string Line)>(TaskCreationOptions.RunContinuationsAsynchronously);
         var stderr = new Queue<string>();
@@ -125,7 +324,7 @@ public static class Harness
         using var process = new Process { StartInfo = psi };
         process.OutputDataReceived += (_, e) =>
         {
-            if (e.Data is { } line && line.Contains(marker, StringComparison.Ordinal))
+            if (e.Data is { } line && line.StartsWith(Marker, StringComparison.Ordinal))
             {
                 markerSeen.TrySetResult((stopwatch.Elapsed, line));
             }
@@ -160,7 +359,7 @@ public static class Harness
                     tail = string.Join('\n', stderr);
                 }
 
-                throw new InvalidOperationException($"Marker '{marker}' not seen (exited={process.HasExited}). stderr tail:\n{tail}");
+                throw new InvalidOperationException($"Marker '{Marker}' not seen (exited={process.HasExited}). stderr tail:\n{tail}");
             }
 
             var (elapsed, line) = await markerSeen.Task;
@@ -177,7 +376,7 @@ public static class Harness
             }
 
             var root = tree.Single(s => s.Pid == process.Id);
-            return new LaunchResult(elapsed.TotalMilliseconds, ParseInProcessMs(line), line, root, tree, treeCpu, rootCpu);
+            return new LaunchResult(elapsed.TotalMilliseconds, line, root, tree, treeCpu, rootCpu);
         }
         finally
         {
@@ -195,18 +394,5 @@ public static class Harness
         var start = before.ToDictionary(s => s.Pid, s => s.CpuSeconds);
         var delta = after.Sum(s => s.CpuSeconds - start.GetValueOrDefault(s.Pid, 0));
         return delta / (windowMs / 1000.0) * 100.0;
-    }
-
-    private static double ParseInProcessMs(string line)
-    {
-        foreach (var token in line.Split(' '))
-        {
-            if (token.StartsWith("inprocMs=", StringComparison.Ordinal))
-            {
-                return double.Parse(token["inprocMs=".Length..], CultureInfo.InvariantCulture);
-            }
-        }
-
-        return double.NaN;
     }
 }
