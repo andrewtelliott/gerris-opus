@@ -4,213 +4,354 @@ using Gerris.Core.Text;
 using Gerris.Languages.Definitions;
 using Gerris.Languages.Highlighting;
 using Gerris.Languages.Syntax;
+using Gerris.Languages.Syntax.Injection;
 
 namespace Gerris.Desktop.Editing;
 
 /// <summary>
 /// The highlight spans of one open document, for the colorizer. Tree-sitter spans cover the visible range: the
-/// document is parsed once per version and only the viewport is queried, on the thread pool. TextMate spans are
-/// tokenized line by line from the top of the document, on demand from <see cref="SpansOf"/>, and kept until the
-/// text changes. Plain text has no spans.
+/// document is reparsed through its <see cref="SyntaxSession"/> (one incremental parse per burst of edits), and only
+/// the viewport is queried, on the thread pool. In HTML and Razor documents the embedded regions (script, style, C#)
+/// are parsed with their own grammars and replace the host's spans inside them. TextMate spans are tokenized line by
+/// line on the thread pool, in chunks that are published as they finish; a change invalidates the lines from its
+/// first edited line on. Plain text has no spans.
 /// <para>
-/// Updates are serialized: an update runs only after the previous one finished, so a pool query never reads a tree
-/// that a newer update has disposed. An update superseded while it waited does no work.
+/// Until new spans arrive the previous ones are kept, so a finished edit does not flash to plain text. A result for a
+/// version older than the newest one is discarded.
 /// </para>
-/// UI thread only; <see cref="UpdateAsync"/> resumes on the UI thread.
+/// UI thread only; <see cref="UpdateAsync"/> starts synchronously and resumes on the UI thread.
 /// </summary>
-internal sealed class DocumentHighlighter(SyntaxParser parser, ViewportHighlighter viewport, FallbackHighlighter fallback) : IDisposable
+internal sealed class DocumentHighlighter : IDisposable
 {
+    /// <summary>TextMate lines tokenized per pool job, so progress can be published between jobs.</summary>
+    private const int TextMateChunkLines = 400;
+
     private static readonly IReadOnlyList<HighlightSpan> NoSpans = [];
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<int, List<HighlightSpan>> _treeSpans = new();
+    private readonly SyntaxParser _parser;
+    private readonly TreeSitterHighlighter _treeSitter;
+    private readonly ViewportHighlighter _viewport;
+    private readonly FallbackHighlighter _fallback;
+    private readonly Func<string, SyntaxSession> _createSession;
     private readonly List<FallbackLineState?> _textMateStates = new();
-    private readonly List<IReadOnlyList<HighlightSpan>> _textMateSpans = new();
-    private LanguageDefinition? _language;
+    private readonly List<List<HighlightSpan>> _textMateSpans = new();
+    private Dictionary<int, List<HighlightSpan>> _treeSpans = new();
     private HighlightSelection? _selection;
-    private TextSnapshot? _snapshot;
-    private DocumentVersion? _version;
-    private SyntaxTree? _tree;
-    private long _request;
+    private string? _grammar;
+    private SyntaxSession? _session;
+    private DocumentVersion _latest;
+    private DocumentVersion? _textMateVersion;
+    private int _textMateGeneration;
     private bool _disposed;
 
-    /// <summary>Raised on the UI thread when new Tree-sitter spans are stored, so the view should repaint.</summary>
+    /// <param name="parser">Parses the host and embedded regions. Not disposed by this class.</param>
+    /// <param name="treeSitter">Queries the trees. Not disposed by this class.</param>
+    /// <param name="fallback">Tokenizes TextMate lines. Not disposed by this class.</param>
+    /// <param name="createSession">Makes the syntax session for a grammar id; the default creates one per document and grammar.</param>
+    public DocumentHighlighter(SyntaxParser parser, TreeSitterHighlighter treeSitter, FallbackHighlighter fallback, Func<string, SyntaxSession>? createSession = null)
+    {
+        ArgumentNullException.ThrowIfNull(parser);
+        ArgumentNullException.ThrowIfNull(treeSitter);
+        ArgumentNullException.ThrowIfNull(fallback);
+        _parser = parser;
+        _treeSitter = treeSitter;
+        _viewport = new ViewportHighlighter(treeSitter);
+        _fallback = fallback;
+        _createSession = createSession ?? (grammar => new SyntaxSession(parser, grammar));
+    }
+
+    /// <summary>Raised on the UI thread when spans were stored, so the view should repaint.</summary>
     public event Action? Changed;
 
-    /// <summary>The engine of the current language; <see cref="HighlightEngine.Plain"/> before the first update.</summary>
+    /// <summary>The engine of the current language; <see cref="HighlightEngine.Plain"/> before one is set.</summary>
     public HighlightEngine Engine => _selection?.Engine ?? HighlightEngine.Plain;
 
     /// <summary>
-    /// Highlights <paramref name="snapshot"/> (the text at <paramref name="version"/>) for <paramref name="language"/>,
-    /// painting only <paramref name="visible"/>. Selects the engine when the language changed, and reparses when the
-    /// version did. Call again after every edit or scroll.
+    /// Sets the language. <paramref name="selection"/> comes from <see cref="FallbackHighlighter.Select(LanguageDefinition)"/>
+    /// for <paramref name="language"/>, made off the UI thread. A new language gets a new session; the previous
+    /// spans stay until the next update replaces them.
     /// </summary>
-    /// <returns>The error of a failed parse or query; the spans then stay as they were.</returns>
+    public void SetLanguage(LanguageDefinition? language, HighlightSelection? selection)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _session?.Dispose();
+        _session = null;
+        _selection = selection;
+        _grammar = selection?.Engine == HighlightEngine.TreeSitter ? language?.Grammar : null;
+        if (_grammar is not null)
+        {
+            _session = _createSession(_grammar);
+        }
+        else
+        {
+            _treeSpans = new();
+        }
+
+        ResetTextMate();
+    }
+
+    /// <summary>
+    /// Highlights the visible range of <paramref name="snapshot"/>, the text at <paramref name="version"/>.
+    /// <paramref name="change"/> is the change that produced <paramref name="version"/> (null for a view change at the
+    /// same version); every change must be passed in order so the Tree-sitter session can reparse incrementally.
+    /// The call is synchronous up to its first await, so the change is always scheduled.
+    /// </summary>
+    /// <returns>The error of a failed query, or success; a superseded update succeeds without publishing.</returns>
     /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
-    public async Task<OperationResult<Unit>> UpdateAsync(LanguageDefinition? language, DocumentVersion version, TextSnapshot snapshot, TextRange visible, CancellationToken ct = default)
+    public async Task<OperationResult<Unit>> UpdateAsync(DocumentVersion version, TextSnapshot snapshot, DocumentChange? change, TextRange visible, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var request = ++_request;
-        await _gate.WaitAsync(ct);
-        try
-        {
-            return await UpdateCoreAsync(request, language, version, snapshot, visible, ct);
-        }
-        finally
-        {
-            _gate.Release();
-            if (_disposed)
-            {
-                DisposeTree();
-            }
-        }
-    }
-
-    /// <summary>The spans of a line (zero-based) of the snapshot last passed to <see cref="UpdateAsync"/>; empty when none are known.</summary>
-    public IReadOnlyList<HighlightSpan> SpansOf(int line)
-    {
+        _latest = version;
         return _selection?.Engine switch
         {
-            HighlightEngine.TreeSitter => _treeSpans.TryGetValue(line, out var spans) ? spans : NoSpans,
-            HighlightEngine.TextMate => TextMateSpans(line),
-            _ => NoSpans,
+            HighlightEngine.TreeSitter => await UpdateTreeAsync(version, snapshot, change, visible, ct),
+            HighlightEngine.TextMate => await UpdateTextMateAsync(version, snapshot, change, visible, ct),
+            _ => OperationResult<Unit>.Success(Unit.Value),
         };
     }
 
+    /// <summary>The spans of a line (zero-based) as last published; empty when none are known yet.</summary>
+    public IReadOnlyList<HighlightSpan> SpansOf(int line) => Engine switch
+    {
+        HighlightEngine.TreeSitter => _treeSpans.TryGetValue(line, out var spans) ? spans : NoSpans,
+        HighlightEngine.TextMate => (uint)line < (uint)_textMateSpans.Count ? _textMateSpans[line] : NoSpans,
+        _ => NoSpans,
+    };
+
     public void Dispose()
     {
-        _disposed = true;
-        if (_gate.CurrentCount == 1)
+        if (_disposed)
         {
-            DisposeTree();
+            return;
         }
 
-        _gate.Dispose();
+        _disposed = true;
+        _session?.Dispose();
+        _session = null;
+        _treeSpans = new();
+        ResetTextMate();
     }
 
-    private async Task<OperationResult<Unit>> UpdateCoreAsync(long request, LanguageDefinition? language, DocumentVersion version, TextSnapshot snapshot, TextRange visible, CancellationToken ct)
+    private async Task<OperationResult<Unit>> UpdateTreeAsync(DocumentVersion version, TextSnapshot snapshot, DocumentChange? change, TextRange visible, CancellationToken ct)
     {
-        if (request != _request)
+        var lease = await _session!.RequestAsync(version, snapshot, change, ct);
+        if (!lease.IsSuccess)
+        {
+            // A document over the syntax size limit stays plain; that is not an error to show.
+            if (lease.Error!.Code == ErrorCodes.LimitExceeded)
+            {
+                _treeSpans = new();
+                Changed?.Invoke();
+                return OperationResult<Unit>.Success(Unit.Value);
+            }
+
+            return lease.Error!;
+        }
+
+        using var leased = lease.Value;
+        if (_disposed || version != _latest || leased.Version != version)
         {
             return OperationResult<Unit>.Success(Unit.Value);
         }
 
-        if (language != _language)
+        var tree = leased.Tree;
+        var token = _viewport.Begin();
+        var host = await Task.Run(() => _viewport.Highlight(token, tree, version, visible, ct), ct);
+        if (!host.IsSuccess)
         {
-            var selection = language is null ? null : await Task.Run(() => fallback.Select(language), ct);
-            if (request != _request)
-            {
-                return OperationResult<Unit>.Success(Unit.Value);
-            }
-
-            _language = language;
-            _selection = selection;
-            DisposeTree();
-            ClearSpans();
+            return host.Error!;
         }
 
-        _snapshot = snapshot;
-        switch (_selection?.Engine)
+        (List<EmbeddedRegion> Regions, List<DocumentHighlightSpan> Spans)? embedded = _grammar is "html" or "razor"
+            ? await EmbeddedAsync(tree, snapshot, visible, ct)
+            : null;
+        IReadOnlyList<DocumentHighlightSpan> merged = embedded is null
+            ? host.Value.Spans
+            : Merge(host.Value.Spans, embedded.Value.Regions, embedded.Value.Spans);
+        var lines = await Task.Run(() => ToLines(snapshot.GetText(), merged), ct);
+        if (_disposed || version != _latest)
         {
-            case HighlightEngine.TextMate:
-                if (_version != version)
-                {
-                    _version = version;
-                    ClearSpans();
-                }
-
-                return OperationResult<Unit>.Success(Unit.Value);
-            case HighlightEngine.TreeSitter:
-                break;
-            default:
-                return OperationResult<Unit>.Success(Unit.Value);
+            return OperationResult<Unit>.Success(Unit.Value);
         }
 
-        if (_tree is null || _version != version)
-        {
-            var parsed = await parser.ParseAsync(_language!.Grammar!, snapshot, ct);
-            if (request != _request)
-            {
-                if (parsed.IsSuccess)
-                {
-                    parsed.Value.Dispose();
-                }
-
-                return OperationResult<Unit>.Success(Unit.Value);
-            }
-
-            if (!parsed.IsSuccess)
-            {
-                return parsed.Error!;
-            }
-
-            DisposeTree();
-            _tree = parsed.Value;
-            _version = version;
-        }
-
-        var tree = _tree;
-        var token = viewport.Begin();
-        var highlighted = await Task.Run(() => viewport.Highlight(token, tree, version, visible, ct), ct);
-        if (!highlighted.IsSuccess)
-        {
-            return highlighted.Error!;
-        }
-
-        _treeSpans.Clear();
-        foreach (var (line, span) in DocumentHighlights.SplitByLine(snapshot.GetText(), highlighted.Value.Spans))
-        {
-            if (!_treeSpans.TryGetValue(line, out var spans))
-            {
-                _treeSpans[line] = spans = [];
-            }
-
-            spans.Add(span);
-        }
-
+        _treeSpans = lines;
         Changed?.Invoke();
         return OperationResult<Unit>.Success(Unit.Value);
     }
 
-    private IReadOnlyList<HighlightSpan> TextMateSpans(int line)
+    /// <summary>
+    /// Highlights the embedded regions that overlap the visible range. Each region is a contiguous host range, so its
+    /// spans map back by adding the region's start. A region whose grammar fails stays plain.
+    /// </summary>
+    private async Task<(List<EmbeddedRegion> Regions, List<DocumentHighlightSpan> Spans)> EmbeddedAsync(SyntaxTree tree, TextSnapshot snapshot, TextRange visible, CancellationToken ct)
     {
-        // A line's state depends on every line above it, so the lines are tokenized in order up to the requested one.
-        while (_textMateSpans.Count <= line)
+        var regions = await Task.Run(() => EmbeddedRegionFinder.Find(tree).ToList(), ct);
+        var spans = new List<DocumentHighlightSpan>();
+        foreach (var region in regions)
         {
-            var index = _textMateSpans.Count;
-            if (_snapshot is null || index >= _snapshot.LineCount)
+            if (region.Range.End <= visible.Start || region.Range.Start >= visible.End)
             {
-                return NoSpans;
+                continue;
             }
 
-            var (start, length, _) = _snapshot.GetLine(index);
-            var input = index == 0 ? null : _textMateStates[index - 1];
-            var spans = new List<HighlightSpan>();
-            var next = fallback.TokenizeLine(_selection!, _snapshot.GetText(start, length).AsMemory(), input, spans, out var complete);
-            if (!complete)
+            var parsed = await _parser.ParseAsync(region.Grammar, TextBuffer.FromText(snapshot.GetText(region.Range)).Snapshot, ct);
+            if (!parsed.IsSuccess)
             {
-                return NoSpans;
+                continue;
             }
 
-            _textMateStates.Add(next);
-            _textMateSpans.Add(spans);
+            using var regionTree = parsed.Value;
+            var from = Math.Max(region.Range.Start, visible.Start);
+            var to = Math.Min(region.Range.End, visible.End);
+            for (var start = from; start < to; start += ViewportHighlighter.MaxWindowChars)
+            {
+                var local = TextRange.FromBounds(start - region.Range.Start, Math.Min(start + ViewportHighlighter.MaxWindowChars, to) - region.Range.Start);
+                var highlighted = await Task.Run(() => _treeSitter.Highlight(regionTree, local, ct), ct);
+                if (!highlighted.IsSuccess)
+                {
+                    break;
+                }
+
+                foreach (var span in highlighted.Value.Spans)
+                {
+                    spans.Add(span with { Start = span.Start + region.Range.Start });
+                }
+            }
         }
 
-        return _textMateSpans[line];
+        return (regions, spans);
     }
 
-    private void ClearSpans()
+    /// <summary>Clips host spans out of the regions and adds the regions' own spans, sorted by start. Regions are sorted and disjoint.</summary>
+    private static List<DocumentHighlightSpan> Merge(IReadOnlyList<DocumentHighlightSpan> host, IReadOnlyList<EmbeddedRegion> regions, List<DocumentHighlightSpan> embedded)
     {
-        _treeSpans.Clear();
+        var result = new List<DocumentHighlightSpan>(host.Count + embedded.Count);
+        var first = 0;
+        foreach (var span in host)
+        {
+            var end = span.Start + span.Length;
+            while (first < regions.Count && regions[first].Range.End <= span.Start)
+            {
+                first++;
+            }
+
+            var cursor = span.Start;
+            for (var i = first; i < regions.Count && regions[i].Range.Start < end; i++)
+            {
+                if (regions[i].Range.Start > cursor)
+                {
+                    result.Add(new DocumentHighlightSpan(cursor, regions[i].Range.Start - cursor, span.Category));
+                }
+
+                cursor = Math.Max(cursor, regions[i].Range.End);
+            }
+
+            if (cursor < end)
+            {
+                result.Add(new DocumentHighlightSpan(cursor, end - cursor, span.Category));
+            }
+        }
+
+        result.AddRange(embedded);
+        result.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+        return result;
+    }
+
+    private static Dictionary<int, List<HighlightSpan>> ToLines(string text, IReadOnlyList<DocumentHighlightSpan> spans)
+    {
+        var lines = new Dictionary<int, List<HighlightSpan>>();
+        foreach (var (line, span) in DocumentHighlights.SplitByLine(text, spans))
+        {
+            if (!lines.TryGetValue(line, out var list))
+            {
+                lines[line] = list = [];
+            }
+
+            list.Add(span);
+        }
+
+        return lines;
+    }
+
+    private async Task<OperationResult<Unit>> UpdateTextMateAsync(DocumentVersion version, TextSnapshot snapshot, DocumentChange? change, TextRange visible, CancellationToken ct)
+    {
+        // Edits leave every line above the first edited line as it was; a change not built on the cached version drops all.
+        if (change is null || change.Edits.Count == 0 || _textMateVersion != change.OldVersion)
+        {
+            ResetTextMate();
+        }
+        else
+        {
+            var firstEdit = change.Edits.Min(edit => edit.Range.Start);
+            var dirty = snapshot.GetLineIndex(firstEdit);
+            if (dirty < _textMateSpans.Count)
+            {
+                _textMateSpans.RemoveRange(dirty, _textMateSpans.Count - dirty);
+                _textMateStates.RemoveRange(dirty, _textMateStates.Count - dirty);
+            }
+
+            _textMateGeneration++;
+        }
+
+        _textMateVersion = version;
+        var target = Math.Min(snapshot.LineCount, snapshot.GetLineIndex(visible.End) + 1 + ViewportHighlighter.MarginLines);
+        var selection = _selection!;
+        var generation = _textMateGeneration;
+        while (_textMateSpans.Count < target)
+        {
+            var from = _textMateSpans.Count;
+            var to = Math.Min(target, from + TextMateChunkLines);
+            var input = from == 0 ? null : _textMateStates[from - 1];
+            var chunk = await Task.Run(() => TokenizeChunk(_fallback, selection, snapshot, input, from, to), ct);
+            if (_disposed || version != _latest || generation != _textMateGeneration)
+            {
+                break;
+            }
+
+            _textMateStates.AddRange(chunk.States);
+            _textMateSpans.AddRange(chunk.Spans);
+            Changed?.Invoke();
+            if (!chunk.Complete)
+            {
+                break;
+            }
+        }
+
+        return OperationResult<Unit>.Success(Unit.Value);
+    }
+
+    /// <summary>Tokenizes lines <c>[from, to)</c>. Stops at the first line the tokenizer could not finish within its time limit.</summary>
+    private static TextMateChunk TokenizeChunk(FallbackHighlighter fallback, HighlightSelection selection, TextSnapshot snapshot, FallbackLineState? input, int from, int to)
+    {
+        var states = new List<FallbackLineState?>();
+        var spans = new List<List<HighlightSpan>>();
+        var state = input;
+        for (var line = from; line < to; line++)
+        {
+            var (start, length, _) = snapshot.GetLine(line);
+            var lineSpans = new List<HighlightSpan>();
+            var next = fallback.TokenizeLine(selection, snapshot.GetText(start, length).AsMemory(), state, lineSpans, out var complete);
+            if (!complete)
+            {
+                return new TextMateChunk(states, spans, false);
+            }
+
+            states.Add(next);
+            spans.Add(lineSpans);
+            state = next;
+        }
+
+        return new TextMateChunk(states, spans, true);
+    }
+
+    private void ResetTextMate()
+    {
         _textMateStates.Clear();
         _textMateSpans.Clear();
+        _textMateVersion = null;
+        _textMateGeneration++;
     }
 
-    private void DisposeTree()
-    {
-        _tree?.Dispose();
-        _tree = null;
-        _version = null;
-    }
+    private readonly record struct TextMateChunk(List<FallbackLineState?> States, List<List<HighlightSpan>> Spans, bool Complete);
 }
