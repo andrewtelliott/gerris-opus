@@ -1,3 +1,5 @@
+using Gerris.Core.Security;
+
 namespace Gerris.Mcp;
 
 /// <summary>
@@ -6,8 +8,8 @@ namespace Gerris.Mcp;
 /// </summary>
 public static class McpToolTable
 {
-    /// <summary>Builds the registry of every implemented tool.</summary>
-    public static McpToolRegistry CreateRegistry() =>
+    /// <summary>Builds the registry of every implemented tool; <paramref name="redactor"/> is applied to every result (G-290).</summary>
+    public static McpToolRegistry CreateRegistry(SecretRedactor? redactor = null) =>
         McpToolRegistry.Create(
         [
             .. WorkspaceTools.Registrations,
@@ -25,5 +27,5 @@ public static class McpToolTable
             .. TransactionTools.Registrations,
             .. GitTools.Registrations,
             .. SyntaxTools.Registrations,
-        ]);
+        ], redactor);
 }

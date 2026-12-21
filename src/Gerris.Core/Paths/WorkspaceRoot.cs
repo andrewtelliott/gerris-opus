@@ -58,6 +58,21 @@ public sealed class WorkspaceRoot
     }
 
     /// <summary>
+    /// True when <paramref name="path"/> lies inside this workspace lexically or once its links are followed. A resolution
+    /// failure other than "outside" counts as inside: a path is never reported outside when that cannot be shown.
+    /// </summary>
+    public bool Contains(string path)
+    {
+        if (AbsolutePath.TryParse(path, Path.Style, out var lexical, out _) && lexical.TryGetRelativeTo(Path, Rules, out _))
+        {
+            return true;
+        }
+
+        var resolved = Resolve(path);
+        return resolved.IsSuccess || resolved.Error.Code != ErrorCodes.OutsideWorkspace;
+    }
+
+    /// <summary>
     /// Like <see cref="Resolve"/>, but the final component is not followed: the result names the directory entry
     /// itself (a link, not its target), with <see cref="ResolvedPath.Exists"/> true for dangling links too.
     /// Rename, move, copy sources and delete use this so they act on what the user pointed at.
