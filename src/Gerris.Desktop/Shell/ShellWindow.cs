@@ -11,6 +11,7 @@ using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Desktop.Commands;
+using Gerris.Desktop.Debugging;
 using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Explorer;
@@ -39,6 +40,7 @@ internal sealed class ShellWindow : Window
     public const string NavigateForwardCommand = "gerris.view.navigate-forward";
     public const string CommandPaletteCommand = "gerris.view.command-palette";
     public const string QuickOpenCommand = "gerris.file.quick-open";
+    public const string ToggleBreakpointCommand = "gerris.debug.toggle-breakpoint";
     public const string OpenFileCommand = "gerris.file.open";
     public const string SaveFileCommand = "gerris.file.save";
     public const string SaveFileAsCommand = "gerris.file.save-as";
@@ -80,6 +82,7 @@ internal sealed class ShellWindow : Window
         Height = 800;
 
         Tabs = new EditorTabs(engine, Editor);
+        Breakpoints = new BreakpointGutter(engine, Tabs, Editor);
         Navigation = new NavigationController(engine, Tabs, Editor);
         QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
         Files = new FileCommands(engine, Tabs, Editor, dialogs ?? new WindowShellDialogs(this));
@@ -144,6 +147,7 @@ internal sealed class ShellWindow : Window
         RegisterUiCommand(NavigateForwardCommand, "Navigate Forward", "View", () => AsUnit(Navigation.Forward()));
         RegisterUiCommand(CommandPaletteCommand, "Show Command Palette", "View", () => Succeed(Palette.Toggle));
         RegisterUiCommand(QuickOpenCommand, "Quick Open", "File", () => Succeed(QuickOpen.ShowPicker));
+        RegisterUiCommand(ToggleBreakpointCommand, "Toggle Breakpoint", "Debug", () => Breakpoints.ToggleAtCaret());
         RegisterFileCommand(OpenFileCommand, "Open File...", Files.OpenAsync);
         RegisterFileCommand(SaveFileCommand, "Save File", Files.SaveAsync);
         RegisterFileCommand(SaveFileAsCommand, "Save File As...", Files.SaveAsAsync);
@@ -164,6 +168,9 @@ internal sealed class ShellWindow : Window
 
     /// <summary>The quick file picker (Command+P).</summary>
     public QuickOpenPopup QuickOpen { get; }
+
+    /// <summary>The breakpoint gutter of the editor: the engine's breakpoint store, shown for the active tab.</summary>
+    public BreakpointGutter Breakpoints { get; }
 
     /// <summary>Open, save, save-as and the close flows over <see cref="Tabs"/>.</summary>
     internal FileCommands Files { get; }

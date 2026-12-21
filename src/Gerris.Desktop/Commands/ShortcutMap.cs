@@ -44,6 +44,7 @@ internal sealed class ShortcutMap
         }
 
         map.Bind(Key.F, command | KeyModifiers.Shift, ShellWindow.FindInFilesCommand);
+        map.Bind(Key.F9, KeyModifiers.None, ShellWindow.ToggleBreakpointCommand);
         return map;
     }
 
