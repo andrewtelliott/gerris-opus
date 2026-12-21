@@ -51,11 +51,11 @@ internal sealed class GitPanel : DockPanel
     });
 
     private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
-    /// <summary>The panel that currently answers the Git commands, one slot per engine.</summary>
-    private static readonly ConditionalWeakTable<GerrisEngine, StrongBox<GitPanel?>> ActivePanels = new();
+    /// <summary>The panels open on each engine, in the order they opened. The Git commands answer for the last one.</summary>
+    private static readonly ConditionalWeakTable<GerrisEngine, List<GitPanel>> OpenPanels = new();
 
     private readonly GerrisEngine _engine;
-    private readonly StrongBox<GitPanel?> _slot;
+    private readonly List<GitPanel> _open;
     private readonly CodeEditor _editor;
     private readonly GitCli _git;
     private readonly TextBlock _summary = new() { FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
@@ -92,6 +92,8 @@ internal sealed class GitPanel : DockPanel
     private int _diffGeneration;
     private int _applying;
     private bool _refreshQueued;
+    private bool _refreshing;
+    private bool _refreshAgain;
     private CancellationTokenSource? _loadCts;
     private CancellationTokenSource? _diffCts;
 
@@ -104,8 +106,11 @@ internal sealed class GitPanel : DockPanel
         _engine = engine;
         _editor = editor;
         _git = engine.Git;
-        _slot = ActivePanels.GetOrCreateValue(engine);
-        _slot.Value = this;
+        _open = OpenPanels.GetOrCreateValue(engine);
+        lock (_open)
+        {
+            _open.Add(this);
+        }
 
         RegisterCommands();
         _engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
@@ -194,15 +199,15 @@ internal sealed class GitPanel : DockPanel
         _watchedDirectory = null;
         _loadCts?.Cancel();
         _diffCts?.Cancel();
-        if (ReferenceEquals(_slot.Value, this))
+        lock (_open)
         {
-            _slot.Value = null;
+            _open.Remove(this);
         }
     }
 
     /// <summary>
     /// Registers the Git commands once per engine. They outlive a shell window, so each command forwards to the
-    /// panel that currently owns the slot; a later panel on the same engine takes it over.
+    /// last panel still open on the engine; when that panel closes, the one before it answers again.
     /// </summary>
     private void RegisterCommands()
     {
@@ -219,12 +224,25 @@ internal sealed class GitPanel : DockPanel
         RegisterTrustCommand(_engine);
     }
 
+    /// <summary>The panel that answers the Git commands for an engine: the last one opened that has not closed.</summary>
+    private static GitPanel? ActiveFor(GerrisEngine engine)
+    {
+        if (!OpenPanels.TryGetValue(engine, out var open))
+        {
+            return null;
+        }
+        lock (open)
+        {
+            return open.Count > 0 ? open[^1] : null;
+        }
+    }
+
     private void Register(string id, string title)
     {
-        var slot = _slot;
+        var engine = _engine;
         var registered = _engine.Commands.Register(
             new CommandDescriptor(id, title, "Git", UiOnly: true),
-            async (_, _, token) => slot.Value is { } panel
+            async (_, _, token) => ActiveFor(engine) is { } panel
                 ? await panel.ExecuteCommandAsync(id, token).ConfigureAwait(false)
                 : OperationResult<JsonElement?>.Failure(ErrorCodes.InvalidState, "The Git panel is closed."));
         if (!registered.IsSuccess)
@@ -392,10 +410,7 @@ internal sealed class GitPanel : DockPanel
         {
             return OperationResult<JsonElement?>.Failure(granted.Error);
         }
-        if (ActivePanels.TryGetValue(engine, out var slot) && slot.Value is { } panel)
-        {
-            panel.RequestRefresh();
-        }
+        ActiveFor(engine)?.RequestRefresh();
         return OperationResult.Success<JsonElement?>(null);
     }
 
@@ -405,6 +420,7 @@ internal sealed class GitPanel : DockPanel
     private void OnWorkspaceChanged(Workspace? workspace)
     {
         SubscribeWorkspace(workspace);
+        _generation++;
         QueueRefresh();
     }
 
@@ -441,31 +457,49 @@ internal sealed class GitPanel : DockPanel
         }, DispatcherPriority.Background);
     }
 
-    /// <summary>Loads the view off the UI thread and applies it unless a newer refresh has started. UI thread only.</summary>
+    /// <summary>
+    /// Loads the view off the UI thread and applies it. A refresh requested while a load runs is not cancelled: it
+    /// runs once more after that load, so a stream of changes cannot starve a slow status. UI thread only.
+    /// </summary>
     private async Task RefreshAsync()
     {
-        var root = _workspace?.Root.Path.Value;
-        var workspace = _workspace?.Root;
-        RefreshCount++;
-        var generation = ++_generation;
-        _loadCts?.Cancel();
-        var cts = _loadCts = new CancellationTokenSource();
-        GitView view;
-        try
+        if (_refreshing)
         {
-            view = await Task.Run(() => LoadAsync(root, workspace, cts.Token), cts.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
+            _refreshAgain = true;
             return;
         }
-        await _dispatcher.InvokeAsync(() =>
+        _refreshing = true;
+        try
         {
-            if (generation == _generation)
+            do
             {
-                Apply(view);
+                _refreshAgain = false;
+                RefreshCount++;
+                var root = _workspace?.Root.Path.Value;
+                var workspace = _workspace?.Root;
+                var generation = _generation;
+                var cts = _loadCts = new CancellationTokenSource();
+                GitView view;
+                try
+                {
+                    // No ConfigureAwait: the loop resumes on the UI thread, which owns the refresh state.
+                    view = await Task.Run(() => LoadAsync(root, workspace, cts.Token), cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                if (generation == _generation)
+                {
+                    Apply(view);
+                }
             }
-        });
+            while (_refreshAgain);
+        }
+        finally
+        {
+            _refreshing = false;
+        }
     }
 
     private async Task<GitView> LoadAsync(string? root, WorkspaceRoot? workspace, CancellationToken ct)
@@ -713,7 +747,7 @@ internal sealed class GitPanel : DockPanel
 
     private void OnCommitBoxKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        if (e.Key == Key.Enter && Application.Current?.PlatformSettings is { } platform && e.KeyModifiers == platform.HotkeyConfiguration.CommandModifiers)
         {
             Invoke(CommitCommand);
             e.Handled = true;
@@ -932,6 +966,6 @@ internal sealed class GitPanel : DockPanel
 
         /// <summary>The workspace's repository runs code that the user has not trusted; the panel offers the trust action.</summary>
         public static GitView Untrusted(string root, string message) =>
-            new(root, false, null, null, "Untrusted repository", message, GitGroup.Empty, GitGroup.Empty, GitGroup.Empty, GitGroup.Empty, NeedsTrust: true);
+            new(root, false, null, null, "Untrusted repository", $"{message} Trusting this folder lets Gerris run its programs, build commands, Git hooks and language servers.", GitGroup.Empty, GitGroup.Empty, GitGroup.Empty, GitGroup.Empty, NeedsTrust: true);
     }
 }
