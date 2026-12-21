@@ -192,15 +192,71 @@ public sealed class McpToolRegistry
         return _redactor is null ? result : Redact(result, _redactor);
     }
 
+    /// <summary>
+    /// Masks secrets in the text blocks and the string values of the structured content, in place, so annotations, meta and
+    /// every other member are kept. Masking keeps lengths, so offsets an agent takes from read_document stay valid.
+    /// </summary>
     private static CallToolResult Redact(CallToolResult result, SecretRedactor redactor)
     {
-        var content = result.Content
-            .Select(block => block is TextContentBlock text ? new TextContentBlock { Text = redactor.Redact(text.Text) ?? string.Empty } : block)
-            .ToList();
-        var structured = result.StructuredContent is { } value
-            ? JsonElement.Parse(redactor.Redact(value.GetRawText()) ?? "null")
-            : (JsonElement?)null;
-        return new CallToolResult { Content = content, IsError = result.IsError, StructuredContent = structured };
+        foreach (var block in result.Content)
+        {
+            if (block is TextContentBlock text)
+            {
+                text.Text = redactor.Mask(text.Text) ?? string.Empty;
+            }
+        }
+
+        if (result.StructuredContent is { } value)
+        {
+            result.StructuredContent = MaskStrings(value, redactor);
+        }
+
+        return result;
+    }
+
+    /// <summary>Copies <paramref name="value"/> with every string value masked; property names and other values are kept.</summary>
+    private static JsonElement MaskStrings(JsonElement value, SecretRedactor redactor)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            WriteMasked(writer, value, redactor);
+        }
+
+        using var document = JsonDocument.Parse(buffer.WrittenMemory);
+        return document.RootElement.Clone();
+    }
+
+    private static void WriteMasked(Utf8JsonWriter writer, JsonElement element, SecretRedactor redactor)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in element.EnumerateObject())
+                {
+                    writer.WritePropertyName(property.Name);
+                    WriteMasked(writer, property.Value, redactor);
+                }
+
+                writer.WriteEndObject();
+                break;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in element.EnumerateArray())
+                {
+                    WriteMasked(writer, item, redactor);
+                }
+
+                writer.WriteEndArray();
+                break;
+            case JsonValueKind.String:
+                writer.WriteStringValue(redactor.Mask(element.GetString()));
+                break;
+            default:
+                element.WriteTo(writer);
+                break;
+        }
     }
 
     private async ValueTask<CallToolResult> Invoke(

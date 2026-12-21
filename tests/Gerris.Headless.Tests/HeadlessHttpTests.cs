@@ -230,7 +230,7 @@ public sealed class HeadlessHttpTests
         using var temp = TempWorkspace.Create();
         var tokenPath = Path.Combine(temp.Root, "token");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        using var host = StartHost(Path.Combine(temp.Root, "missing"), tokenPath);
+        using var host = StartHostOn(Path.Combine(temp.Root, "missing"), tokenPath);
         try
         {
             await host.WaitForExitAsync(cts.Token);

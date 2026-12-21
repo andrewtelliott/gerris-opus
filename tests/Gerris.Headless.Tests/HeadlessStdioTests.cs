@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Gerris.Core.Security;
 using Gerris.Headless;
 using Gerris.TestKit;
 using ModelContextProtocol.Client;
@@ -43,6 +44,25 @@ public sealed class HeadlessStdioTests
         {
             Stop(host);
         }
+    }
+
+    [TestMethod]
+    public async Task Stdio_WorkspaceErrorNamesEnvironmentSecret_StderrHoldsOnlyTheMarker()
+    {
+        const string secret = "gerris-test-secret-91f2";
+        using var temp = TempWorkspace.Create();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        // The missing workspace path contains a value of an environment variable whose name looks secret.
+        using var host = StartHost(
+            new Dictionary<string, string> { ["GERRIS_TEST_TOKEN"] = secret },
+            "--workspace", Path.Combine(temp.Root, secret), "--stdio");
+
+        await host.WaitForExitAsync(cts.Token);
+        var stderr = await host.StandardError.ReadToEndAsync();
+
+        Assert.AreEqual(1, host.ExitCode);
+        Assert.DoesNotContain(secret, stderr);
+        Assert.Contains(SecretRedactor.Marker, stderr);
     }
 
     [TestMethod]
@@ -117,7 +137,9 @@ public sealed class HeadlessStdioTests
     }
 
     /// <summary>Starts the built host with the same runtime that runs the tests; stdout and stderr are the pipes.</summary>
-    private static Process StartHost(params string[] arguments)
+    private static Process StartHost(params string[] arguments) => StartHost(new Dictionary<string, string>(), arguments);
+
+    private static Process StartHost(IReadOnlyDictionary<string, string> environment, params string[] arguments)
     {
         var info = new ProcessStartInfo("dotnet")
         {
@@ -127,6 +149,11 @@ public sealed class HeadlessStdioTests
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        foreach (var (name, value) in environment)
+        {
+            info.Environment[name] = value;
+        }
+
         info.ArgumentList.Add(typeof(Program).Assembly.Location);
         foreach (var argument in arguments)
         {

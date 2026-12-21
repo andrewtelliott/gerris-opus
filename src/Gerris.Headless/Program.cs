@@ -15,7 +15,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 
 namespace Gerris.Headless;
@@ -80,11 +79,13 @@ public static class Program
         using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, context => RequestStop(context, stop));
         using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context => RequestStop(context, stop));
 
+        // Every line the host writes to stderr passes through this redactor, so configured and environment secrets stay out of logs.
+        var redactor = new SecretRedactor([], EnvironmentVariables());
         using var engine = HeadlessHost.CreateEngine();
         var opened = engine.Workspaces.Open(Path.GetFullPath(options.Workspace));
         if (!opened.IsSuccess)
         {
-            Console.Error.WriteLine($"gerris-headless: cannot open workspace '{options.Workspace}': {opened.Error}");
+            Console.Error.WriteLine(redactor.Redact($"gerris-headless: cannot open workspace '{options.Workspace}': {opened.Error}"));
             return 1;
         }
 
@@ -105,13 +106,13 @@ public static class Program
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                Console.Error.WriteLine($"gerris-headless: cannot create token file '{options.TokenFile}': {error.Message}");
+                Console.Error.WriteLine(redactor.Redact($"gerris-headless: cannot create token file '{options.TokenFile}': {error.Message}"));
                 return 1;
             }
         }
 
         using var operations = new McpOperations(TimeProvider.System, CompletedOperationRetention);
-        var registry = McpToolTable.CreateRegistry(new SecretRedactor([], EnvironmentVariables()));
+        var registry = McpToolTable.CreateRegistry(redactor);
         try
         {
             if (token is null)
@@ -153,7 +154,8 @@ public static class Program
 
     /// <summary>
     /// Serves Streamable HTTP on the loopback interface only. <see cref="LoopbackHttpGuard"/> admits a request only with a
-    /// loopback Host and Origin and the bearer credential. Logs go to stderr so stdout stays free of anything but protocol.
+    /// loopback Host and Origin and the bearer credential. No logging provider is registered, so stderr carries only the
+    /// redacted lines the host writes itself and stdout stays free of anything but protocol.
     /// </summary>
     private static async Task ServeHttpAsync(int port, string token, GerrisEngine engine, string root, McpProfile profile, McpToolRegistry registry, McpOperations operations, CancellationToken cancellationToken)
     {
@@ -161,7 +163,6 @@ public static class Program
         // An empty builder reads no appsettings.json, environment or command-line configuration: a repository used as
         // the working directory cannot widen the listener. The only endpoint is the loopback port set here.
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
-        builder.Logging.AddConsole(console => console.LogToStandardErrorThreshold = LogLevel.Trace);
         builder.WebHost.UseKestrelCore().ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port));
         builder.Services.AddRouting();
         builder.Services.AddMcpServer().WithHttpTransport(transport =>
