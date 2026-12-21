@@ -425,6 +425,89 @@ public sealed class RecoveryJournalTests
 
     [TestMethod]
     [TestCategory("Integration")]
+    public void FileChangedOnDiskSinceTheSnapshot_SaveConflictsUntilTheUserForcesIt()
+    {
+        const string External = "rewritten by another program\n";
+        using var sandbox = new Sandbox();
+        var file = sandbox.WriteFile("a.txt", "base\n");
+        using (var crashed = new Session(sandbox))
+        {
+            Edit(crashed.OpenTracked("a.txt"), TextEdit.Insert(0, "unsaved "));
+            crashed.Elapse();
+        }
+
+        File.WriteAllText(file, External);
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(5));
+        using var next = new Session(sandbox);
+        var recovered = next.Journal.Recover(next.Journal.Recoverable.Single(), next.Registry);
+        Assert.IsTrue(recovered.Value.ChangedOnDisk);
+        var id = recovered.Value.Document.Id;
+
+        var refused = next.Registry.Save(id);
+
+        Assert.IsFalse(refused.IsSuccess);
+        Assert.AreEqual(ErrorCodes.Conflict, refused.Error!.Code);
+        Assert.AreEqual(External, File.ReadAllText(file), "A refused save writes nothing.");
+
+        Assert.IsTrue(next.Registry.Save(id, force: true).IsSuccess);
+        Assert.AreEqual("unsaved base\n", File.ReadAllText(file));
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    public void FileChangedOnDiskSinceTheSnapshot_ReloadDiscardingTakesTheFileAndDropsTheRecoveredText()
+    {
+        const string External = "rewritten by another program\n";
+        using var sandbox = new Sandbox();
+        var file = sandbox.WriteFile("a.txt", "base\n");
+        using (var crashed = new Session(sandbox))
+        {
+            Edit(crashed.OpenTracked("a.txt"), TextEdit.Insert(0, "unsaved "));
+            crashed.Elapse();
+        }
+
+        File.WriteAllText(file, External);
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(5));
+        using var next = new Session(sandbox);
+        var recovered = next.Journal.Recover(next.Journal.Recoverable.Single(), next.Registry);
+        var id = recovered.Value.Document.Id;
+
+        var reloaded = next.Registry.Reload(id, discardChanges: true);
+
+        Assert.IsTrue(reloaded.IsSuccess, reloaded.Error?.ToString());
+        Assert.AreEqual(External, recovered.Value.Document.Document.Snapshot.GetText());
+        Assert.IsFalse(recovered.Value.Document.Document.IsDirty);
+        Assert.AreEqual(External, File.ReadAllText(file));
+        Assert.IsTrue(next.Registry.Save(id).IsSuccess, "After a reload the file is the document's base again.");
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    public void WorkspaceMovedSinceTheCrash_RecoverResolvesTheSameRelativeFile()
+    {
+        using var sandbox = new Sandbox();
+        sandbox.WriteFile("a.txt", "base\n");
+        using (var crashed = new Session(sandbox))
+        {
+            Edit(crashed.OpenTracked("a.txt"), TextEdit.Insert(0, "unsaved "));
+            crashed.Elapse();
+        }
+
+        var moved = Path.Combine(Path.GetDirectoryName(sandbox.WorkspaceDirectory)!, "moved-ws");
+        Directory.Move(sandbox.WorkspaceDirectory, moved);
+        using var next = new Session(sandbox, workspace: moved);
+        var entry = next.Journal.Recoverable.Single();
+
+        var recovered = next.Journal.Recover(entry, next.Registry);
+
+        Assert.IsTrue(recovered.IsSuccess, recovered.Error?.ToString());
+        Assert.AreEqual("unsaved base\n", recovered.Value.Document.Document.Snapshot.GetText());
+        Assert.EndsWith(Path.Combine("moved-ws", "a.txt"), recovered.Value.Document.Location.Absolute.Value);
+        Assert.IsEmpty(next.Journal.Recoverable);
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
     public void DamagedEntriesAndUnfinishedWrites_AreDroppedWithoutHidingTheValidEntry()
     {
         using var sandbox = new Sandbox();
@@ -623,10 +706,10 @@ public sealed class RecoveryJournalTests
     {
         private readonly RecoveryLimits _limits;
 
-        public Session(Sandbox sandbox, RecoveryLimits? limits = null)
+        public Session(Sandbox sandbox, RecoveryLimits? limits = null, string? workspace = null)
         {
             _limits = limits ?? RecoveryLimits.Default;
-            Registry = new DocumentRegistry(WorkspaceRoot.Open(sandbox.WorkspaceDirectory).Value);
+            Registry = new DocumentRegistry(WorkspaceRoot.Open(workspace ?? sandbox.WorkspaceDirectory).Value);
             var opened = RecoveryJournal.Open(sandbox.JournalDirectory, _limits, Time);
             Assert.IsTrue(opened.IsSuccess, opened.Error?.ToString());
             Journal = opened.Value;

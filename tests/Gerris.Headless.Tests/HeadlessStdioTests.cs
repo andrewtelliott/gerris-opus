@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using Gerris.Core.Security;
 using Gerris.Headless;
 using Gerris.TestKit;
@@ -137,6 +138,70 @@ public sealed class HeadlessStdioTests
         finally
         {
             Stop(host);
+        }
+    }
+
+    /// <summary>
+    /// G-321: a host killed with SIGKILL after an unsaved edit leaves the text in the journal; the next engine on the same
+    /// data directory is told the previous session was interrupted and recovers the text, with the disk file untouched.
+    /// </summary>
+    [TestMethod]
+    public async Task Stdio_KilledWithUnsavedEdit_NextEngineRecoversTheText()
+    {
+        const string edited = "edited by agent\n";
+        using var temp = TempWorkspace.Create();
+        File.WriteAllText(Path.Combine(temp.Root, "a.txt"), "on disk\n");
+        var data = temp.PathOf("data");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost("--workspace", temp.Root, "--profile", "programmer", "--data-dir", data, "--stdio");
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(host.StandardInput.BaseStream, host.StandardOutput.BaseStream),
+                null,
+                null,
+                cts.Token);
+
+            var workspaceId = Structured(await client.CallToolAsync("get_workspace", null, cancellationToken: cts.Token))
+                .GetProperty("workspaceId").GetString()!;
+            var opened = await client.CallToolAsync(
+                "open_document",
+                new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = "a.txt" },
+                cancellationToken: cts.Token);
+            var version = Structured(opened).GetProperty("version").GetInt64();
+            await client.CallToolAsync(
+                "replace_document",
+                new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = "a.txt", ["expectedVersion"] = version, ["text"] = edited },
+                cancellationToken: cts.Token);
+
+            // The journal writes after its quiet period, so the kill must wait until the edit is on disk.
+            await WaitForJournalAsync(data, Encoding.Unicode.GetBytes(edited), cts.Token);
+            host.Kill(entireProcessTree: true);
+            await host.WaitForExitAsync(cts.Token);
+        }
+        finally
+        {
+            Stop(host);
+        }
+
+        using var engine = HeadlessHost.CreateEngine(data);
+        Assert.IsTrue(engine.Workspaces.Open(temp.Root, watch: false).IsSuccess);
+        Assert.IsTrue(engine.Recovery!.PreviousSessionInterrupted);
+        var recovered = engine.Recovery.Recover(engine.Recovery.Recoverable.Single(), engine.Workspaces.Current!.Documents);
+        Assert.IsTrue(recovered.IsSuccess);
+        Assert.IsTrue(recovered.Value.Document.Document.IsDirty);
+        Assert.AreEqual(edited, recovered.Value.Document.Document.Current.Snapshot.GetText());
+        Assert.AreEqual("on disk\n", File.ReadAllText(Path.Combine(temp.Root, "a.txt")));
+    }
+
+    /// <summary>Polls the journal directory until a recovery entry holds <paramref name="text"/>; the token bounds the wait.</summary>
+    private static async Task WaitForJournalAsync(string dataDirectory, byte[] text, CancellationToken token)
+    {
+        var journal = Path.Combine(dataDirectory, "recovery");
+        while (!Directory.Exists(journal) ||
+               !Directory.EnumerateFiles(journal, "*.gerris-recovery").Any(file => File.ReadAllBytes(file).AsSpan().IndexOf(text) >= 0))
+        {
+            await Task.Delay(50, token);
         }
     }
 

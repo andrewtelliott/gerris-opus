@@ -61,12 +61,14 @@ flowchart TD
 | `Trust` | `WorkspaceTrustStore?` | engine; null without a data directory | no |
 | `StartupProjects` | `StartupProjectStore?` | engine; null without a data directory | no |
 | `Settings` | `SettingsStore?` | engine; null without a data directory | no |
+| `Recovery` | `RecoveryJournal?` | engine; null without a data directory, or when `RecoveryError` says another session holds it | yes: `EndSession`, then dispose, before the workspace closes |
+| `RecoveryError` | `OperationError?` | engine; set when a data directory was given but the journal could not be opened | no |
 
 `Dispose` is idempotent. It disposes terminals, debug sessions, language servers and syntax sessions, then closes the open workspace, which releases its execution and documents.
 
 Opening a workspace creates `Execution` and `Breakpoints`. Closing it ends the workspace's language servers and debug sessions (see threading below).
 
-Without `EngineOptions.DataDirectory`, `Trust`, `StartupProjects` and `Settings` are null and no workspace is trusted. Desktop currently constructs its engine without a data directory.
+Without `EngineOptions.DataDirectory`, `Trust`, `StartupProjects`, `Settings` and `Recovery` are null and no workspace is trusted. Desktop passes `UserData.Folder` as its data directory.
 
 ## Threading
 

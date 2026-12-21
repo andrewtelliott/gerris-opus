@@ -2,6 +2,7 @@ using Gerris.Core.Commands;
 using Gerris.Core.Documents;
 using Gerris.Core.Events;
 using Gerris.Core.Paths;
+using Gerris.Core.Recovery;
 using Gerris.Core.Results;
 using Gerris.Core.Security;
 using Gerris.Core.Settings;
@@ -79,6 +80,15 @@ public sealed class GerrisEngine : IDisposable
             Trust = new WorkspaceTrustStore(System.IO.Path.Combine(dataDirectory, "trust.json"));
             StartupProjects = new StartupProjectStore(System.IO.Path.Combine(dataDirectory, "startup-projects.json"));
             Settings = new SettingsStore(System.IO.Path.Combine(dataDirectory, "settings.json"));
+            var journal = RecoveryJournal.Open(System.IO.Path.Combine(dataDirectory, "recovery"), time: Time);
+            if (journal.IsSuccess)
+            {
+                Recovery = journal.Value;
+            }
+            else
+            {
+                RecoveryError = journal.Error;
+            }
         }
 
         Workspaces = new WorkspaceService();
@@ -137,6 +147,16 @@ public sealed class GerrisEngine : IDisposable
     /// <summary>Persisted user settings, one store per engine. Null without a data directory, like <see cref="Trust"/>.</summary>
     public SettingsStore? Settings { get; }
 
+    /// <summary>
+    /// Unsaved text of open documents, kept under the data directory so a crash does not lose it. Null without a data
+    /// directory, or when <see cref="RecoveryError"/> says the directory is in use by another running session (that
+    /// session owns the journal; this engine must not claim its entries as a crash).
+    /// </summary>
+    public RecoveryJournal? Recovery { get; }
+
+    /// <summary>Why <see cref="Recovery"/> is null although a data directory was given; null otherwise.</summary>
+    public OperationError? RecoveryError { get; }
+
     /// <summary>The open workspace's command runner; created when the workspace opens and killed when it closes. Null with no workspace.</summary>
     public ExecutionService? Execution { get; private set; }
 
@@ -187,6 +207,13 @@ public sealed class GerrisEngine : IDisposable
             LanguageSessions.DisposeAsync().AsTask().GetAwaiter().GetResult();
             LanguageServers.Dispose();
             Syntax.Dispose();
+            // Ends the session before the workspace closes, so the discarded documents are not written to the journal again.
+            if (Recovery?.EndSession() is { IsSuccess: false } ended)
+            {
+                Events.Publish(new EngineEvent("recovery.end_session_failed", ended.Error.Message));
+            }
+
+            Recovery?.Dispose();
             Workspaces.Close(DirtyClosePolicy.Discard);
         }
     }
@@ -234,6 +261,9 @@ public sealed class GerrisEngine : IDisposable
             services.Add(Describe(nameof(Breakpoints), Breakpoints));
         }
 
+        // Always listed: whether a journal is open depends on the data directory and on other sessions, not on the host.
+        services.Add(new ServiceDescription(nameof(Recovery), typeof(RecoveryJournal).FullName!));
+
         return services;
     }
 
@@ -260,6 +290,11 @@ public sealed class GerrisEngine : IDisposable
             Syntax.Release(closed.Document);
             LanguageSessions.DocumentClosed(workspace.Root, closed.Location.Absolute);
         };
+        if (Recovery is { } journal)
+        {
+            workspace.Documents.Opened += journal.Track;
+            workspace.Documents.Closed += journal.Untrack;
+        }
     }
 
     /// <summary>
