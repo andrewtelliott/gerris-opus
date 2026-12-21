@@ -14,6 +14,7 @@ using Gerris.Desktop.Commands;
 using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Explorer;
+using Gerris.Desktop.Git;
 using Gerris.Desktop.Navigation;
 using Gerris.Desktop.Search;
 using Gerris.Desktop.Session;
@@ -91,6 +92,8 @@ internal sealed class ShellWindow : Window
         var bottom = new BottomTabs { Name = "BottomPanel" };
         Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
         bottom.AddTab("search", "SEARCH", Search);
+        Git = new GitPanel(engine, Editor);
+        bottom.AddTab("git", "GIT", Git);
         // Added last, so TERMINAL is the selected tab at start. Its shell is started only by its own New Terminal.
         bottom.AddTab("terminal", "TERMINAL", new TerminalPanel(engine.Terminals, new PlatformTextClipboard(this)));
         BottomPanel = bottom;
@@ -170,6 +173,9 @@ internal sealed class ShellWindow : Window
 
     /// <summary>Gets the explorer tree of the open workspace.</summary>
     public ExplorerTree Explorer { get; }
+
+    /// <summary>Gets the Git panel in the bottom region.</summary>
+    internal GitPanel Git { get; }
 
     public CodeEditor Editor { get; } = new();
 
@@ -285,6 +291,7 @@ internal sealed class ShellWindow : Window
         _session?.Save(_closingState ?? ShellSession.Capture(_engine, Tabs, Editor));
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
         Explorer.Detach();
+        Git.Detach();
         Tabs.Detach();
         Editor.CloseDocument();
         base.OnClosed(e);
