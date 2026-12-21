@@ -40,6 +40,7 @@ public sealed record LaunchDisplay(IReadOnlyList<string> Arguments, IReadOnlyDic
 /// <item>the execution configuration command (<see cref="ExecutionCommand"/>);</item>
 /// <item>the explicit call (<see cref="LaunchOverrides"/>).</item>
 /// </list>
+/// A profile's application URLs become <c>ASPNETCORE_URLS</c> at the profile layer.
 /// Environment variables are merged one name at a time: a higher layer replaces the value of a name a lower layer set, and
 /// names are compared case-insensitively on Windows only. Arguments are replaced as a whole: the highest layer that supplies
 /// arguments wins, and a layer supplies arguments when its list is non-empty (the explicit call also when its list is empty).
@@ -58,6 +59,12 @@ public static class LaunchMerge
 
         var overridden = new List<string>();
         var names = new HashSet<string>(comparer);
+        if (profile is { ApplicationUrls.Count: > 0 })
+        {
+            // The profile's applicationUrl is its ASPNETCORE_URLS; its own environmentVariables may still override it.
+            Apply(new Dictionary<string, string> { ["ASPNETCORE_URLS"] = string.Join(';', profile.ApplicationUrls) });
+        }
+
         Apply(profile?.Environment);
         Apply(command?.Environment);
         Apply(overrides?.Environment);

@@ -252,6 +252,7 @@ public sealed class DapConnectionTests
     [DataRow("no-type", "malformed_message")]
     [DataRow("response-without-success", "malformed_message")]
     [DataRow("trailing-garbage", "malformed_message")]
+    [DataRow("nested-beyond-depth", "malformed_message")]
     public async Task Disconnect_AnyCause_ResolvesEveryPendingRequest(string failure, string cause)
     {
         var adapter = new FakeDebugAdapter();
@@ -295,6 +296,9 @@ public sealed class DapConnectionTests
                 break;
             case "response-without-success":
                 await adapter.SendRawAsync("""{"seq":1,"type":"response","request_seq":1,"command":"threads"}""");
+                break;
+            case "nested-beyond-depth":
+                await adapter.SendRawAsync("""{"seq":1,"type":"event","event":"output","body":""" + new string('[', 5000) + new string(']', 5000) + "}");
                 break;
             case "trailing-garbage":
                 await adapter.SendRawAsync("""{"seq":1,"type":"event","event":"output"} {"seq":2}""");
