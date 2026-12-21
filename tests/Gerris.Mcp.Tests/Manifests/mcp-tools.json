@@ -437,7 +437,7 @@
     {
       "name": "clear_breakpoints",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Remove all breakpoints, or all in one file.",
       "scopes": [
@@ -446,7 +446,73 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "hitCondition": {
+            "type": "string"
+          },
+          "logMessage": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "filterId": {
+                  "type": "string"
+                },
+                "condition": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "filterId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "removed",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "close_document",
@@ -1052,7 +1118,7 @@
     {
       "name": "disable_breakpoint",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Disable a breakpoint without removing it.",
       "scopes": [
@@ -1060,7 +1126,98 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "hitCondition": {
+            "type": "string"
+          },
+          "logMessage": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "filterId": {
+                  "type": "string"
+                },
+                "condition": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "filterId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "line",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "hitCondition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "logMessage",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "discover_tests",
@@ -1130,7 +1287,7 @@
     {
       "name": "enable_breakpoint",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Enable a breakpoint.",
       "scopes": [
@@ -1138,7 +1295,98 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "hitCondition": {
+            "type": "string"
+          },
+          "logMessage": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "filterId": {
+                  "type": "string"
+                },
+                "condition": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "filterId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "line",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "hitCondition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "logMessage",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "evaluate_expression",
@@ -1348,7 +1596,7 @@
     {
       "name": "get_breakpoint_status",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Report whether the debug adapter verified a breakpoint.",
       "scopes": [
@@ -1357,7 +1605,78 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "hitCondition": {
+            "type": "string"
+          },
+          "logMessage": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "filterId": {
+                  "type": "string"
+                },
+                "condition": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "filterId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_build_diagnostics",
@@ -4254,7 +4573,7 @@
     {
       "name": "list_breakpoints",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "List breakpoints with their state.",
       "scopes": [
@@ -4263,7 +4582,78 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "hitCondition": {
+            "type": "string"
+          },
+          "logMessage": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "filterId": {
+                  "type": "string"
+                },
+                "condition": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "filterId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_build_configurations",
@@ -5602,7 +5992,7 @@
     {
       "name": "remove_breakpoint",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Remove one breakpoint.",
       "scopes": [
@@ -5611,7 +6001,98 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "hitCondition": {
+            "type": "string"
+          },
+          "logMessage": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "filterId": {
+                  "type": "string"
+                },
+                "condition": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "filterId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "line",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "hitCondition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "logMessage",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "remove_watch",
@@ -6549,7 +7030,7 @@
     {
       "name": "set_breakpoint",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Set an unconditional breakpoint at a source location.",
       "scopes": [
@@ -6557,12 +7038,103 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "hitCondition": {
+            "type": "string"
+          },
+          "logMessage": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "filterId": {
+                  "type": "string"
+                },
+                "condition": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "filterId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "line",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "hitCondition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "logMessage",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "set_breakpoint_condition",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Set or clear a breakpoint\u0027s condition, hit count or log message.",
       "scopes": [
@@ -6572,12 +7144,103 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "hitCondition": {
+            "type": "string"
+          },
+          "logMessage": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "filterId": {
+                  "type": "string"
+                },
+                "condition": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "filterId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "line",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "hitCondition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "logMessage",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "set_exception_breakpoints",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Choose which exception filters stop execution.",
       "scopes": [
@@ -6585,7 +7248,73 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "hitCondition": {
+            "type": "string"
+          },
+          "logMessage": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "filterId": {
+                  "type": "string"
+                },
+                "condition": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "filterId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "filters",
+            "type": "array",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "set_expression_value",

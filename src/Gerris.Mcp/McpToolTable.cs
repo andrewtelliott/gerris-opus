@@ -36,5 +36,6 @@ public static class McpToolTable
             .. DebugInspectTools.Registrations,
             .. DebugSessionTools.Registrations,
             .. DebugStepTools.Registrations,
+            .. DebugBreakpointTools.Registrations,
         ], redactor);
 }
