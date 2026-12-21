@@ -40,7 +40,9 @@ internal static class ExecutionTools
         var started = service.Value.StartDeclared(configurationId);
         if (!started.IsSuccess)
         {
-            return McpResults.Failure(started.Error);
+            return started.Error.Code == ErrorCodes.PermissionDenied
+                ? McpResults.Failure(new OperationError(ErrorCodes.PermissionDenied, UntrustedHint))
+                : McpResults.Failure(started.Error);
         }
 
         var owned = RunTools.Operations.Add(call.Session, started.Value);
@@ -76,6 +78,10 @@ internal static class ExecutionTools
     }
 
     public static string Count(int count) => count.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>What the user must do: MCP scopes never grant trust, so only the Gerris app can.</summary>
+    internal const string UntrustedHint =
+        "This workspace is not trusted for running commands, so nothing was started. Trust the workspace in the Gerris app, then retry. MCP tools cannot grant trust.";
 
     private static string KindName(ExecutionCommandKind kind) => kind switch
     {
