@@ -170,6 +170,6 @@ internal static class DebugInspectTools
     }
 
     /// <summary>A short digest of the listed items: a cursor issued for another listing is stale.</summary>
-    private static string Digest(IEnumerable<string> parts) =>
+    internal static string Digest(IEnumerable<string> parts) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', parts))))[..16];
 }
