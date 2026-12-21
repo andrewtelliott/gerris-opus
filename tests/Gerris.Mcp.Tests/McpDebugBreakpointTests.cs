@@ -262,12 +262,14 @@ public sealed class McpDebugBreakpointTests
         var session = engine.Debugging.Get(sessionId).Value.Session;
         await using var client = await ConnectAsync(engine, temp, McpProfile.Debug, cts.Token);
         var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+        const string verifiedLine3 = """{"breakpoints":[{"id":1,"verified":true,"line":3}]}""";
+        // The pump sends one setBreakpoints at a time for each store change: answer the first before the conditional
+        // breakpoint is added, so the second request is the one that carries the new state and is answered too.
         await client.CallToolAsync("set_breakpoint", Args(workspaceId, ("path", MainPath), ("line", 3)), cancellationToken: cts.Token);
+        await adapter.RespondAsync(await adapter.ReceiveAsync("setBreakpoints"), verifiedLine3);
         await client.CallToolAsync("set_breakpoint", Args(workspaceId, ("path", MainPath), ("line", 9), ("condition", "i == 2")), cancellationToken: cts.Token);
-        var synced = session.WaitForBreakpointSyncAsync(cts.Token);
-        var request = await adapter.ReceiveAsync("setBreakpoints");
-        await adapter.RespondAsync(request, """{"breakpoints":[{"id":1,"verified":true,"line":3}]}""");
-        await synced;
+        await adapter.RespondAsync(await adapter.ReceiveAsync("setBreakpoints"), verifiedLine3);
+        await session.WaitForBreakpointSyncAsync(cts.Token);
 
         var result = await client.CallToolAsync("get_breakpoint_status", Args(workspaceId, ("sessionId", sessionId)), cancellationToken: cts.Token);
 
