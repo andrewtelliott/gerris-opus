@@ -25,3 +25,20 @@ Footprint by cycle (run 2, one value per 0.1 MiB step): flat near 31.9 MiB for c
   objects only, with no providers or UI. The G-308 validation requires it; it is open.
 - Single process, `GC.Collect` before each sample (the sample is after collection, so it excludes garbage).
   Not an official run; load not controlled.
+
+## Long runs (engine-cycles, 3000 cycles)
+
+Command: `engine-cycles <mode> <file> <dataDir> <n> <every>` (`bench/Gerris.Benchmarks/EngineCycleProbe.cs`). Each cycle opens the workspace (watchers on), opens and edits one document, closes with discard. Checkpoints collect the process before reading managed heap and count how many per-cycle `Workspace`, `Document` and `GerrisEngine` objects are still reachable.
+
+| mode | cycles | footprint MiB (first → last) | managed MiB (first → last) | threads | reachable workspace/document/engine after close |
+|---|---|---|---|---|---|
+| shared (one engine, data dir) | 250 → 3000 | 56.36 → 56.86 | 2.05 → 2.40 | 16–17 | 1 / 1 / 0 (the latest, still in a local) |
+| engine (engine per cycle, dispose) | 250 → 3000 | 58.41 → 52.27 (one drop at ~750) | 2.07 → 2.64 | 15–17 | 1 / 1 / 1 (the latest) |
+
+Earlier 500-cycle runs (every 100): service 54.0 → 54.5 MiB; shared 57.5 → 58.2; engine 58.5 → 60.0. Footprint plateaus after the first few hundred cycles.
+
+Reading:
+- Footprint: plateau. No linear growth.
+- Reachable objects: no growth. Each cycle's Workspace/Document/Engine is released; only the latest, which the probe holds in a local, is reachable.
+- Managed heap: slow linear growth, about 130 B/cycle (shared) and about 210 B/cycle (engine). Small, but not a plateau. The holder is NOT identified: it is not a per-cycle Workspace, Document or Engine. Candidates to check: per-workspace id or path caches, event subscriptions held by a long-lived service, recovery or trust stores. Not fixed in this commit.
+- Not covered: LanguageSessions with a FakeProcess lsp: server (needs the test-kit fake process, not referenced from the bench project). Watcher is covered: `service` mode opens with watch on.

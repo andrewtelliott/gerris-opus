@@ -19,6 +19,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Gerris.Core\Gerris.Core.csproj" />
+    <ProjectReference Include="..\..\src\Gerris.Engine\Gerris.Engine.csproj" />
     <ProjectReference Include="..\Gerris.Fixtures\Gerris.Fixtures.csproj" />
   </ItemGroup>
 </Project>
