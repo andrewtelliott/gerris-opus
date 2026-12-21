@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using Gerris.Core.Security;
 using Gerris.Engine;
 using Gerris.Mcp;
+using Microsoft.Win32.SafeHandles;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Gerris.Headless.Tests")]
 
@@ -126,7 +127,7 @@ public static class Program
                 var session = new Gerris.Mcp.McpSession(engine, new McpSessionOptions(root.Path.Value, options.Profile));
                 try
                 {
-                    var output = new TransportOutputStream(Console.OpenStandardOutput(), () =>
+                    var output = new TransportOutputStream(StandardOutput(), () =>
                     {
                         exitCode = 1;
                         stop.Cancel();
@@ -175,6 +176,11 @@ public static class Program
         Console.Error.WriteLine("gerris-headless: shutdown did not finish within the deadline; exiting");
         Environment.Exit(1);
     }
+
+    /// <summary>Unbuffered stdout on file descriptor 1. Console's stream ignores EPIPE on Unix, so a closed reader
+    /// would never fail the transport; a file stream reports it as an IOException.</summary>
+    private static Stream StandardOutput() =>
+        new FileStream(new SafeFileHandle(1, ownsHandle: false), FileAccess.Write, bufferSize: 0);
 
     private static async Task ServeStdioAsync(Gerris.Mcp.McpSession session, McpToolRegistry registry, Stream output, CancellationToken cancellationToken)
     {
