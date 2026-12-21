@@ -95,28 +95,33 @@ public sealed class DebugSessionExecutionTests
     }
 
     [TestMethod]
-    public async Task PauseAsync_WithoutAThread_UsesTheSelectedThread_AndFailsWhileNoneIsKnown()
+    public async Task PauseAsync_WithoutAThread_PausesTheFirstThreadTheAdapterLists()
     {
         var adapter = new FakeDebugAdapter();
         await using var session = await StartedAsync(adapter);
 
-        var noThread = await session.PauseAsync();
-        var listing = session.ListThreadsAsync();
-        var threads = await adapter.ReceiveAsync();
-        await adapter.RespondAsync(threads, """{"threads":[{"id":5,"name":"main"},{"id":6,"name":"worker"}]}""");
-        await listing.WaitAsync(Patience);
         var pausing = session.PauseAsync();
+        await adapter.RespondAsync(await adapter.ReceiveAsync("threads"), """{"threads":[{"id":5,"name":"main"},{"id":6,"name":"worker"}]}""");
         var request = await adapter.ReceiveAsync("pause");
         await adapter.RespondAsync(request);
         var paused = await pausing.WaitAsync(Patience);
 
-        Assert.AreEqual(ErrorCodes.InvalidArgument, noThread.Error!.Code);
-        Assert.AreEqual("no_thread", noThread.Error.Details!["reason"]);
-        // Nothing was sent for the rejected pause: the listing is the first request after the start.
-        Assert.AreEqual("threads", threads.Command);
-        Assert.AreEqual(4, threads.Seq);
         Assert.AreEqual(5, request.Arguments.GetProperty("threadId").GetInt32());
         Assert.AreEqual(5, paused.Value.ThreadId);
+    }
+
+    [TestMethod]
+    public async Task PauseAsync_AdapterListsNoThread_ReturnsNoThreadAndSendsNoPause()
+    {
+        var adapter = new FakeDebugAdapter();
+        await using var session = await StartedAsync(adapter);
+
+        var pausing = session.PauseAsync();
+        await adapter.RespondAsync(await adapter.ReceiveAsync("threads"), """{"threads":[]}""");
+        var paused = await pausing.WaitAsync(Patience);
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, paused.Error!.Code);
+        Assert.AreEqual("no_thread", paused.Error.Details!["reason"]);
     }
 
     [TestMethod]

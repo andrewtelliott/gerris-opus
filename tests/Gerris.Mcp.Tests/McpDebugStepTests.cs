@@ -1,4 +1,5 @@
 using Gerris.Core.Results;
+using Gerris.Debugging;
 using Gerris.Debugging.Tests;
 using Gerris.Engine;
 using Gerris.TestKit;
@@ -28,6 +29,7 @@ public sealed class McpDebugStepTests
         await PlayStartAsync(adapter, ConfigurationDone);
         var sessionId = (await starting).Value.Id;
         await adapter.EventAsync("stopped", StoppedBody);
+        await UntilStoppedAsync(engine, cts.Token);
         var session = new McpSession(engine, new McpSessionOptions(temp.PathOf("proj"), McpProfile.Debug));
         await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = await WorkspaceIdAsync(client, cts.Token);
@@ -104,6 +106,7 @@ public sealed class McpDebugStepTests
         await PlayStartAsync(adapter, ConfigurationDone);
         var sessionId = (await starting).Value.Id;
         await adapter.EventAsync("stopped", StoppedBody);
+        await UntilStoppedAsync(engine, cts.Token);
         var session = new McpSession(engine, new McpSessionOptions(temp.PathOf("proj"), McpProfile.Debug));
         await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = await WorkspaceIdAsync(client, cts.Token);
@@ -134,6 +137,7 @@ public sealed class McpDebugStepTests
         await PlayStartAsync(adapter, ConfigurationDone);
         Assert.IsTrue((await starting).IsSuccess);
         await adapter.EventAsync("stopped", StoppedBody);
+        await UntilStoppedAsync(engine, cts.Token);
         var session = new McpSession(engine, new McpSessionOptions(temp.PathOf("proj"), McpProfile.Debug));
         await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
         var workspaceId = await WorkspaceIdAsync(client, cts.Token);
@@ -144,5 +148,14 @@ public sealed class McpDebugStepTests
 
         Assert.IsFalse(result.IsError ?? false);
         Assert.AreEqual(1, Structured(result).GetProperty("threadId").GetInt32());
+    }
+
+    /// <summary>Waits until the session has processed the adapter's stop; a step sent before that is refused.</summary>
+    private static async Task UntilStoppedAsync(GerrisEngine engine, CancellationToken cancellationToken)
+    {
+        while (engine.Debugging.Active?.Session.State != DebugSessionState.Stopped)
+        {
+            await Task.Delay(5, cancellationToken);
+        }
     }
 }
