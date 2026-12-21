@@ -2075,12 +2075,6 @@
           "threadId": {
             "type": "integer"
           },
-          "frameId": {
-            "type": "integer"
-          },
-          "stopGeneration": {
-            "type": "integer"
-          },
           "cursor": {
             "type": "string"
           }
@@ -3653,12 +3647,6 @@
           "stopGeneration": {
             "type": "integer"
           },
-          "variablesReference": {
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          },
           "start": {
             "type": "integer"
           },
@@ -3670,12 +3658,18 @@
           }
         },
         "required": [
-          "workspaceId"
+          "workspaceId",
+          "threadId",
+          "frameId",
+          "stopGeneration"
         ],
         "additionalProperties": false
       },
       "required": [
-        "workspaceId"
+        "workspaceId",
+        "threadId",
+        "frameId",
+        "stopGeneration"
       ],
       "result": {
         "properties": [
@@ -3942,12 +3936,6 @@
           "stopGeneration": {
             "type": "integer"
           },
-          "variablesReference": {
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          },
           "start": {
             "type": "integer"
           },
@@ -3959,12 +3947,18 @@
           }
         },
         "required": [
-          "workspaceId"
+          "workspaceId",
+          "threadId",
+          "frameId",
+          "stopGeneration"
         ],
         "additionalProperties": false
       },
       "required": [
-        "workspaceId"
+        "workspaceId",
+        "threadId",
+        "frameId",
+        "stopGeneration"
       ],
       "result": {
         "properties": [
@@ -4320,12 +4314,18 @@
           }
         },
         "required": [
-          "workspaceId"
+          "workspaceId",
+          "threadId",
+          "frameId",
+          "stopGeneration"
         ],
         "additionalProperties": false
       },
       "required": [
-        "workspaceId"
+        "workspaceId",
+        "threadId",
+        "frameId",
+        "stopGeneration"
       ],
       "result": {
         "properties": [
@@ -4559,18 +4559,21 @@
           },
           "stopGeneration": {
             "type": "integer"
-          },
-          "cursor": {
-            "type": "string"
           }
         },
         "required": [
-          "workspaceId"
+          "workspaceId",
+          "threadId",
+          "frameId",
+          "stopGeneration"
         ],
         "additionalProperties": false
       },
       "required": [
-        "workspaceId"
+        "workspaceId",
+        "threadId",
+        "frameId",
+        "stopGeneration"
       ],
       "result": {
         "properties": [
@@ -5389,20 +5392,11 @@
           "sessionId": {
             "type": "string"
           },
-          "threadId": {
-            "type": "integer"
-          },
-          "frameId": {
+          "variablesReference": {
             "type": "integer"
           },
           "stopGeneration": {
             "type": "integer"
-          },
-          "variablesReference": {
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
           },
           "start": {
             "type": "integer"
@@ -5415,12 +5409,16 @@
           }
         },
         "required": [
-          "workspaceId"
+          "workspaceId",
+          "variablesReference",
+          "stopGeneration"
         ],
         "additionalProperties": false
       },
       "required": [
-        "workspaceId"
+        "workspaceId",
+        "variablesReference",
+        "stopGeneration"
       ],
       "result": {
         "properties": [
@@ -5464,38 +5462,32 @@
           "sessionId": {
             "type": "string"
           },
-          "threadId": {
-            "type": "integer"
-          },
-          "frameId": {
+          "variablesReference": {
             "type": "integer"
           },
           "stopGeneration": {
             "type": "integer"
           },
-          "variablesReference": {
-            "type": "integer"
-          },
           "name": {
             "type": "string"
-          },
-          "start": {
-            "type": "integer"
-          },
-          "count": {
-            "type": "integer"
           },
           "cursor": {
             "type": "string"
           }
         },
         "required": [
-          "workspaceId"
+          "workspaceId",
+          "variablesReference",
+          "stopGeneration",
+          "name"
         ],
         "additionalProperties": false
       },
       "required": [
-        "workspaceId"
+        "workspaceId",
+        "variablesReference",
+        "stopGeneration",
+        "name"
       ],
       "result": {
         "properties": [

@@ -7,12 +7,8 @@ using ModelContextProtocol.Protocol;
 
 namespace Gerris.Mcp;
 
-/// <summary>
-/// Arguments of the stack rows. <see cref="SessionId"/> defaults to the session the UI shows; <see cref="ThreadId"/> defaults
-/// to the session's selected thread. A frame is named by <see cref="ThreadId"/>, <see cref="FrameId"/> and the
-/// <see cref="StopGeneration"/> it was read in: a frame from an earlier stop is stale and is never answered with values.
-/// </summary>
-internal sealed class DebugStackArgs : IWorkspaceArguments
+/// <summary>Arguments of <c>get_call_stack</c>. <see cref="SessionId"/> defaults to the session the UI shows; <see cref="ThreadId"/> defaults to the session's selected thread.</summary>
+internal sealed class CallStackArgs : IWorkspaceArguments
 {
     public required string WorkspaceId { get; init; }
 
@@ -20,9 +16,38 @@ internal sealed class DebugStackArgs : IWorkspaceArguments
 
     public int? ThreadId { get; init; }
 
-    public int? FrameId { get; init; }
+    public string? Cursor { get; init; }
+}
 
-    public long? StopGeneration { get; init; }
+/// <summary>
+/// Arguments of <c>get_stack_frame</c>. A frame is named by its thread, its frame id and the <see cref="StopGeneration"/> it was read in:
+/// a frame from an earlier stop is stale and is never answered with values.
+/// </summary>
+internal sealed class FrameArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+
+    public string? SessionId { get; init; }
+
+    public required int ThreadId { get; init; }
+
+    public required int FrameId { get; init; }
+
+    public required long StopGeneration { get; init; }
+}
+
+/// <summary>Arguments of <c>get_scopes</c>: the frame named as in <see cref="FrameArgs"/>, plus a page cursor.</summary>
+internal sealed class ScopesArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+
+    public string? SessionId { get; init; }
+
+    public required int ThreadId { get; init; }
+
+    public required int FrameId { get; init; }
+
+    public required long StopGeneration { get; init; }
 
     public string? Cursor { get; init; }
 }
@@ -45,7 +70,9 @@ internal sealed record DebugScopePage(IReadOnlyList<DebugScopeItem> Items, strin
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     RespectNullableAnnotations = true,
     RespectRequiredConstructorParameters = true)]
-[JsonSerializable(typeof(DebugStackArgs))]
+[JsonSerializable(typeof(CallStackArgs))]
+[JsonSerializable(typeof(FrameArgs))]
+[JsonSerializable(typeof(ScopesArgs))]
 [JsonSerializable(typeof(DebugFrameItem))]
 [JsonSerializable(typeof(DebugFramePage))]
 [JsonSerializable(typeof(DebugScopeItem))]
@@ -55,19 +82,27 @@ internal sealed partial class DebugStackJsonContext : JsonSerializerContext;
 /// <summary>Stack rows (G-266): the call stack of a stopped thread, one frame, and a frame's variable scopes. Read only.</summary>
 internal static class DebugStackTools
 {
-    private const string StackSchema = """
-        {"type":"object","properties":{"workspaceId":{"type":"string"},"sessionId":{"type":"string"},"threadId":{"type":"integer"},"frameId":{"type":"integer"},"stopGeneration":{"type":"integer"},"cursor":{"type":"string"}},"required":["workspaceId"],"additionalProperties":false}
+    private const string CallStackSchema = """
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"sessionId":{"type":"string"},"threadId":{"type":"integer"},"cursor":{"type":"string"}},"required":["workspaceId"],"additionalProperties":false}
+        """;
+
+    private const string FrameSchema = """
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"sessionId":{"type":"string"},"threadId":{"type":"integer"},"frameId":{"type":"integer"},"stopGeneration":{"type":"integer"}},"required":["workspaceId","threadId","frameId","stopGeneration"],"additionalProperties":false}
+        """;
+
+    private const string ScopesSchema = """
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"sessionId":{"type":"string"},"threadId":{"type":"integer"},"frameId":{"type":"integer"},"stopGeneration":{"type":"integer"},"cursor":{"type":"string"}},"required":["workspaceId","threadId","frameId","stopGeneration"],"additionalProperties":false}
         """;
 
     /// <summary>The rows this group registers.</summary>
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("get_call_stack", StackSchema, (call, ct) => call.WithWorkspaceAsync(DebugStackJsonContext.Default.DebugStackArgs, (args, workspace, token) => CallStackAsync(call.Session.Engine, workspace, args, token), ct), DebugStackJsonContext.Default.DebugFramePage),
-        new("get_stack_frame", StackSchema, (call, ct) => call.WithWorkspaceAsync(DebugStackJsonContext.Default.DebugStackArgs, (args, workspace, token) => FrameAsync(call.Session.Engine, workspace, args, token), ct), DebugStackJsonContext.Default.DebugFrameItem),
-        new("get_scopes", StackSchema, (call, ct) => call.WithWorkspaceAsync(DebugStackJsonContext.Default.DebugStackArgs, (args, workspace, token) => ScopesAsync(call.Session.Engine, workspace, args, token), ct), DebugStackJsonContext.Default.DebugScopePage),
+        new("get_call_stack", CallStackSchema, (call, ct) => call.WithWorkspaceAsync(DebugStackJsonContext.Default.CallStackArgs, (args, workspace, token) => CallStackAsync(call.Session.Engine, workspace, args, token), ct), DebugStackJsonContext.Default.DebugFramePage),
+        new("get_stack_frame", FrameSchema, (call, ct) => call.WithWorkspaceAsync(DebugStackJsonContext.Default.FrameArgs, (args, workspace, token) => FrameAsync(call.Session.Engine, workspace, args, token), ct), DebugStackJsonContext.Default.DebugFrameItem),
+        new("get_scopes", ScopesSchema, (call, ct) => call.WithWorkspaceAsync(DebugStackJsonContext.Default.ScopesArgs, (args, workspace, token) => ScopesAsync(call.Session.Engine, workspace, args, token), ct), DebugStackJsonContext.Default.DebugScopePage),
     ];
 
-    private static async ValueTask<CallToolResult> CallStackAsync(GerrisEngine engine, Workspace workspace, DebugStackArgs args, CancellationToken cancellationToken)
+    private static async ValueTask<CallToolResult> CallStackAsync(GerrisEngine engine, Workspace workspace, CallStackArgs args, CancellationToken cancellationToken)
     {
         var resolved = DebugStepTools.Resolve(engine, args.SessionId);
         if (!resolved.IsSuccess)
@@ -98,14 +133,8 @@ internal static class DebugStackTools
         return McpResults.Success(new DebugFramePage(page.Value.Items, page.Value.NextCursor), DebugStackJsonContext.Default.DebugFramePage);
     }
 
-    private static async ValueTask<CallToolResult> FrameAsync(GerrisEngine engine, Workspace workspace, DebugStackArgs args, CancellationToken cancellationToken)
+    private static async ValueTask<CallToolResult> FrameAsync(GerrisEngine engine, Workspace workspace, FrameArgs args, CancellationToken cancellationToken)
     {
-        var handle = HandleOf(args);
-        if (!handle.IsSuccess)
-        {
-            return McpResults.Failure(handle.Error);
-        }
-
         var resolved = DebugStepTools.Resolve(engine, args.SessionId);
         if (!resolved.IsSuccess)
         {
@@ -113,18 +142,19 @@ internal static class DebugStackTools
         }
 
         var session = resolved.Value.Session;
-        if (handle.Value.StopGeneration != session.StopGeneration)
+        var handle = new StackFrameHandle(args.ThreadId, args.FrameId, args.StopGeneration);
+        if (handle.StopGeneration != session.StopGeneration)
         {
-            return McpResults.Failure(Stale(handle.Value));
+            return McpResults.Failure(Stale(handle));
         }
 
-        var stack = await session.StackTraceAsync(handle.Value.ThreadId, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var stack = await session.StackTraceAsync(handle.ThreadId, cancellationToken: cancellationToken).ConfigureAwait(false);
         if (!stack.IsSuccess)
         {
             return McpResults.Failure(stack.Error);
         }
 
-        var frame = stack.Value.Frames.FirstOrDefault(candidate => candidate.Handle.FrameId == handle.Value.FrameId);
+        var frame = stack.Value.Frames.FirstOrDefault(candidate => candidate.Handle.FrameId == handle.FrameId);
         if (frame is null)
         {
             return McpResults.Failure(new OperationError(ErrorCodes.NotFound, "The thread has no stack frame with that frameId.", new Dictionary<string, string> { ["reason"] = "frame_not_found" }));
@@ -133,21 +163,16 @@ internal static class DebugStackTools
         return McpResults.Success(Item(workspace, frame), DebugStackJsonContext.Default.DebugFrameItem);
     }
 
-    private static async ValueTask<CallToolResult> ScopesAsync(GerrisEngine engine, Workspace workspace, DebugStackArgs args, CancellationToken cancellationToken)
+    private static async ValueTask<CallToolResult> ScopesAsync(GerrisEngine engine, Workspace workspace, ScopesArgs args, CancellationToken cancellationToken)
     {
-        var handle = HandleOf(args);
-        if (!handle.IsSuccess)
-        {
-            return McpResults.Failure(handle.Error);
-        }
-
         var resolved = DebugStepTools.Resolve(engine, args.SessionId);
         if (!resolved.IsSuccess)
         {
             return McpResults.Failure(resolved.Error);
         }
 
-        var scopes = await resolved.Value.Session.ScopesAsync(handle.Value, cancellationToken).ConfigureAwait(false);
+        var handle = new StackFrameHandle(args.ThreadId, args.FrameId, args.StopGeneration);
+        var scopes = await resolved.Value.Session.ScopesAsync(handle, cancellationToken).ConfigureAwait(false);
         if (!scopes.IsSuccess)
         {
             return McpResults.Failure(scopes.Error);
@@ -161,17 +186,6 @@ internal static class DebugStackTools
         }
 
         return McpResults.Success(new DebugScopePage(page.Value.Items, page.Value.NextCursor), DebugStackJsonContext.Default.DebugScopePage);
-    }
-
-    /// <summary>The handle a frame-addressed row names; <c>invalid_argument</c> when a part is missing.</summary>
-    private static OperationResult<StackFrameHandle> HandleOf(DebugStackArgs args)
-    {
-        if (args.ThreadId is null || args.FrameId is null || args.StopGeneration is null)
-        {
-            return OperationResult<StackFrameHandle>.Failure(ErrorCodes.InvalidArgument, "This stack row needs threadId, frameId and stopGeneration.");
-        }
-
-        return OperationResult.Success(new StackFrameHandle(args.ThreadId.Value, args.FrameId.Value, args.StopGeneration.Value));
     }
 
     private static OperationError Stale(StackFrameHandle frame) =>
