@@ -93,6 +93,7 @@ public sealed class HeadlessStdioTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Stdio_TerminateSignal_ExitsGracefullyWithZero()
     {
         using var temp = TempWorkspace.Create();

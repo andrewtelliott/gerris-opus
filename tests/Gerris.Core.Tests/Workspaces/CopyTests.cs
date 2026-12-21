@@ -84,6 +84,7 @@ public sealed class CopyTests
 
     [TestMethod]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
+    [UnsupportedOSPlatform("windows")]
     public void Copy_TreeWithLinks_RecreatesLinksWithoutFollowingThem()
     {
         using var fixture = Fixture.Create(("app/real.txt", "r"));
@@ -99,6 +100,7 @@ public sealed class CopyTests
 
     [TestMethod]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
+    [UnsupportedOSPlatform("windows")]
     [DataRow("real.txt", false, DisplayName = "link to a file")]
     [DataRow("missing.txt", false, DisplayName = "dangling link")]
     [DataRow("../outside.txt", false, DisplayName = "link to a file outside the workspace")]

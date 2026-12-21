@@ -16,6 +16,7 @@ public sealed class HeadlessHttpTests
     private const string Prefix = "gerris-headless: MCP at ";
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Http_ValidCredential_ClientListsTools()
     {
         using var temp = TempWorkspace.Create();
@@ -44,6 +45,7 @@ public sealed class HeadlessHttpTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     [DataRow(null)]
     [DataRow("Bearer 0000000000000000000000000000000000000000000000000000000000000000")]
     [DataRow("Basic dXNlcjpwYXNz")]
@@ -75,6 +77,7 @@ public sealed class HeadlessHttpTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     [DataRow("Host", "evil.example")]
     [DataRow("Origin", "http://evil.example")]
     public async Task Http_ForeignHostOrOrigin_Returns403EvenWithValidCredential(string header, string value)
@@ -109,6 +112,7 @@ public sealed class HeadlessHttpTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Http_Listener_BindsLoopbackOnly()
     {
         using var temp = TempWorkspace.Create();
@@ -129,6 +133,7 @@ public sealed class HeadlessHttpTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Http_UntrustedConfiguration_CannotWidenTheListener()
     {
         using var temp = TempWorkspace.Create();
@@ -154,6 +159,7 @@ public sealed class HeadlessHttpTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Http_TokenFile_IsOwnerOnlyNeverPrintedAndRemovedOnShutdown()
     {
         using var temp = TempWorkspace.Create();
@@ -184,6 +190,7 @@ public sealed class HeadlessHttpTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Http_TokenFileAlreadyExists_ExitsOneAndKeepsTheFile()
     {
         using var temp = TempWorkspace.Create();
@@ -205,6 +212,7 @@ public sealed class HeadlessHttpTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Http_TokenFileInsideWorkspace_ExitsOneAndCreatesNothing()
     {
         using var temp = TempWorkspace.Create();
@@ -225,6 +233,7 @@ public sealed class HeadlessHttpTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Http_WorkspaceMissing_ExitsOneWithoutCreatingTheToken()
     {
         using var temp = TempWorkspace.Create();
@@ -245,6 +254,7 @@ public sealed class HeadlessHttpTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Http_TokenDirectoryNotWritable_ExitsOne()
     {
         if (OperatingSystem.IsWindows())

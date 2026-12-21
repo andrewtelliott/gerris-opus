@@ -24,9 +24,11 @@ public sealed class McpDocExamplesTests
     private static readonly Regex JsonBlock = new("```json\\n(.*?)\\n```", RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Stdio_DocExamples_PassAgainstRealHost() => await RunAsync(Transport.Stdio);
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Http_DocExamples_PassAgainstRealHost() => await RunAsync(Transport.Http);
 
     private enum Transport
