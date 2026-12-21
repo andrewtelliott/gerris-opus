@@ -74,6 +74,27 @@ public sealed class SyntaxColorizerTests
         });
     }
 
+    [TestMethod]
+    public void Span_RunningPastTheLineEnd_IsClampedAndDoesNotThrow()
+    {
+        UiSession.Run(() =>
+        {
+            var editor = new EditorHarness("let x\nlet y");
+            var palette = SyntaxPalette.Create(isDark: false);
+            editor.Editor.Colorizer.SetPalette(palette);
+            editor.Editor.Colorizer.SetSpans(_ =>
+            [
+                new HighlightSpan(0, 999, HighlightCategory.Keyword),
+                new HighlightSpan(40, 3, HighlightCategory.String),
+            ]);
+            editor.Editor.TextArea.TextView.Redraw();
+
+            UiSession.Pump();
+
+            Assert.IsTrue(ShowsBrush(editor.Editor, palette.BrushOf(HighlightCategory.Keyword)));
+        });
+    }
+
     /// <summary>True when a visible text run of <paramref name="editor"/> is painted with exactly <paramref name="brush"/>.</summary>
     private static bool ShowsBrush(CodeEditor editor, IBrush brush) =>
         editor.TextArea.TextView.VisualLines.Any(line =>

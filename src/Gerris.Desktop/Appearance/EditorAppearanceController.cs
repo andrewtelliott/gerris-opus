@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Platform;
 using Avalonia.Styling;
 using Gerris.Core.Results;
 using Gerris.Core.Settings;
@@ -9,6 +10,8 @@ namespace Gerris.Desktop.Appearance;
 /// <summary>
 /// The user's editor appearance while the app runs. A change is saved through <see cref="SettingsStore"/> first and
 /// shown only once saved: a refused change leaves the file, <see cref="Current"/> and the editor as they were.
+/// While attached, a change of the platform's colors re-resolves the appearance, so <see cref="ThemePreference.System"/>
+/// follows the system.
 /// </summary>
 internal sealed class EditorAppearanceController
 {
@@ -16,16 +19,19 @@ internal sealed class EditorAppearanceController
     private readonly Func<bool> _systemIsDark;
     private readonly Func<IEnumerable<string>> _installedFonts;
     private CodeEditor? _editor;
+    private IPlatformSettings? _platform;
+    private EventHandler<PlatformColorValues>? _colorValuesChanged;
 
-    /// <param name="settings">The settings as loaded from <paramref name="store"/>.</param>
+    /// <param name="load">The settings as loaded from <paramref name="store"/>, with what was wrong with the file.</param>
     /// <param name="systemIsDark">Whether the platform's theme is dark; read whenever the theme is resolved.</param>
     /// <param name="installedFonts">The font family names the system has installed.</param>
-    public EditorAppearanceController(SettingsStore store, EditorSettings settings, Func<bool> systemIsDark, Func<IEnumerable<string>> installedFonts)
+    public EditorAppearanceController(SettingsStore store, SettingsLoad load, Func<bool> systemIsDark, Func<IEnumerable<string>> installedFonts)
     {
         _store = store;
         _systemIsDark = systemIsDark;
         _installedFonts = installedFonts;
-        Settings = settings;
+        Settings = load.Settings;
+        LoadDiagnostics = load.Diagnostics;
         Current = Resolve();
     }
 
@@ -34,12 +40,34 @@ internal sealed class EditorAppearanceController
     /// <summary>The appearance the editor shows.</summary>
     public EditorAppearance Current { get; private set; }
 
-    /// <summary>Shows the current appearance in <paramref name="editor"/> and every later change there.</summary>
+    /// <summary>What was wrong with the settings file when it was loaded; empty when it was read cleanly or is missing.</summary>
+    public IReadOnlyList<SettingsDiagnostic> LoadDiagnostics { get; }
+
+    /// <summary>Shows the current appearance in <paramref name="editor"/> and every later change there, until <see cref="Detach"/>.</summary>
     public void Attach(CodeEditor editor)
     {
         _editor = editor;
         ApplyTheme();
         editor.Apply(Current);
+        _platform = Application.Current?.PlatformSettings;
+        if (_platform is not null)
+        {
+            _colorValuesChanged = (_, _) => OnSystemColorValuesChanged();
+            _platform.ColorValuesChanged += _colorValuesChanged;
+        }
+    }
+
+    /// <summary>Stops following the platform's colors and the editor. Called when the main window closes.</summary>
+    public void Detach()
+    {
+        if (_platform is not null && _colorValuesChanged is not null)
+        {
+            _platform.ColorValuesChanged -= _colorValuesChanged;
+        }
+
+        _platform = null;
+        _colorValuesChanged = null;
+        _editor = null;
     }
 
     /// <summary>Sets the editor font. A name that is not installed is kept and falls back to the built-in monospace faces when shown.</summary>
@@ -49,6 +77,13 @@ internal sealed class EditorAppearanceController
     public OperationResult<Unit> SetFontSize(double size) => Update(Settings with { FontSize = size });
 
     public OperationResult<Unit> SetTheme(ThemePreference theme) => Update(Settings with { Theme = theme });
+
+    /// <summary>Re-resolves the appearance after the platform's colors changed; an explicit light or dark theme resolves to itself.</summary>
+    internal void OnSystemColorValuesChanged()
+    {
+        Current = Resolve();
+        _editor?.Apply(Current);
+    }
 
     private OperationResult<Unit> Update(EditorSettings next)
     {

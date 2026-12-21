@@ -1,4 +1,5 @@
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Gerris.Languages.Highlighting;
 
 namespace Gerris.Desktop.Appearance;
@@ -39,7 +40,7 @@ public sealed class SyntaxPalette
             {
                 if (TryParseCategory(name, out var category) && Color.TryParse(hex, out var color))
                 {
-                    brushes[(int)category] = new SolidColorBrush(color).ToImmutable();
+                    brushes[(int)category] = new ImmutableSolidColorBrush(color);
                 }
             }
         }
@@ -68,7 +69,7 @@ public sealed class SyntaxPalette
 
     private static readonly int CategoryCount = Enum.GetValues<HighlightCategory>().Length;
 
-    private static IBrush Brush(string hex) => new SolidColorBrush(Color.Parse(hex)).ToImmutable();
+    private static IBrush Brush(string hex) => new ImmutableSolidColorBrush(Color.Parse(hex));
 
     // The default colors, one arm per category and theme. A category added to the enum without an arm throws in
     // Create (every category is visited there), so the palette tests catch it.

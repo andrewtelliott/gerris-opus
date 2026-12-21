@@ -24,8 +24,10 @@ public sealed partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var shell = CreateMainWindow();
-            Appearance = LoadAppearance();
-            Appearance.Attach(shell.Editor);
+            var appearance = LoadAppearance();
+            Appearance = appearance;
+            appearance.Attach(shell.Editor);
+            shell.Closed += (_, _) => appearance.Detach();
             desktop.MainWindow = shell;
             desktop.Exit += (_, _) => Engine.Dispose();
         }
@@ -40,8 +42,7 @@ public sealed partial class App : Application
     {
         var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gerris", "settings.json");
         var store = new SettingsStore(path);
-        var load = store.Load();
-        return new EditorAppearanceController(store, load.Settings, SystemIsDark, () => FontManager.Current.SystemFonts.Select(font => font.Name));
+        return new EditorAppearanceController(store, store.Load(), SystemIsDark, () => FontManager.Current.SystemFonts.Select(font => font.Name));
     }
 
     private static bool SystemIsDark() =>

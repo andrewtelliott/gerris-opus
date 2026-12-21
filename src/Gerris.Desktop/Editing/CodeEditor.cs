@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
@@ -140,7 +141,7 @@ internal sealed class CodeEditor : Decorator
     {
         _editor.FontFamily = new FontFamily(appearance.FontFamily);
         _editor.FontSize = appearance.FontSize;
-        _editor.Background = new SolidColorBrush(appearance.Background);
+        _editor.Background = new ImmutableSolidColorBrush(appearance.Background);
         _editor.Foreground = appearance.Foreground;
         Colorizer.SetPalette(appearance.Palette);
         TextArea.TextView.Redraw();

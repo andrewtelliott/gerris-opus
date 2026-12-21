@@ -56,12 +56,15 @@ internal sealed class SyntaxColorizer : DocumentColorizingTransformer
 
     protected override void ColorizeLine(DocumentLine line)
     {
+        // A span can run past the line (a stale source, or a span from before an edit); clamp it, because painting
+        // outside the line throws during rendering. line.Length excludes the line delimiter.
         foreach (var span in SpansOf(line))
         {
-            if (span.Length > 0)
+            var from = Math.Clamp(span.Start, 0, line.Length);
+            var to = Math.Clamp(span.Start + span.Length, 0, line.Length);
+            if (to > from)
             {
-                var start = line.Offset + span.Start;
-                ChangeLinePart(start, start + span.Length, _paint[(int)span.Category]);
+                ChangeLinePart(line.Offset + from, line.Offset + to, _paint[(int)span.Category]);
             }
         }
     }

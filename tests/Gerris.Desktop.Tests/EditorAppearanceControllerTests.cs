@@ -146,6 +146,55 @@ public sealed class EditorAppearanceControllerTests
         });
     }
 
+    [TestMethod]
+    public void OnSystemColorValuesChanged_SystemTheme_ReresolvesAndShowsInEditor()
+    {
+        UiSession.Run(() =>
+        {
+            using var workspace = TempWorkspace.Create();
+            var dark = false;
+            var editor = new EditorHarness("text");
+            var controller = new EditorAppearanceController(new SettingsStore(workspace.PathOf("settings.json")), new SettingsLoad(EditorSettings.Default, []), () => dark, () => []);
+            controller.Attach(editor.Editor);
+
+            dark = true;
+            controller.OnSystemColorValuesChanged();
+
+            Assert.IsTrue(controller.Current.Palette.IsDark);
+            Assert.AreSame(controller.Current.Palette, editor.Editor.Colorizer.Palette);
+        });
+    }
+
+    [TestMethod]
+    public void OnSystemColorValuesChanged_ExplicitTheme_KeepsIt()
+    {
+        UiSession.Run(() =>
+        {
+            using var workspace = TempWorkspace.Create();
+            var dark = false;
+            var controller = new EditorAppearanceController(new SettingsStore(workspace.PathOf("settings.json")), new SettingsLoad(EditorSettings.Default with { Theme = ThemePreference.Dark }, []), () => dark, () => []);
+
+            dark = false;
+            controller.OnSystemColorValuesChanged();
+
+            Assert.IsTrue(controller.Current.Palette.IsDark);
+        });
+    }
+
+    [TestMethod]
+    public void LoadDiagnostics_MalformedFile_ReportsItAndUsesDefaults()
+    {
+        using var workspace = TempWorkspace.Create();
+        var path = workspace.PathOf("settings.json");
+        File.WriteAllText(path, "{ not json");
+        var store = new SettingsStore(path);
+
+        var controller = new EditorAppearanceController(store, store.Load(), () => false, () => []);
+
+        Assert.IsNotEmpty(controller.LoadDiagnostics);
+        Assert.AreEqual(EditorSettings.Default, controller.Settings);
+    }
+
     private static EditorAppearanceController Controller(SettingsStore store, EditorSettings settings, bool systemIsDark = false, string[]? fonts = null) =>
-        new(store, settings, () => systemIsDark, () => fonts ?? Array.Empty<string>());
+        new(store, new SettingsLoad(settings, []), () => systemIsDark, () => fonts ?? Array.Empty<string>());
 }
