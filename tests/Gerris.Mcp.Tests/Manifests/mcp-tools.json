@@ -1,0 +1,2683 @@
+{
+  "tools": [
+    {
+      "name": "add_watch",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-269",
+      "description": "Add a watch expression that is evaluated whenever execution stops.",
+      "scopes": [
+        "Debug",
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "apply_edits",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-251",
+      "description": "Apply text edits to a document at an expected version.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of an open document, relative to the workspace root."
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Version the edits were computed against (read_document)."
+          },
+          "edits": {
+            "type": "array",
+            "maxItems": 1000,
+            "description": "Applied as one batch; offsets and lengths are UTF-16 code units of the version above.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "offset": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "length": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "offset",
+                "length",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "expectedVersion",
+          "edits"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "expectedVersion",
+        "edits"
+      ]
+    },
+    {
+      "name": "attach_debugger",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-262",
+      "description": "Attach the debugger to a running process.",
+      "scopes": [
+        "Debug",
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "begin_transaction",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-277",
+      "description": "Begin a multi-document edit transaction.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": []
+    },
+    {
+      "name": "build_project",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-270",
+      "description": "Start a build and return its operation ID.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "cancel_build",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-270",
+      "description": "Cancel a running build.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "cancel_operation",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-278",
+      "description": "Cancel an asynchronous operation; the caller must be allowed to call the tool that started it.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "cancel_test_run",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-272",
+      "description": "Cancel a running test run.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "clean_project",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-270",
+      "description": "Start a clean of build outputs and return its operation ID.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "clear_breakpoints",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-265",
+      "description": "Remove all breakpoints, or all in one file.",
+      "scopes": [
+        "Debug"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "close_document",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-249",
+      "description": "Close an open document; closing one with unsaved changes also requires the edit scope.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Open document to close, relative to the workspace root."
+          },
+          "unsavedPolicy": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "discard",
+              "save"
+            ],
+            "description": "What to do when the document has unsaved changes. Default reject, which keeps it open. discard and save need the edit scope."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ]
+    },
+    {
+      "name": "close_terminal",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-275",
+      "description": "Close a terminal and terminate its processes.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "close_workspace",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-245",
+      "description": "Close the workspace and release its documents, watchers and providers.",
+      "scopes": [
+        "Configure"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "commit_changes",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-274",
+      "description": "Create a commit from the staged changes.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": []
+    },
+    {
+      "name": "commit_transaction",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-277",
+      "description": "Apply a transaction\u0027s edits atomically; a version conflict rejects all of them.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive"
+      ]
+    },
+    {
+      "name": "continue_execution",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-263",
+      "description": "Resume a stopped thread or session.",
+      "scopes": [
+        "Debug"
+      ],
+      "hints": []
+    },
+    {
+      "name": "copy_path",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-248",
+      "description": "Copy a file or directory to another workspace location.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": []
+    },
+    {
+      "name": "create_branch",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-274",
+      "description": "Create a branch; an existing name is rejected.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "create_directory",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-247",
+      "description": "Create a new directory; an existing path is rejected.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "create_file",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-247",
+      "description": "Create a new file; an existing path is rejected.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "create_terminal",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-275",
+      "description": "Start a terminal running a shell.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "debug_test",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-272",
+      "description": "Run one test under the debugger.",
+      "scopes": [
+        "Debug",
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "delete_path",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-248",
+      "description": "Delete a file or directory.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "disable_breakpoint",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-265",
+      "description": "Disable a breakpoint without removing it.",
+      "scopes": [
+        "Debug"
+      ],
+      "hints": [
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "discover_tests",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-272",
+      "description": "Discover the tests of a project.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "enable_breakpoint",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-265",
+      "description": "Enable a breakpoint.",
+      "scopes": [
+        "Debug"
+      ],
+      "hints": [
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "evaluate_expression",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-269",
+      "description": "Evaluate an expression in a stack frame; the expression can have side effects.",
+      "scopes": [
+        "Debug",
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "execute_command",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-276",
+      "description": "Invoke a registered non-visual command; the command\u0027s own scope is also required.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "find_declaration",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-259",
+      "description": "Locate the declaration of the symbol at a position.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "find_definition",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-259",
+      "description": "Locate the definition of the symbol at a position.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "find_files",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-254",
+      "description": "Find workspace files by name pattern.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "find_implementation",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-259",
+      "description": "Locate implementations of the symbol at a position.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "find_references",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-259",
+      "description": "Locate references to the symbol at a position, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_active_services",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-278",
+      "description": "List the active shared services and providers.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_breakpoint_status",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-265",
+      "description": "Report whether the debug adapter verified a breakpoint.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_build_diagnostics",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-270",
+      "description": "Return the diagnostics a build produced, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_build_status",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-270",
+      "description": "Report a build\u0027s state and result.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_call_stack",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-266",
+      "description": "Return the call stack of a stopped thread, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_capabilities",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-278",
+      "description": "Report which features and providers are available.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_changed_files",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-273",
+      "description": "List the changed files with their change kinds.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_child_nodes",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-256",
+      "description": "Return a syntax node\u0027s children, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_command_info",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-276",
+      "description": "Describe one registered command.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_comments",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-257",
+      "description": "List the comment ranges in a document.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_commit",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-273",
+      "description": "Return one commit\u0027s metadata.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_commit_diff",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-273",
+      "description": "Return the diff a commit introduced, bounded.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_commit_history",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-273",
+      "description": "Return commit history, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_completions",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-258",
+      "description": "Request completions at a position from the language server.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_current_branch",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-273",
+      "description": "Return the current branch or detached commit.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_debug_output",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-264",
+      "description": "Read a debug session\u0027s captured output, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_debug_status",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-261",
+      "description": "Report one debug session\u0027s state.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_debugger_capabilities",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-261",
+      "description": "Report what a debug adapter or session supports.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_diagnostics",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-260",
+      "description": "Return current diagnostics for a document or the workspace, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_document_diff",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-253",
+      "description": "Return the bounded diff between a document\u0027s saved and current text.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Open document, relative to the workspace root."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ]
+    },
+    {
+      "name": "get_document_info",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-249",
+      "description": "Return one document\u0027s language, encoding, line endings, version and unsaved state.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Open document, relative to the workspace root."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ]
+    },
+    {
+      "name": "get_document_symbols",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-260",
+      "description": "List the symbols declared in a document.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_document_version",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-250",
+      "description": "Return a document\u0027s current version.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Open document, relative to the workspace root."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ]
+    },
+    {
+      "name": "get_editor_status",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-278",
+      "description": "Report the editor\u0027s host, workspace and session state.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_enclosing_node",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-256",
+      "description": "Return the smallest syntax node enclosing a position or range.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_events",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-278",
+      "description": "Return events after a sequence cursor, bounded.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_file_diff",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-273",
+      "description": "Return the diff of one file, bounded.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_file_info",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-246",
+      "description": "Return metadata for one workspace path: kind, size and timestamps.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_git_diff",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-273",
+      "description": "Return the staged or unstaged diff of the working tree, bounded.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_git_status",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-273",
+      "description": "Return the repository status: branch, staged, unstaged and untracked paths.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_global_variables",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-267",
+      "description": "List the global variables visible from a stack frame, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_hover_information",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-258",
+      "description": "Request hover information at a position from the language server.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_language_configuration",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-276",
+      "description": "Return one language definition.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_language_provider_setup_guidance",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-279",
+      "description": "Report a language provider\u0027s prerequisites and how to set it up.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_language_server_status",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-260",
+      "description": "Report each language server\u0027s state and capabilities.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_local_variables",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-267",
+      "description": "List the local variables of a stack frame, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_memory_usage",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-278",
+      "description": "Report process memory metrics.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_operation_status",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-278",
+      "description": "Report an asynchronous operation\u0027s state and result.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_parent_node",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-256",
+      "description": "Return a syntax node\u0027s parent.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_process_output",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-271",
+      "description": "Read a started program\u0027s captured stdout and stderr, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_process_status",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-271",
+      "description": "Report a started program\u0027s state and exit code.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_scopes",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-266",
+      "description": "Return the variable scopes of a stack frame.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_service_diagnostics",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-278",
+      "description": "Return bounded diagnostic logs of the shared services, with secrets redacted.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_setting",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-276",
+      "description": "Return one setting, with secrets omitted.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_settings",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-276",
+      "description": "Return the settings, with secrets omitted.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_signature_help",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-258",
+      "description": "Request signature help at a position from the language server.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_stack_frame",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-266",
+      "description": "Return one stack frame.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_supported_languages",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-257",
+      "description": "List known languages and whether a grammar is available for each.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_syntax_errors",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-257",
+      "description": "List the error and missing nodes in a document\u0027s syntax tree.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_syntax_node",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-256",
+      "description": "Return one syntax node by ID.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_syntax_tokens",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-257",
+      "description": "Return highlighting tokens for a range of a document.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_syntax_tree",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-256",
+      "description": "Return a document\u0027s syntax tree, bounded, with its version.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_terminal_status",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-275",
+      "description": "Report a terminal\u0027s state, size and exit code.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_test_output",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-272",
+      "description": "Read the captured output of a test run, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_test_results",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-272",
+      "description": "Return structured results of a test run, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_test_status",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-272",
+      "description": "Report a test run\u0027s state.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_transaction_status",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-277",
+      "description": "Report a transaction\u0027s state.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_type_definition",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-259",
+      "description": "Locate the type definition of the symbol at a position.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_unsaved_changes",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-253",
+      "description": "Summarize the unsaved changes in open documents.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ]
+    },
+    {
+      "name": "get_variable_children",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-267",
+      "description": "List the children of a structured variable, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_variable_value",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-267",
+      "description": "Return one variable\u0027s value.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "get_watch_values",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-269",
+      "description": "Evaluate the watch expressions and return their values.",
+      "scopes": [
+        "Debug",
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "get_workspace",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-245",
+      "description": "Describe the open workspace: root, exclusions and state.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "required": []
+    },
+    {
+      "name": "get_workspace_tree",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-246",
+      "description": "List the workspace directory tree, paged, honoring exclusions.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "interrupt_terminal",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-275",
+      "description": "Send an interrupt to a terminal\u0027s foreground process.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive"
+      ]
+    },
+    {
+      "name": "list_branches",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-273",
+      "description": "List the local branches.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "list_breakpoints",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-265",
+      "description": "List breakpoints with their state.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "list_build_configurations",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-270",
+      "description": "List the available build configurations.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "list_commands",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-276",
+      "description": "List the registered non-visual commands.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "list_debug_configurations",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-261",
+      "description": "List the available debug configurations.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "list_debug_sessions",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-261",
+      "description": "List debug sessions.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "list_debug_threads",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-263",
+      "description": "List the threads of a debug session.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "list_files",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-246",
+      "description": "List the entries of one workspace directory, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "list_language_configurations",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-276",
+      "description": "List the language definitions.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "list_open_documents",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-249",
+      "description": "List open documents with their versions and unsaved state.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ]
+    },
+    {
+      "name": "list_projects",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-280",
+      "description": "List the discovered projects and the startup project.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "list_resources",
+      "kind": "resource",
+      "status": "resource",
+      "backlogTask": "G-281",
+      "description": "List the readable workspace and document resources and resource templates.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "list_run_configurations",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-280",
+      "description": "List the available run configurations.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "list_terminals",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-275",
+      "description": "List terminals.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "list_test_configurations",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-272",
+      "description": "List the available test configurations.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "move_path",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-248",
+      "description": "Move a file or directory to another workspace location.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": []
+    },
+    {
+      "name": "open_document",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-249",
+      "description": "Open a file as a live document shared with the editor.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "File to open, relative to the workspace root."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ]
+    },
+    {
+      "name": "open_workspace",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-245",
+      "description": "Open a folder as the workspace root.",
+      "scopes": [
+        "Configure"
+      ],
+      "hints": [
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "pause_execution",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-263",
+      "description": "Pause a running thread or session.",
+      "scopes": [
+        "Debug"
+      ],
+      "hints": [
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "preview_replacement",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-255",
+      "description": "Preview the changes a replacement would make without applying them.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "preview_transaction",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-277",
+      "description": "Preview the changes a transaction would make.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "query_syntax_tree",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-257",
+      "description": "Run a Tree-sitter query against a document and return its captures.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "read_document",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-250",
+      "description": "Read a document\u0027s current text, including unsaved changes, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of the document, relative to the workspace root."
+          },
+          "startLine": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "First line to return, 1-based. Default 1."
+          },
+          "maxLines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Lines to return. Default 200."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ]
+    },
+    {
+      "name": "read_document_range",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-250",
+      "description": "Read the text of one range of a document.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Open document, relative to the workspace root."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Start, in UTF-16 code units from the start of the document."
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048576,
+            "description": "Code units to read. Must not split a surrogate pair."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous slice of this range; omit for the first slice."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "offset",
+          "length"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "offset",
+        "length"
+      ]
+    },
+    {
+      "name": "read_resource",
+      "kind": "resource",
+      "status": "resource",
+      "backlogTask": "G-281",
+      "description": "Read one workspace or document resource by URI.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "read_terminal_output",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-275",
+      "description": "Read a terminal\u0027s bounded scrollback, paged.",
+      "scopes": [
+        "Read",
+        "Execute"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "redo_edit",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-251",
+      "description": "Redo the last undone edit in a document\u0027s shared history.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Open document, relative to the workspace root."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ]
+    },
+    {
+      "name": "reload_document",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-252",
+      "description": "Reload a document from disk, replacing its text.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Open document, relative to the workspace root."
+          },
+          "discardChanges": {
+            "type": "boolean",
+            "description": "Replace unsaved changes with the file\u0027s content. Default false: a document with unsaved changes is refused."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ]
+    },
+    {
+      "name": "remove_breakpoint",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-265",
+      "description": "Remove one breakpoint.",
+      "scopes": [
+        "Debug"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "remove_watch",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-269",
+      "description": "Remove a watch expression.",
+      "scopes": [
+        "Debug"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "rename_path",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-248",
+      "description": "Rename a file or directory in place.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": []
+    },
+    {
+      "name": "replace_document",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-251",
+      "description": "Replace a document\u0027s whole text.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Open document, relative to the workspace root."
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Version the new text was computed against (get_document_version or read_document)."
+          },
+          "text": {
+            "type": "string",
+            "description": "The complete new text of the document."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "expectedVersion",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "expectedVersion",
+        "text"
+      ]
+    },
+    {
+      "name": "replace_in_document",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-255",
+      "description": "Replace search matches in one document.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive"
+      ]
+    },
+    {
+      "name": "replace_in_workspace",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-255",
+      "description": "Replace search matches across workspace files from a preview.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive"
+      ]
+    },
+    {
+      "name": "restart_debugging",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-262",
+      "description": "Restart a debug session.",
+      "scopes": [
+        "Debug",
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "restart_language_provider",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-279",
+      "description": "Restart a language provider, keeping open documents.",
+      "scopes": [
+        "Configure"
+      ],
+      "hints": [
+        "Destructive"
+      ]
+    },
+    {
+      "name": "rollback_transaction",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-277",
+      "description": "Discard a transaction without changing any text.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "run_project",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-271",
+      "description": "Start a program from a run configuration.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "run_test",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-272",
+      "description": "Start a run of one test and return its operation ID.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "run_tests",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-272",
+      "description": "Start a test run, optionally filtered, and return its operation ID.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "save_all_documents",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-252",
+      "description": "Save every document that has unsaved changes.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ]
+    },
+    {
+      "name": "save_document",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-252",
+      "description": "Write a document\u0027s text to its file.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Open document, relative to the workspace root."
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Overwrite even if the file changed on disk. Default false: such a save is a conflict."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ]
+    },
+    {
+      "name": "search_document",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-254",
+      "description": "Search one document\u0027s text with a literal or regex pattern.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "search_workspace",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-254",
+      "description": "Search workspace files with a literal or regex pattern, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "search_workspace_symbols",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-260",
+      "description": "Search workspace symbols by name, paged.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "select_startup_project",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-280",
+      "description": "Select the startup project used by build, run and debug.",
+      "scopes": [
+        "Configure"
+      ],
+      "hints": [
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "set_breakpoint",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-265",
+      "description": "Set an unconditional breakpoint at a source location.",
+      "scopes": [
+        "Debug"
+      ],
+      "hints": [
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "set_breakpoint_condition",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-265",
+      "description": "Set or clear a breakpoint\u0027s condition, hit count or log message.",
+      "scopes": [
+        "Debug",
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "set_exception_breakpoints",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-265",
+      "description": "Choose which exception filters stop execution.",
+      "scopes": [
+        "Debug"
+      ],
+      "hints": [
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "set_expression_value",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-268",
+      "description": "Evaluate a value and assign it to an assignable expression in the debuggee.",
+      "scopes": [
+        "Debug",
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "set_setting",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-276",
+      "description": "Change one setting.",
+      "scopes": [
+        "Configure"
+      ],
+      "hints": [
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "set_variable_value",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-268",
+      "description": "Assign a new value to a variable in the debuggee.",
+      "scopes": [
+        "Debug",
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "stage_files",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-274",
+      "description": "Stage the selected paths.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "start_debugging",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-262",
+      "description": "Launch a program under the debugger from a debug configuration.",
+      "scopes": [
+        "Debug",
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    },
+    {
+      "name": "step_into",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-263",
+      "description": "Step into the next call on a stopped thread.",
+      "scopes": [
+        "Debug"
+      ],
+      "hints": []
+    },
+    {
+      "name": "step_out",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-263",
+      "description": "Step out of the current function on a stopped thread.",
+      "scopes": [
+        "Debug"
+      ],
+      "hints": []
+    },
+    {
+      "name": "step_over",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-263",
+      "description": "Step over the next statement on a stopped thread.",
+      "scopes": [
+        "Debug"
+      ],
+      "hints": []
+    },
+    {
+      "name": "stop_debugging",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-262",
+      "description": "End a debug session.",
+      "scopes": [
+        "Debug"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "stop_process",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-271",
+      "description": "Terminate a started program and its child processes.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "switch_branch",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-274",
+      "description": "Switch the working tree to another branch; refused when changes would be lost.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "undo_edit",
+      "kind": "tool",
+      "status": "implemented",
+      "backlogTask": "G-251",
+      "description": "Undo the last edit in a document\u0027s shared history.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Open document, relative to the workspace root."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ]
+    },
+    {
+      "name": "unstage_files",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-274",
+      "description": "Unstage the selected paths.",
+      "scopes": [
+        "Edit"
+      ],
+      "hints": [
+        "Destructive",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "wait_for_debug_event",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-264",
+      "description": "Wait, up to a timeout, for the next debug event after a cursor.",
+      "scopes": [
+        "Read"
+      ],
+      "hints": [
+        "ReadOnly",
+        "Idempotent"
+      ]
+    },
+    {
+      "name": "write_terminal",
+      "kind": "tool",
+      "status": "pending",
+      "backlogTask": "G-275",
+      "description": "Send input to a terminal.",
+      "scopes": [
+        "Execute"
+      ],
+      "hints": [
+        "Destructive",
+        "OpenWorld"
+      ]
+    }
+  ]
+}
