@@ -20,5 +20,8 @@ public static class McpToolTable
             .. DocumentEditTools.Registrations,
             .. DocumentPersistenceTools.Registrations,
             .. DocumentDiffTools.Registrations,
+            .. SearchTools.Registrations,
+            .. ReplaceTools.Registrations,
+            .. TransactionTools.Registrations,
         ]);
 }
