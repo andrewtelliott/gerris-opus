@@ -6,6 +6,8 @@ using Gerris.Bench;
 //   launch --data-root DIR [--scenario ID] [--runs N] [--settle-ms N] [--target-ms N] [--target-mib N] [--label L] [--json FILE] -- exe [args...]
 //   idle   --data-root DIR [--scenario ID] [--settle-ms N] [--window-ms N] [--target-cpu P] [--label L] [--json FILE] -- exe [args...]
 //   typing --data-root DIR [--scenario ID] [--runs N] [--keys N] [--file SOURCE] [--target-ms N] [--label L] [--json FILE] -- exe [args...]
+//   headless --data-root DIR --workspace DIR [--mode plain|mcp] [--file REL] [--runs N] [--settle-ms N] [--scenario ID] [--label L] [--json FILE] -- gerris-headless
+//   mcp-concurrent --data-root DIR --workspace DIR [--file REL] [--duration-ms N] [--scenario ID] [--label L] [--json FILE] -- gerris-headless
 //   compare BASELINE.json CANDIDATE.json   (exit 0 ok, 1 regression, 2 not comparable or invalid; see Compare.cs)
 // Each run gets a fresh GERRIS_DATA_DIRECTORY under DIR, so the user's profile is never touched. The app is started with
 // GERRIS_FIRST_FRAME=1 and the harness reads its line for the first composed frame.
@@ -49,11 +51,12 @@ switch (command)
         var runs = IntOption(options, "runs", 20);
         var targetMs = DoubleOption(options, "target-ms");
         var targetMib = DoubleOption(options, "target-mib");
+        var seedSession = options.TryGetValue("seed-session", out var seed) ? Path.GetFullPath(seed) : null;
         var loadBefore = Report.Load1();
         var results = new List<LaunchResult>();
         for (var i = 0; i < runs; i++)
         {
-            var result = await Harness.LaunchAsync(exe, exeArgs, Path.Combine(dataRoot, $"run-{i}"), settleMs, idleWindowMs: 0);
+            var result = await Harness.LaunchAsync(exe, exeArgs, Path.Combine(dataRoot, $"run-{i}"), settleMs, idleWindowMs: 0, seedSession: seedSession);
             results.Add(result);
             Console.WriteLine($"run {i + 1,2}: first frame {result.StartMs,7:F1} ms  footprint {result.Root.PhysFootprintBytes / MiB,6:F1} MiB  " +
                               $"rss {result.Root.ResidentBytes / MiB,6:F1} MiB  tree {result.TreeFootprintBytes / MiB,6:F1} MiB / {result.Tree.Count} proc");
@@ -197,6 +200,90 @@ switch (command)
         break;
     }
 
+    case "headless":
+    {
+        if (!options.TryGetValue("workspace", out var workspaceOption))
+        {
+            Console.Error.WriteLine("--workspace is required for headless");
+            return 2;
+        }
+
+        var runs = IntOption(options, "runs", 5);
+        var withMcp = options.GetValueOrDefault("mode", "plain") == "mcp";
+        var file = options.GetValueOrDefault("file", "sample.cs");
+        var workspace = Path.GetFullPath(workspaceOption);
+        var loadBefore = Report.Load1();
+        var results = new List<HeadlessRun>();
+        for (var i = 0; i < runs; i++)
+        {
+            var result = await HeadlessProbes.HeadlessAsync(exe, workspace, Path.Combine(dataRoot, $"run-{i}"), withMcp, file, settleMs);
+            results.Add(result);
+            Console.WriteLine($"run {i + 1,2}: footprint {result.Root.PhysFootprintBytes / MiB,6:F1} MiB  tree {result.TreeFootprintBytes / MiB,6:F1} MiB / {result.Tree.Count} proc");
+        }
+
+        var loadAfter = Report.Load1();
+        Report.WriteJson(options.GetValueOrDefault("json"), new
+        {
+            scenario,
+            label,
+            command = "headless",
+            mode = withMcp ? "mcp" : "plain",
+            verdict = Report.Verdict(null, loadBefore, loadAfter),
+            samples = new
+            {
+                runs,
+                footprintMiB = Summary(results.Select(r => r.Root.PhysFootprintBytes / MiB).ToList()),
+                treeFootprintMiB = Summary(results.Select(r => r.TreeFootprintBytes / MiB).ToList()),
+                processes = Summary(results.Select(r => (double)r.Tree.Count).ToList()),
+            },
+            load = new { before = loadBefore, after = loadAfter, cores = Environment.ProcessorCount, invalidAbove = Environment.ProcessorCount * Report.InvalidLoadPerCore },
+            exe,
+            machine,
+            git,
+            runs = results.Select(r => new { rootFootprintMiB = r.Root.PhysFootprintBytes / MiB, treeFootprintMiB = r.TreeFootprintBytes / MiB, processes = r.Tree.Count }),
+        });
+        break;
+    }
+
+    case "mcp-concurrent":
+    {
+        if (!options.TryGetValue("workspace", out var workspaceOption))
+        {
+            Console.Error.WriteLine("--workspace is required for mcp-concurrent");
+            return 2;
+        }
+
+        var durationMs = IntOption(options, "duration-ms", 10_000);
+        var file = options.GetValueOrDefault("file", "sample.cs");
+        var loadBefore = Report.Load1();
+        var result = await HeadlessProbes.ConcurrentMcpAsync(exe, Path.GetFullPath(workspaceOption), Path.Combine(dataRoot, "run-0"), file, TimeSpan.FromMilliseconds(durationMs));
+        var loadAfter = Report.Load1();
+        Console.WriteLine($"window {result.ElapsedMs:F0} ms: edits {result.EditMs.Count} ok, stale {result.StaleRejected}/{result.StaleAttempts} rejected, " +
+                          $"unexpected {result.UnexpectedErrors}; reader {result.ReaderMs.Count} queries, errors {result.ReaderErrors}");
+        Report.WriteJson(options.GetValueOrDefault("json"), new
+        {
+            scenario,
+            label,
+            command = "mcp-concurrent",
+            windowMs = result.ElapsedMs,
+            verdict = Report.Verdict(null, loadBefore, loadAfter),
+            samples = new
+            {
+                edits = Summary(result.EditMs),
+                staleAttempts = result.StaleAttempts,
+                staleRejected = result.StaleRejected,
+                unexpectedErrors = result.UnexpectedErrors,
+                readerQueries = Summary(result.ReaderMs),
+                readerErrors = result.ReaderErrors,
+            },
+            load = new { before = loadBefore, after = loadAfter, cores = Environment.ProcessorCount, invalidAbove = Environment.ProcessorCount * Report.InvalidLoadPerCore },
+            exe,
+            machine,
+            git,
+        });
+        break;
+    }
+
     default:
         Console.Error.WriteLine($"unknown command '{command}'");
         return 2;
@@ -306,13 +393,20 @@ public static class Harness
 
     /// <summary>
     /// Starts the app with a fresh data directory, waits for the marker, settles, and samples its process tree. The start
-    /// time is the wall time from process start to the marker line as read by this harness.
+    /// time is the wall time from process start to the marker line as read by this harness. A seed session is copied into
+    /// the fresh data directory as session.json, so the app restores it at start.
     /// </summary>
-    public static async Task<LaunchResult> LaunchAsync(string exe, string[] args, string dataDirectory, int settleMs, int idleWindowMs, int timeoutMs = 60_000)
+    public static async Task<LaunchResult> LaunchAsync(string exe, string[] args, string dataDirectory, int settleMs, int idleWindowMs, int timeoutMs = 60_000, string? seedSession = null)
     {
         if (Directory.Exists(dataDirectory))
         {
             Directory.Delete(dataDirectory, recursive: true);
+        }
+
+        if (seedSession is not null)
+        {
+            Directory.CreateDirectory(dataDirectory);
+            File.Copy(seedSession, Path.Combine(dataDirectory, "session.json"));
         }
 
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
