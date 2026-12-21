@@ -2,6 +2,7 @@ using System.Globalization;
 using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
+using Gerris.Core.Text;
 using Gerris.Languages.Lsp;
 using ModelContextProtocol.Protocol;
 
@@ -17,14 +18,14 @@ internal static class NavigationTools
     private const string PagedSchema =
         "{\"type\":\"object\",\"properties\":{" + CompletionTools.DocumentProperties + "," + """
           "cursor":{"type":"string","description":"nextCursor of the previous page."}
-        },"required":["workspaceId","path","position"],"additionalProperties":false}
+        },"required":["workspaceId","path","offset"],"additionalProperties":false}
         """;
 
     private const string ReferencesSchema =
         "{\"type\":\"object\",\"properties\":{" + CompletionTools.DocumentProperties + "," + """
           "cursor":{"type":"string","description":"nextCursor of the previous page."},
           "includeDeclaration":{"type":"boolean","description":"Whether the declaration is among the references. Defaults to true."}
-        },"required":["workspaceId","path","position"],"additionalProperties":false}
+        },"required":["workspaceId","path","offset"],"additionalProperties":false}
         """;
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
@@ -40,19 +41,19 @@ internal static class NavigationTools
         CompletionTools.WithSession(
             call,
             NavigationJsonContext.Default.NavigationArgs,
-            (args, document, root, session, token) => LocateBody(kind, args, document, root, session, token),
+            (args, document, root, session, openSnapshot, token) => LocateBody(kind, args, document, root, session, openSnapshot, token),
             cancellationToken);
 
-    private static async ValueTask<CallToolResult> LocateBody(NavigationKind kind, NavigationArgs args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, CancellationToken cancellationToken)
+    private static async ValueTask<CallToolResult> LocateBody(NavigationKind kind, NavigationArgs args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, Func<AbsolutePath, TextSnapshot?> openSnapshot, CancellationToken cancellationToken)
     {
-        var located = await LanguageFeatures.LocateAsync(session, document.Document, document.Location.Absolute, args.Position, kind, root, args.IncludeDeclaration ?? true, cancellationToken).ConfigureAwait(false);
+        var located = await LanguageFeatures.LocateAsync(session, document.Document, document.Location.Absolute, args.Offset, kind, root, args.IncludeDeclaration ?? true, openSnapshot, cancellationToken).ConfigureAwait(false);
         if (!located.IsSuccess)
         {
             return McpResults.Failure(located.Error);
         }
 
         var list = located.Value!;
-        var items = list.Locations.Select(location => new NavigationItem(location.Path, location.IsExternal, location.Start, location.End)).ToList();
+        var items = list.Locations.Select(location => new NavigationItem(location.Path, location.IsExternal, TextPosition.From(location.Start), TextPosition.From(location.End), TextPosition.LengthOf(location.Start, location.End))).ToList();
         var page = McpPaging.Items(items, list.Version.ToString(CultureInfo.InvariantCulture), args.Cursor, NavigationJsonContext.Default.NavigationItem);
         if (!page.IsSuccess)
         {

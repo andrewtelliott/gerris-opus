@@ -32,11 +32,11 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `enable_breakpoint` | tool | not available | Debug | - | - | Idempotent | G-265 | Enable a breakpoint. |
 | `evaluate_expression` | tool | not available | Debug, Execute | - | - | Destructive, OpenWorld | G-269 | Evaluate an expression in a stack frame; the expression can have side effects. |
 | `execute_command` | tool | available | Execute | commandId | result | Destructive, OpenWorld | G-276 | Invoke a registered non-visual command; the command's own scope is also required. |
-| `find_declaration` | tool | available | Read | workspaceId, path, position | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the declaration of the symbol at a position. |
-| `find_definition` | tool | available | Read | workspaceId, path, position | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the definition of the symbol at a position. |
+| `find_declaration` | tool | available | Read | workspaceId, path, offset | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the declaration of the symbol at a position. |
+| `find_definition` | tool | available | Read | workspaceId, path, offset | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the definition of the symbol at a position. |
 | `find_files` | tool | available | Read | workspaceId, text | files, truncated, filesScanned | ReadOnly, Idempotent | G-254 | Find workspace files by name pattern. |
-| `find_implementation` | tool | available | Read | workspaceId, path, position | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate implementations of the symbol at a position. |
-| `find_references` | tool | available | Read | workspaceId, path, position | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate references to the symbol at a position, paged. |
+| `find_implementation` | tool | available | Read | workspaceId, path, offset | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate implementations of the symbol at a position. |
+| `find_references` | tool | available | Read | workspaceId, path, offset | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate references to the symbol at a position, paged. |
 | `get_active_services` | tool | available | Read | - | services | ReadOnly, Idempotent | G-278 | List the active shared services and providers. |
 | `get_breakpoint_status` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-265 | Report whether the debug adapter verified a breakpoint. |
 | `get_build_diagnostics` | tool | available | Read | workspaceId, operationId | items, nextCursor | ReadOnly, Idempotent | G-270 | Return the diagnostics a build produced, paged. |
@@ -50,7 +50,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_commit` | tool | available | Read | workspaceId, revision | hash, parents, authorName, authorEmail, authorDate, committerName, committerEmail, committerDate, subject, message, nextCursor | ReadOnly, Idempotent | G-273 | Return one commit's metadata. |
 | `get_commit_diff` | tool | available | Read | workspaceId, revision | text, nextCursor | ReadOnly, Idempotent | G-273 | Return the diff a commit introduced, bounded. |
 | `get_commit_history` | tool | available | Read | workspaceId | commits, hasMore | ReadOnly, Idempotent | G-273 | Return commit history, paged. |
-| `get_completions` | tool | available | Read | workspaceId, path, position | path, version, isIncomplete, replaceStart, items, nextCursor | ReadOnly, Idempotent | G-258 | Request completions at a position from the language server. |
+| `get_completions` | tool | available | Read | workspaceId, path, offset | path, version, isIncomplete, replaceStart, items, nextCursor | ReadOnly, Idempotent | G-258 | Request completions at a position from the language server. |
 | `get_current_branch` | tool | available | Read | workspaceId | branch, oid | ReadOnly, Idempotent | G-273 | Return the current branch or detached commit. |
 | `get_debug_output` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-264 | Read a debug session's captured output, paged. |
 | `get_debug_status` | tool | available | Read | workspaceId, sessionId | id, name, type, request, state, active, stopGeneration, stopSequence | ReadOnly, Idempotent | G-261 | Report one debug session's state. |
@@ -68,7 +68,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_git_diff` | tool | available | Read | workspaceId | text, nextCursor | ReadOnly, Idempotent | G-273 | Return the staged or unstaged diff of the working tree, bounded. |
 | `get_git_status` | tool | available | Read | workspaceId | head, oid, upstream, ahead, behind, entries, nextCursor | ReadOnly, Idempotent | G-273 | Return the repository status: branch, staged, unstaged and untracked paths. |
 | `get_global_variables` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-267 | List the global variables visible from a stack frame, paged. |
-| `get_hover_information` | tool | available | Read | workspaceId, path, position | path, version, isMarkdown, text, nextCursor | ReadOnly, Idempotent | G-258 | Request hover information at a position from the language server. |
+| `get_hover_information` | tool | available | Read | workspaceId, path, offset | path, version, isMarkdown, text, nextCursor | ReadOnly, Idempotent | G-258 | Request hover information at a position from the language server. |
 | `get_language_configuration` | tool | available | Read | languageId | id, name, extensions, fileNames, grammar, hasLanguageServer, hasDebugAdapter | ReadOnly, Idempotent | G-276 | Return one language definition. |
 | `get_language_provider_setup_guidance` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-279 | Report a language provider's prerequisites and how to set it up. |
 | `get_language_server_status` | tool | available | Read | workspaceId, path | path, languageId, hasServer, trusted, isRunning, failureCode, failureMessage | ReadOnly, Idempotent | G-260 | Report each language server's state and capabilities. |
@@ -82,7 +82,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_service_diagnostics` | tool | available | Read | - | items, nextCursor | ReadOnly, Idempotent | G-278 | Return bounded diagnostic logs of the shared services, with secrets redacted. |
 | `get_setting` | tool | available | Read | name | name, value | ReadOnly, Idempotent | G-276 | Return one setting, with secrets omitted. |
 | `get_settings` | tool | available | Read | - | items, nextCursor | ReadOnly, Idempotent | G-276 | Return the settings, with secrets omitted. |
-| `get_signature_help` | tool | available | Read | workspaceId, path, position | path, version, label, activeParameter | ReadOnly, Idempotent | G-258 | Request signature help at a position from the language server. |
+| `get_signature_help` | tool | available | Read | workspaceId, path, offset | path, version, label, activeParameter | ReadOnly, Idempotent | G-258 | Request signature help at a position from the language server. |
 | `get_stack_frame` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-266 | Return one stack frame. |
 | `get_supported_languages` | tool | available | Read | - | languages, nextCursor | ReadOnly, Idempotent | G-257 | List known languages and whether a grammar is available for each. |
 | `get_syntax_errors` | tool | available | Read | workspaceId, path | path, version, items, truncated, nextCursor | ReadOnly, Idempotent | G-257 | List the error and missing nodes in a document's syntax tree. |
@@ -94,7 +94,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_test_results` | tool | available | Read | workspaceId, runId | items, nextCursor | ReadOnly, Idempotent | G-272 | Return structured results of a test run, paged. |
 | `get_test_status` | tool | available | Read | workspaceId, runId | status, passed, failed, skipped, partial, error | ReadOnly, Idempotent | G-272 | Report a test run's state. |
 | `get_transaction_status` | tool | available | Read | transactionId | transactionId, state, documents, openTransactions | ReadOnly, Idempotent | G-277 | Report a transaction's state. |
-| `get_type_definition` | tool | available | Read | workspaceId, path, position | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the type definition of the symbol at a position. |
+| `get_type_definition` | tool | available | Read | workspaceId, path, offset | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the type definition of the symbol at a position. |
 | `get_unsaved_changes` | tool | available | Read | workspaceId | documents, nextCursor | ReadOnly, Idempotent | G-253 | Summarize the unsaved changes in open documents. |
 | `get_variable_children` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-267 | List the children of a structured variable, paged. |
 | `get_variable_value` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-267 | Return one variable's value. |

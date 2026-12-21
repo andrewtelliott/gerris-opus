@@ -49,11 +49,17 @@ internal sealed class LanguageStatusArgs : IDocumentArguments
     public required string Path { get; init; }
 }
 
+/// <summary>One document symbol as MCP reports it. <see cref="Start"/> and <see cref="End"/> are null when the server gave no range.</summary>
+internal sealed record SymbolRow(string Name, int Kind, string? ContainerName, string? Path, bool IsExternal, int Depth, TextPosition? Start, TextPosition? End, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Length);
+
+/// <summary>One diagnostic the server published for a document, as MCP reports it.</summary>
+internal sealed record DiagnosticRow(DiagnosticSeverity Severity, string Message, string? Code, string? Source, TextPosition Start, TextPosition End, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Length);
+
 /// <summary>The symbols of one page, at the document version the request used.</summary>
-internal sealed record SymbolResult(string Path, long Version, int DroppedItems, IReadOnlyList<SymbolItem> Items, string? NextCursor);
+internal sealed record SymbolResult(string Path, long Version, int DroppedItems, IReadOnlyList<SymbolRow> Items, string? NextCursor);
 
 /// <summary>The diagnostics the server published for a document, at the document version the request used.</summary>
-internal sealed record DiagnosticResult(string Path, long Version, IReadOnlyList<ServerDiagnostic> Items, string? NextCursor);
+internal sealed record DiagnosticResult(string Path, long Version, IReadOnlyList<DiagnosticRow> Items, string? NextCursor);
 
 /// <summary>
 /// The language server of a document: its language, whether one is configured, whether the workspace is trusted, whether
@@ -71,8 +77,8 @@ internal sealed record LanguageStatusResult(string Path, string LanguageId, bool
 [JsonSerializable(typeof(DiagnosticArgs))]
 [JsonSerializable(typeof(LanguageStatusArgs))]
 [JsonSerializable(typeof(SymbolResult))]
-[JsonSerializable(typeof(SymbolItem))]
+[JsonSerializable(typeof(SymbolRow))]
 [JsonSerializable(typeof(DiagnosticResult))]
-[JsonSerializable(typeof(ServerDiagnostic))]
+[JsonSerializable(typeof(DiagnosticRow))]
 [JsonSerializable(typeof(LanguageStatusResult))]
 internal sealed partial class LanguageJsonContext : JsonSerializerContext;

@@ -8,7 +8,7 @@ internal interface ICaretArguments : IWorkspaceArguments
 {
     string Path { get; }
 
-    int Position { get; }
+    int Offset { get; }
 }
 
 /// <summary>Arguments of <c>get_completions</c>: a caret and the page of items to return.</summary>
@@ -18,7 +18,7 @@ internal sealed class CompletionArgs : ICaretArguments
 
     public required string Path { get; init; }
 
-    public required int Position { get; init; }
+    public required int Offset { get; init; }
 
     public string? Cursor { get; init; }
 }
@@ -30,7 +30,7 @@ internal sealed class HoverArgs : ICaretArguments
 
     public required string Path { get; init; }
 
-    public required int Position { get; init; }
+    public required int Offset { get; init; }
 
     public string? Cursor { get; init; }
 }
@@ -42,7 +42,7 @@ internal sealed class SignatureArgs : ICaretArguments
 
     public required string Path { get; init; }
 
-    public required int Position { get; init; }
+    public required int Offset { get; init; }
 }
 
 /// <summary>A half-open range of UTF-16 offsets in the text of a signature.</summary>

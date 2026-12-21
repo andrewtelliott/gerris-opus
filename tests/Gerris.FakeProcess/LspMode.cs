@@ -80,10 +80,13 @@ internal static class LspMode
     // The capabilities every label advertises; the Utf8Label prepends its position encoding.
     private const string CapabilityFields = "\"textDocumentSync\":1,\"completionProvider\":{},\"hoverProvider\":true,\"signatureHelpProvider\":{},\"definitionProvider\":true,\"declarationProvider\":true,\"implementationProvider\":true,\"typeDefinitionProvider\":true,\"referencesProvider\":true,\"documentSymbolProvider\":true,\"workspaceSymbolProvider\":true";
 
-    // The location answered by definition/references: the document itself, or a file outside any workspace when the
-    // text starts with "outside-target" (so a test can ask for an external target by editing the document).
+    // The location answered by definition/references: the document itself, a file outside any workspace when the
+    // text starts with "outside-target" (so a test can ask for an external target by editing the document), or the
+    // sibling other.demo when it starts with "cross-target" (so a test can ask for a target in another open document).
     private static string TargetUri(string text, string documentUri) =>
-        text.StartsWith("outside-target", StringComparison.Ordinal) ? "file:///outside/elsewhere.demo" : documentUri;
+        text.StartsWith("outside-target", StringComparison.Ordinal) ? "file:///outside/elsewhere.demo"
+        : text.StartsWith("cross-target", StringComparison.Ordinal) ? documentUri[..(documentUri.LastIndexOf('/') + 1)] + "other.demo"
+        : documentUri;
 
     private static string ReadDocumentText(JsonElement parameters, string? method) =>
         method == "textDocument/didOpen"

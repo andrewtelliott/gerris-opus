@@ -49,10 +49,11 @@ public enum NavigationKind
 }
 
 /// <summary>
-/// A zero-based line and a zero-based UTF-16 column, the unit the edit tools use. <see cref="CharacterUnknown"/> is set
-/// when the position's column could not be converted (the file was unreadable): the line is then exact and the character is 0.
+/// A zero-based line and a zero-based UTF-16 column, the unit the edit tools use, and the UTF-16 <see cref="Offset"/> from
+/// the start of the document when it is known. <see cref="CharacterUnknown"/> is set when the position's column could not be
+/// converted (the file was unreadable): the line is then exact, the character is 0 and the offset is null.
 /// </summary>
-public readonly record struct SourcePosition(int Line, int Character, bool CharacterUnknown = false);
+public readonly record struct SourcePosition(int Line, int Character, int? Offset = null, bool CharacterUnknown = false);
 
 /// <summary>
 /// A location a server reported. <see cref="Path"/> is the path relative to the workspace root when the target is a file
@@ -170,7 +171,7 @@ public static class LanguageFeatures
     /// current version. <paramref name="root"/> decides which targets are inside the workspace. An unsupported request fails
     /// with the provider's error, so a caller can tell "no result" from "server does not do this".
     /// </summary>
-    public static async Task<OperationResult<NavigationList>> LocateAsync(LanguageServerSession session, Document document, AbsolutePath path, int offset, NavigationKind kind, WorkspaceRoot root, bool includeDeclaration = false, CancellationToken cancellationToken = default)
+    public static async Task<OperationResult<NavigationList>> LocateAsync(LanguageServerSession session, Document document, AbsolutePath path, int offset, NavigationKind kind, WorkspaceRoot root, bool includeDeclaration = false, Func<AbsolutePath, TextSnapshot?>? openSnapshot = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(document);
@@ -187,7 +188,7 @@ public static class LanguageFeatures
             return locations.Error!;
         }
 
-        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16);
+        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16, openSnapshot);
         var items = new List<NavigationLocation>(locations.Value!.Items.Count);
         foreach (var item in locations.Value.Items)
         {
@@ -220,7 +221,7 @@ public static class LanguageFeatures
     }
 
     /// <summary>Requests the symbols of a document from a running session at the document's current version.</summary>
-    public static async Task<OperationResult<SymbolList>> DocumentSymbolsAsync(LanguageServerSession session, Document document, AbsolutePath path, WorkspaceRoot root, CancellationToken cancellationToken = default)
+    public static async Task<OperationResult<SymbolList>> DocumentSymbolsAsync(LanguageServerSession session, Document document, AbsolutePath path, WorkspaceRoot root, Func<AbsolutePath, TextSnapshot?>? openSnapshot = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(document);
@@ -232,7 +233,7 @@ public static class LanguageFeatures
         }
 
         var set = await SymbolFeature.DocumentSymbolsAsync(client.Value!, document, path, root, cancellationToken).ConfigureAwait(false);
-        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16);
+        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16, openSnapshot);
         return set.IsSuccess ? OperationResult<SymbolList>.Success(SymbolListOf(set.Value!, document.Version.Value, root, path, positions)) : set.Error!;
     }
 
@@ -240,7 +241,7 @@ public static class LanguageFeatures
     /// Searches the workspace symbols of a running session for <paramref name="query"/>, at the document's current
     /// version. The session is the one that serves <paramref name="document"/>; a query over <see cref="SymbolFeature.MaxQueryLength"/> fails before anything is sent.
     /// </summary>
-    public static async Task<OperationResult<SymbolList>> WorkspaceSymbolsAsync(LanguageServerSession session, Document document, AbsolutePath path, WorkspaceRoot root, string query, CancellationToken cancellationToken = default)
+    public static async Task<OperationResult<SymbolList>> WorkspaceSymbolsAsync(LanguageServerSession session, Document document, AbsolutePath path, WorkspaceRoot root, string query, Func<AbsolutePath, TextSnapshot?>? openSnapshot = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(document);
@@ -252,7 +253,7 @@ public static class LanguageFeatures
         }
 
         var set = await SymbolFeature.WorkspaceSymbolsAsync(client.Value!, root, query, cancellationToken).ConfigureAwait(false);
-        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16);
+        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16, openSnapshot);
         return set.IsSuccess ? OperationResult<SymbolList>.Success(SymbolListOf(set.Value!, document.Version.Value, root, null, positions)) : set.Error!;
     }
 
@@ -260,7 +261,7 @@ public static class LanguageFeatures
     /// The diagnostics the server last published for <paramref name="path"/>, with positions in UTF-16 columns of the
     /// document's current text. Empty without a running server: nothing is published before one starts, so this never starts one.
     /// </summary>
-    public static async Task<OperationResult<IReadOnlyList<ServerDiagnostic>>> DiagnosticsAsync(LanguageServerSession session, Document document, AbsolutePath path, CancellationToken cancellationToken = default)
+    public static async Task<OperationResult<IReadOnlyList<ServerDiagnostic>>> DiagnosticsAsync(LanguageServerSession session, Document document, AbsolutePath path, Func<AbsolutePath, TextSnapshot?>? openSnapshot = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(document);
@@ -276,7 +277,7 @@ public static class LanguageFeatures
         }
 
         var published = session.DiagnosticsFor(path);
-        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16);
+        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16, openSnapshot);
         var items = new List<ServerDiagnostic>(published.Count);
         foreach (var diagnostic in published)
         {

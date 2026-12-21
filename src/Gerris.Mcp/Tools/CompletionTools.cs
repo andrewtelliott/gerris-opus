@@ -3,6 +3,7 @@ using System.Text.Json.Serialization.Metadata;
 using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
+using Gerris.Core.Text;
 using Gerris.Core.Workspaces;
 using Gerris.Engine;
 using Gerris.Languages.Lsp;
@@ -21,26 +22,29 @@ internal static class CompletionTools
         """
         "workspaceId":{"type":"string","description":"Id from get_workspace."},
         "path":{"type":"string","description":"Path of the document, relative to the workspace root."},
-        "position":{"type":"integer","minimum":0,"description":"UTF-16 offset of the caret in the document."}
+        "offset":{"type":"integer","minimum":0,"description":"UTF-16 offset of the caret in the document, from 0."}
         """;
 
     private const string CompletionsSchema =
         "{\"type\":\"object\",\"properties\":{" + DocumentProperties + "," + """
           "cursor":{"type":"string","description":"nextCursor of the previous page."}
-        },"required":["workspaceId","path","position"],"additionalProperties":false}
+        },"required":["workspaceId","path","offset"],"additionalProperties":false}
         """;
 
     private const string HoverSchema =
         "{\"type\":\"object\",\"properties\":{" + DocumentProperties + "," + """
           "cursor":{"type":"string","description":"nextCursor of the previous page of hover text."}
-        },"required":["workspaceId","path","position"],"additionalProperties":false}
+        },"required":["workspaceId","path","offset"],"additionalProperties":false}
         """;
 
     private const string SignatureSchema =
-        "{\"type\":\"object\",\"properties\":{" + DocumentProperties + "},\"required\":[\"workspaceId\",\"path\",\"position\"],\"additionalProperties\":false}";
+        "{\"type\":\"object\",\"properties\":{" + DocumentProperties + "},\"required\":[\"workspaceId\",\"path\",\"offset\"],\"additionalProperties\":false}";
 
-    /// <summary>The body of one language tool: runs with the document and the session the call resolved.</summary>
-    internal delegate ValueTask<CallToolResult> CaretBody<in T>(T args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, CancellationToken cancellationToken);
+    /// <summary>
+    /// The body of one language tool: runs with the document and the session the call resolved. <paramref name="openSnapshot"/>
+    /// is <see cref="OpenSnapshotsOf"/> for the call's workspace.
+    /// </summary>
+    internal delegate ValueTask<CallToolResult> CaretBody<in T>(T args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, Func<AbsolutePath, TextSnapshot?> openSnapshot, CancellationToken cancellationToken);
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
@@ -57,6 +61,16 @@ internal static class CompletionTools
             (args, workspace, token) => RunAsync(call.Session.Engine, args, workspace, body, token),
             cancellationToken);
 
+    /// <summary>
+    /// The live snapshot of the open document at an absolute path in <paramref name="workspace"/>, or null when no document
+    /// there is open, so a language feature reads that file from disk.
+    /// </summary>
+    internal static Func<AbsolutePath, TextSnapshot?> OpenSnapshotsOf(Workspace workspace) => path =>
+        path.TryGetRelativeTo(workspace.Root.Path, workspace.Root.Rules, out var relative) &&
+        workspace.Documents.Find(relative.Value) is { } open
+            ? open.Document.Snapshot
+            : null;
+
     private static async ValueTask<CallToolResult> RunAsync<T>(GerrisEngine engine, T args, Workspace workspace, CaretBody<T> body, CancellationToken cancellationToken)
         where T : ICaretArguments
     {
@@ -72,12 +86,12 @@ internal static class CompletionTools
             return McpResults.Failure(session.Error);
         }
 
-        return await body(args, opened.Value, workspace.Root, session.Value, cancellationToken).ConfigureAwait(false);
+        return await body(args, opened.Value, workspace.Root, session.Value, OpenSnapshotsOf(workspace), cancellationToken).ConfigureAwait(false);
     }
 
-    private static async ValueTask<CallToolResult> CompletionsBody(CompletionArgs args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, CancellationToken cancellationToken)
+    private static async ValueTask<CallToolResult> CompletionsBody(CompletionArgs args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, Func<AbsolutePath, TextSnapshot?> openSnapshot, CancellationToken cancellationToken)
     {
-        var list = await LanguageFeatures.CompleteAsync(session, document.Document, document.Location.Absolute, args.Position, cancellationToken).ConfigureAwait(false);
+        var list = await LanguageFeatures.CompleteAsync(session, document.Document, document.Location.Absolute, args.Offset, cancellationToken).ConfigureAwait(false);
         if (!list.IsSuccess)
         {
             return McpResults.Failure(list.Error);
@@ -95,9 +109,9 @@ internal static class CompletionTools
             CompletionJsonContext.Default.CompletionResult);
     }
 
-    private static async ValueTask<CallToolResult> HoverBody(HoverArgs args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, CancellationToken cancellationToken)
+    private static async ValueTask<CallToolResult> HoverBody(HoverArgs args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, Func<AbsolutePath, TextSnapshot?> openSnapshot, CancellationToken cancellationToken)
     {
-        var hover = await LanguageFeatures.HoverAsync(session, document.Document, document.Location.Absolute, args.Position, cancellationToken).ConfigureAwait(false);
+        var hover = await LanguageFeatures.HoverAsync(session, document.Document, document.Location.Absolute, args.Offset, cancellationToken).ConfigureAwait(false);
         if (!hover.IsSuccess)
         {
             return McpResults.Failure(hover.Error);
@@ -120,9 +134,9 @@ internal static class CompletionTools
             CompletionJsonContext.Default.HoverResult);
     }
 
-    private static async ValueTask<CallToolResult> SignatureBody(SignatureArgs args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, CancellationToken cancellationToken)
+    private static async ValueTask<CallToolResult> SignatureBody(SignatureArgs args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, Func<AbsolutePath, TextSnapshot?> openSnapshot, CancellationToken cancellationToken)
     {
-        var help = await LanguageFeatures.SignatureHelpAsync(session, document.Document, document.Location.Absolute, args.Position, cancellationToken).ConfigureAwait(false);
+        var help = await LanguageFeatures.SignatureHelpAsync(session, document.Document, document.Location.Absolute, args.Offset, cancellationToken).ConfigureAwait(false);
         if (!help.IsSuccess)
         {
             return McpResults.Failure(help.Error);
