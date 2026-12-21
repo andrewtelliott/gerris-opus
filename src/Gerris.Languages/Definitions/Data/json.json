@@ -1,5 +1,6 @@
 {
   "id": "json",
+  "languageServer": { "command": "vscode-json-language-server", "args": ["--stdio"] },
   "name": "JSON",
   "extensions": [".json"],
   "grammar": "json",

@@ -10,7 +10,7 @@ namespace Gerris.Tools.Testing;
 /// started by either one is listed by both. Each run owns a fresh results directory until its owner calls
 /// <see cref="TestRunHandle.Release"/>; disposing the service releases the runs it still holds.
 /// </summary>
-public sealed class TestRunService(ExecutionService execution) : IDisposable
+public sealed class TestRunService(ExecutionService execution, WorkspaceRoot? workspace = null) : IDisposable
 {
     private readonly Lock _gate = new();
     private readonly List<TestRunHandle> _runs = [];
@@ -50,7 +50,7 @@ public sealed class TestRunService(ExecutionService execution) : IDisposable
         // A fresh directory per run keeps each TRX separate; the run is read back from it when it ends.
         var resultsDirectory = Path.Combine(Path.GetTempPath(), "gerris-tests", Path.GetRandomFileName());
         Directory.CreateDirectory(resultsDirectory);
-        var run = TestRunner.StartRun(execution, profile, resultsDirectory, filter, noBuild, fullyQualified);
+        var run = TestRunner.StartRun(execution, profile, resultsDirectory, filter, noBuild, fullyQualified, workspace);
         if (!run.IsSuccess)
         {
             Directory.Delete(resultsDirectory, recursive: true);
@@ -109,6 +109,18 @@ public sealed class TestRunService(ExecutionService execution) : IDisposable
         }
     }
 
+    /// <summary>Releases the held run started as <paramref name="executionId"/>, as its owner's <see cref="TestRunHandle.Release"/> would; an id not held is ignored.</summary>
+    public void Release(string executionId)
+    {
+        TestRunHandle? handle;
+        lock (_gate)
+        {
+            handle = _runs.Find(candidate => candidate.Run.Execution.Id == executionId);
+        }
+
+        handle?.Release();
+    }
+
     internal void Forget(TestRunHandle handle)
     {
         lock (_gate)
@@ -162,6 +174,9 @@ public sealed class TestRunHandle
 
     /// <summary>The directory holding this run's TRX; removed by <see cref="Release"/>.</summary>
     public string ResultsDirectory { get; }
+
+    /// <summary>Requests the run to stop; a finished run is left as it is.</summary>
+    public OperationResult<Unit> Stop() => _execution.Stop(Run.Execution.Id);
 
     public void Release()
     {

@@ -20,7 +20,7 @@ public sealed class TestResultsPanelTests
     public void RunButton_NoTestProject_InvokesSharedRunCommandAndShowsReason()
     {
         using var kit = new ExecutionPanelKit(string.Empty);
-        var panel = kit.Show(() => new TestResultsPanel(kit.Engine));
+        var panel = kit.Show(() => new TestResultsPanel(kit.Engine, (_, _, _) => { }));
         UiSession.Run(() => Assert.AreEqual(InitialStatus, Status(panel)));
 
         UiSession.Run(() => ExecutionPanelKit.Click(ExecutionPanelKit.Named<Button>(panel, "TestRun")));
@@ -33,7 +33,7 @@ public sealed class TestResultsPanelTests
     public void RunStartedThroughSharedService_ShowsPassed()
     {
         using var kit = new ExecutionPanelKit(string.Empty);
-        var panel = kit.Show(() => new TestResultsPanel(kit.Engine));
+        var panel = kit.Show(() => new TestResultsPanel(kit.Engine, (_, _, _) => { }));
 
         Assert.IsTrue(kit.Engine.TestRuns!.Start(FakeProfile("out:passed"), null, false, false).IsSuccess);
 
@@ -44,7 +44,7 @@ public sealed class TestResultsPanelTests
     public void RunStartedThroughSharedService_ExitCodeFailure_ShowsFailed()
     {
         using var kit = new ExecutionPanelKit(string.Empty);
-        var panel = kit.Show(() => new TestResultsPanel(kit.Engine));
+        var panel = kit.Show(() => new TestResultsPanel(kit.Engine, (_, _, _) => { }));
 
         Assert.IsTrue(kit.Engine.TestRuns!.Start(FakeProfile("out:boom", "exit:1"), null, false, false).IsSuccess);
 
@@ -55,7 +55,7 @@ public sealed class TestResultsPanelTests
     public void CancelButton_RunningRun_EnabledWhileRunningAndStopsIt()
     {
         using var kit = new ExecutionPanelKit(string.Empty);
-        var panel = kit.Show(() => new TestResultsPanel(kit.Engine));
+        var panel = kit.Show(() => new TestResultsPanel(kit.Engine, (_, _, _) => { }));
         var cancel = ExecutionPanelKit.Named<Button>(panel, "TestCancel");
         UiSession.Run(() => Assert.IsFalse(cancel.IsEnabled, "Cancel was enabled before any run started."));
         Assert.IsTrue(kit.Engine.TestRuns!.Start(FakeProfile("sleep-forever"), null, false, false).IsSuccess);
@@ -73,7 +73,7 @@ public sealed class TestResultsPanelTests
         using var kit = new ExecutionPanelKit(string.Empty);
         Assert.IsTrue(kit.Engine.TestRuns!.Start(FakeProfile("sleep-forever"), null, false, false).IsSuccess);
 
-        var panel = kit.Show(() => new TestResultsPanel(kit.Engine));
+        var panel = kit.Show(() => new TestResultsPanel(kit.Engine, (_, _, _) => { }));
         var cancel = ExecutionPanelKit.Named<Button>(panel, "TestCancel");
 
         ExecutionPanelKit.WaitUntil(() => cancel.IsEnabled && Status(panel).StartsWith("Running:", StringComparison.Ordinal), "The panel did not show the running run.");

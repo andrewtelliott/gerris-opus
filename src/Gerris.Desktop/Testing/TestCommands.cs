@@ -11,7 +11,7 @@ namespace Gerris.Desktop.Testing;
 /// <summary>
 /// The test commands, registered as real engine commands so MCP clients see the same runs the panel shows.
 /// <c>gerris.test.run</c> starts a run through <see cref="TestRunService"/> (optional <c>profile</c> argument, otherwise
-/// the first discovered profile); <c>gerris.test.cancel</c> stops the running runs.
+/// the first discovered profile) and returns its <c>runId</c>; <c>gerris.test.cancel</c> stops the running runs.
 /// </summary>
 internal static class TestCommands
 {
@@ -47,9 +47,21 @@ internal static class TestCommands
         }
 
         var started = await Task.Run(() => runs.Start(root, exclusions, profileId, filter: null, fullyQualified: false, noBuild: false));
-        return started.IsSuccess
-            ? OperationResult.Success<JsonElement?>(null)
-            : OperationResult<JsonElement?>.Failure(started.Error!);
+        if (!started.IsSuccess)
+        {
+            return OperationResult<JsonElement?>.Failure(started.Error!);
+        }
+
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("runId", started.Value.Run.Execution.Id);
+            writer.WriteEndObject();
+        }
+
+        using var document = JsonDocument.Parse(buffer.ToArray());
+        return OperationResult.Success<JsonElement?>(document.RootElement.Clone());
     }
 
     private static string? FirstProfileId(WorkspaceRoot root, IgnoreRules exclusions) =>

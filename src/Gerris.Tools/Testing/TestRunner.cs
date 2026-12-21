@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text;
+using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Tools.Execution;
 
@@ -124,9 +125,10 @@ public static class TestRunner
     /// </summary>
     /// <param name="filter">The exact test name as listed by <see cref="DiscoverAsync"/> (data rows include their arguments), or null for every test.</param>
     /// <param name="fullyQualified">When true, <paramref name="filter"/> is matched as a substring of the fully qualified name (<c>FullyQualifiedName~</c>), for <c>Class.Method</c> names the listing does not carry.</param>
+    /// <param name="workspace">The workspace failure locations are resolved against (see <see cref="TestCaseResult.File"/>); null leaves them unresolved.</param>
     /// <returns><c>unsupported</c> when a filter is requested for a non-MSTest profile; otherwise the execution service's errors.</returns>
     public static OperationResult<TestRun> StartRun(
-        ExecutionService service, TestRunnerProfile profile, string resultsDirectory, string? filter, bool noBuild, bool fullyQualified = false)
+        ExecutionService service, TestRunnerProfile profile, string resultsDirectory, string? filter, bool noBuild, bool fullyQualified = false, WorkspaceRoot? workspace = null)
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(profile);
@@ -154,7 +156,7 @@ public static class TestRunner
 
         var started = service.Start(Command("test-run", profile.Executable, arguments, profile.WorkingDirectory));
         return started.IsSuccess
-            ? OperationResult.Success(new TestRun(started.Value, trxPath))
+            ? OperationResult.Success(new TestRun(started.Value, trxPath, workspace))
             : OperationResult<TestRun>.Failure(started.Error!);
     }
 

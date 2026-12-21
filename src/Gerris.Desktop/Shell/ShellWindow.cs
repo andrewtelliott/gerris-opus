@@ -15,6 +15,7 @@ using Gerris.Desktop.Commands;
 using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Explorer;
+using Gerris.Desktop.Git;
 using Gerris.Desktop.Navigation;
 using Gerris.Desktop.Search;
 using Gerris.Desktop.Session;
@@ -46,6 +47,10 @@ internal sealed class ShellWindow : Window
     public const string OpenFileCommand = "gerris.file.open";
     public const string SaveFileCommand = "gerris.file.save";
     public const string SaveFileAsCommand = "gerris.file.save-as";
+    public const string SaveAllCommand = "gerris.file.save-all";
+    public const string CloseTabCommand = "gerris.file.close-tab";
+    public const string NewTerminalCommand = "gerris.terminal.new";
+    public const string QuitCommand = "gerris.app.quit";
 
     /// <summary>The sizes dragging a sash cannot go below.</summary>
     public const double ExplorerMinWidth = 160;
@@ -57,6 +62,8 @@ internal sealed class ShellWindow : Window
 
     private readonly GerrisEngine _engine;
     private readonly ShortcutMap _shortcuts;
+    private readonly EditCommands _edit;
+    private readonly BuiltMenu _menu;
     private readonly TextBlock _workspaceLabel = new() { Margin = new Thickness(12, 4), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ColumnDefinition _explorerColumn = new(260, GridUnitType.Pixel) { MinWidth = ExplorerMinWidth };
     private readonly RowDefinition _bottomRow = new(200, GridUnitType.Pixel) { MinHeight = BottomPanelMinHeight };
@@ -86,6 +93,7 @@ internal sealed class ShellWindow : Window
         Editor = new CodeEditor(highlighting: new EditorHighlighting(
             engine.Syntax.LeaseAsync, new SyntaxParser(engine.Syntax.Grammars), engine.Syntax.Highlighter, new FallbackHighlighter(engine.Syntax.Grammars)));
         Tabs = new EditorTabs(engine, Editor);
+        _edit = new EditCommands(Editor);
         Navigation = new NavigationController(engine, Tabs, Editor);
         QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
         Files = new FileCommands(engine, Tabs, Editor, dialogs ?? new WindowShellDialogs(this));
@@ -100,7 +108,9 @@ internal sealed class ShellWindow : Window
         BuildCommands.Register(engine);
         TestCommands.Register(engine);
         bottom.AddTab("build", "BUILD", new BuildPanel(engine, OpenAt));
-        bottom.AddTab("tests", "TESTS", new TestResultsPanel(engine));
+        bottom.AddTab("tests", "TESTS", new TestResultsPanel(engine, OpenAt));
+        Git = new GitPanel(engine, Editor);
+        bottom.AddTab("git", "GIT", Git);
         // Added last, so TERMINAL is the selected tab at start. Its shell is started only by its own New Terminal.
         bottom.AddTab("terminal", "TERMINAL", new TerminalPanel(engine.Terminals, new PlatformTextClipboard(this)));
         BottomPanel = bottom;
@@ -157,10 +167,37 @@ internal sealed class ShellWindow : Window
         RegisterFileCommand(OpenFileCommand, "Open File...", Files.OpenAsync);
         RegisterFileCommand(SaveFileCommand, "Save File", Files.SaveAsync);
         RegisterFileCommand(SaveFileAsCommand, "Save File As...", Files.SaveAsAsync);
+        RegisterFileCommand(SaveAllCommand, "Save All", SaveAllAsync);
+        RegisterFileCommand(CloseTabCommand, "Close Tab", CloseActiveTabAsync);
+        RegisterUiCommand(NewTerminalCommand, "New Terminal", "Terminal", () => AsUnit(engine.Terminals.Create()));
+        foreach (var (id, title) in EditCommands.Commands)
+        {
+            RegisterEditCommand(id, title);
+        }
+
+        // Quit closes the window, so the unsaved-documents prompts and their cancel apply as for the close button.
+        RegisterUiCommand(QuitCommand, "Quit Gerris", "File", () => Succeed(() => Close()));
+
+        MenuEntries = NativeMenuBuilder.Entries(engine.Commands, _shortcuts, OperatingSystem.IsMacOS());
+        _menu = NativeMenuBuilder.Build(MenuEntries, RunCommand);
+        NativeMenu.SetMenu(this, _menu.Bar);
+        if (_menu.Application is { } applicationMenu)
+        {
+            NativeMenu.SetMenu(Application.Current!, applicationMenu);
+        }
+
+        // Enabled state is read again after each key or pointer release and each command, the only ways the
+        // editor, tabs and documents change under the menu.
+        AddHandler(KeyUpEvent, (_, _) => RefreshMenu(), RoutingStrategies.Tunnel);
+        AddHandler(PointerReleasedEvent, (_, _) => RefreshMenu(), RoutingStrategies.Tunnel);
+        RefreshMenu();
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
         ShowWorkspace();
     }
+
+    /// <summary>The menu bar's items, in display order (see <see cref="NativeMenuBuilder"/>).</summary>
+    internal IReadOnlyList<MenuEntry> MenuEntries { get; }
 
     public Control ExplorerPane { get; }
 
@@ -180,6 +217,9 @@ internal sealed class ShellWindow : Window
 
     /// <summary>Gets the explorer tree of the open workspace.</summary>
     public ExplorerTree Explorer { get; }
+
+    /// <summary>Gets the Git panel in the bottom region.</summary>
+    internal GitPanel Git { get; }
 
     public CodeEditor Editor { get; }
 
@@ -308,6 +348,7 @@ internal sealed class ShellWindow : Window
         _session?.Save(_closingState ?? ShellSession.Capture(_engine, Tabs, Editor));
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
         Explorer.Detach();
+        Git.Detach();
         Tabs.Detach();
         Editor.CloseDocument();
         base.OnClosed(e);
@@ -342,21 +383,67 @@ internal sealed class ShellWindow : Window
         }
 
         e.Handled = true;
-        RunShortcut(commandId);
+        RunCommand(commandId);
     }
 
     /// <summary>
-    /// Runs a shortcut's command. View commands run synchronously on the UI thread, so the layout has changed when the
-    /// key event returns. A failed command opens the palette with its error.
+    /// Runs a command chosen from a shortcut or the menu bar. View commands run synchronously on the UI thread, so the
+    /// layout has changed when the key event returns. A failed command opens the palette with its error.
     /// </summary>
-    private async void RunShortcut(string commandId)
+    private async void RunCommand(string commandId)
     {
         var result = await _engine.Commands.InvokeAsync(commandId, null, CommandContext.Desktop, CancellationToken.None);
+        RefreshMenu();
         if (!result.IsSuccess)
         {
             Palette.ShowFailure(result.Error!);
         }
     }
+
+    /// <summary>Sets the menu items' enabled state from the open tabs, the editor and the focus.</summary>
+    private void RefreshMenu() => _menu.Refresh(IsMenuEnabled);
+
+    /// <summary>Whether a menu item for <paramref name="commandId"/> can act now (the registry has no enabled state; the menu's own rule).</summary>
+    internal bool IsMenuEnabled(string commandId) => commandId switch
+    {
+        SaveFileCommand or SaveFileAsCommand or CloseTabCommand => Tabs.Active is not null,
+        SaveAllCommand => Tabs.Tabs.Any(tab => tab.IsDirty),
+        _ => _edit.IsEnabled(commandId),
+    };
+
+    /// <summary>Saves each dirty tab in turn; a conflict or a cancelled dialog stops only that tab.</summary>
+    private async Task SaveAllAsync()
+    {
+        foreach (var tab in Tabs.Tabs.Where(tab => tab.IsDirty).ToList())
+        {
+            Tabs.Activate(tab);
+            await Files.SaveAsync();
+        }
+    }
+
+    /// <summary>Closes the active tab through the same confirm-and-close flow as its close button.</summary>
+    private async Task CloseActiveTabAsync()
+    {
+        if (Tabs.Active is { } tab)
+        {
+            await Tabs.CloseAsync(tab);
+        }
+    }
+
+    /// <summary>
+    /// Registers an Edit command. It runs on the UI thread, against whichever control has the focus (see
+    /// <see cref="EditCommands"/>), and reports the failure when nothing editable has it.
+    /// </summary>
+    private void RegisterEditCommand(string id, string title) =>
+        _engine.Commands.Register(new CommandDescriptor(id, title, "Edit", UiOnly: true), async (_, _, _) =>
+        {
+            var result = _dispatcher.CheckAccess()
+                ? await _edit.RunAsync(id)
+                : await _dispatcher.InvokeAsync(() => _edit.RunAsync(id));
+            return result.IsSuccess
+                ? OperationResult.Success<JsonElement?>(null)
+                : OperationResult<JsonElement?>.Failure(result.Error);
+        });
 
     /// <summary>
     /// Registers a view command in the engine's one command registry (shortcut mapping and the palette find it

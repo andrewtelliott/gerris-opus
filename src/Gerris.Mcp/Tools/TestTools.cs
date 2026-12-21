@@ -146,7 +146,7 @@ internal static class TestTools
 
     private static CallToolResult RunAll(McpToolCall call) =>
         call.WithWorkspace(TestToolsJsonContext.Default.RunTestsArgs, (args, workspace) =>
-            StartRun(call.Session, workspace, args.ProfileId, filter: null, args.NoBuild ?? false));
+            StartRun(call.Session, workspace, args.ProfileId, filter: null, args.NoBuild ?? false, "run_tests"));
 
     private static ValueTask<CallToolResult> RunOne(McpToolCall call, CancellationToken cancellationToken) =>
         call.WithWorkspaceAsync(
@@ -186,7 +186,7 @@ internal static class TestTools
 
         var match = ResolveTest(listed.Value, name);
         return match.IsSuccess
-            ? StartTestRun(session, profile.Value, match.Value.Name, match.Value.FullyQualified, args.NoBuild ?? false)
+            ? StartTestRun(session, profile.Value, match.Value.Name, match.Value.FullyQualified, args.NoBuild ?? false, "run_test")
             : McpResults.Failure(match.Error);
     }
 
@@ -249,7 +249,7 @@ internal static class TestTools
             {
                 var snapshot = run.Snapshot();
                 var version = $"{snapshot.Status}:{snapshot.Cases.Count}:{snapshot.Passed}:{snapshot.Failed}:{snapshot.Skipped}";
-                var cases = snapshot.Cases.Select(c => new TestCase(c.Name, c.Outcome.ToString().ToLowerInvariant(), c.FailureMessage)).ToList();
+                var cases = snapshot.Cases.Select(c => new TestCase(c.Name, c.Outcome.ToString().ToLowerInvariant(), c.FailureMessage, c.File, c.Line)).ToList();
                 var page = McpPaging.Items(cases, version, args.Cursor, TestToolsJsonContext.Default.TestCase);
                 return McpResults.From(page, TestToolsJsonContext.Default.McpPageTestCase);
             }));
@@ -273,32 +273,32 @@ internal static class TestTools
                     : McpResults.Failure(service.Error);
             }));
 
-    private static CallToolResult StartRun(McpSession session, Workspace workspace, string profileId, string? filter, bool noBuild)
+    private static CallToolResult StartRun(McpSession session, Workspace workspace, string profileId, string? filter, bool noBuild, string tool)
     {
         var runs = TestRunsOf(session);
         return runs.IsSuccess
-            ? Register(session, runs.Value.Start(workspace.Root, workspace.Exclusions, profileId, filter, fullyQualified: false, noBuild))
+            ? Register(session, runs.Value.Start(workspace.Root, workspace.Exclusions, profileId, filter, fullyQualified: false, noBuild), tool)
             : McpResults.Failure(runs.Error);
     }
 
     /// <summary>Starts a run of the selected profile through the engine's test runs; the session owns it under the returned id.</summary>
-    private static CallToolResult StartTestRun(McpSession session, TestRunnerProfile profile, string? filter, bool fullyQualified, bool noBuild)
+    private static CallToolResult StartTestRun(McpSession session, TestRunnerProfile profile, string? filter, bool fullyQualified, bool noBuild, string tool)
     {
         var runs = TestRunsOf(session);
         return runs.IsSuccess
-            ? Register(session, runs.Value.Start(profile, filter, fullyQualified, noBuild))
+            ? Register(session, runs.Value.Start(profile, filter, fullyQualified, noBuild), tool)
             : McpResults.Failure(runs.Error);
     }
 
     /// <summary>Gives a started run its id in the session; a run the session cannot hold is released rather than left behind.</summary>
-    private static CallToolResult Register(McpSession session, OperationResult<TestRunHandle> started)
+    private static CallToolResult Register(McpSession session, OperationResult<TestRunHandle> started, string tool)
     {
         if (!started.IsSuccess)
         {
             return McpResults.Failure(started.Error);
         }
 
-        var id = session.TestRuns.Add(session, started.Value);
+        var id = session.TestRuns.Add(session, new OwnedTestRun(started.Value, tool));
         if (!id.IsSuccess)
         {
             // The run has no id to read or cancel by, so it is stopped and its directory released instead of left behind.
@@ -435,13 +435,35 @@ internal sealed record TestRunStarted(string RunId);
 internal sealed record TestDiscoveryPage(string DiscoveryId, IReadOnlyList<string> Items, string? NextCursor);
 
 /// <summary>One test case of <c>get_test_results</c>; <c>outcome</c> is passed, failed or skipped.</summary>
-internal sealed record TestCase(string Name, string Outcome, string? FailureMessage);
+internal sealed record TestCase(string Name, string Outcome, string? FailureMessage, string? File, int? Line);
 
 /// <summary>A test name resolved against the listing: the filter text and whether it matches the fully qualified name.</summary>
 internal sealed record TestSelection(string Name, bool FullyQualified);
 
 /// <summary>Result of <c>get_test_status</c>: a run read at one point; <c>partial</c> is true while its results are console lines.</summary>
 internal sealed record TestRunState(string Status, int Passed, int Failed, int Skipped, bool Partial, string? Error);
+
+/// <summary>
+/// A started test run and the tool that started it. The session's registry releases it when the run leaves the registry
+/// or the session ends; <see cref="Release"/> stops the run and removes its results directory.
+/// </summary>
+internal sealed class OwnedTestRun(TestRunHandle handle, string tool)
+{
+    /// <summary>The run itself.</summary>
+    public TestRun Run => handle.Run;
+
+    /// <summary>The directory holding this run's TRX; removed by <see cref="Release"/>.</summary>
+    public string ResultsDirectory => handle.ResultsDirectory;
+
+    /// <summary>The tool that started the run (<c>run_tests</c> or <c>run_test</c>).</summary>
+    public string Tool { get; } = tool;
+
+    /// <summary>Requests the run to stop; a finished run is left as it is.</summary>
+    public OperationResult<Unit> Stop() => handle.Stop();
+
+    /// <summary>Stops the run if it is still going and removes its results directory (see <see cref="TestRunHandle.Release"/>).</summary>
+    public void Release() => handle.Release();
+}
 
 /// <summary>The source-generated JSON contract for the test tools (NativeAOT-safe), same options as the other groups.</summary>
 [JsonSourceGenerationOptions(

@@ -104,6 +104,42 @@ public sealed class DebugConfiguration : IEquatable<DebugConfiguration>
         return Parse(JsonElement.ParseValue(ref reader), catalog);
     }
 
+    /// <summary>
+    /// Reads a configuration whose type has no registered adapter. Its arguments cannot be checked without that
+    /// adapter's declarations, so only name, type and request are validated and the element is kept as written.
+    /// Starting such a configuration fails with <see cref="ErrorCodes.ProviderUnavailable"/>.
+    /// </summary>
+    public static OperationResult<DebugConfiguration> ParseUnregistered(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            return Invalid("not_object", "(root)", $"A debug configuration must be a JSON object, not {element.ValueKind}.");
+        }
+
+        if (RequiredString(element, "name", out var name) is { } nameError)
+        {
+            return nameError;
+        }
+
+        if (RequiredString(element, "type", out var type) is { } typeError)
+        {
+            return typeError;
+        }
+
+        if (RequiredString(element, "request", out var requestName) is { } requestError)
+        {
+            return requestError;
+        }
+
+        if (requestName is not ("launch" or "attach"))
+        {
+            return Invalid("invalid_field", "request", $"'request' must be \"launch\" or \"attach\", not \"{requestName}\".");
+        }
+
+        var request = requestName == "launch" ? DebugRequestKind.Launch : DebugRequestKind.Attach;
+        return OperationResult.Success(new DebugConfiguration(name, type, request, element.Clone()));
+    }
+
     public static OperationResult<DebugConfiguration> Parse(string json, DebugAdapterCatalog catalog)
     {
         try

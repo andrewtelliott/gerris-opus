@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Gerris.Core.Commands;
+using Gerris.Core.Results;
 using Gerris.Core.Paths;
 using Gerris.Engine;
 
@@ -15,6 +17,9 @@ internal static class PanelCommands
         var result = await Task.Run(async () => await engine.Commands.InvokeAsync(commandId, null, new CommandContext("desktop"), CancellationToken.None));
         return result.Error?.Message;
     }
+
+    public static async Task<OperationResult<JsonElement?>> InvokeResultAsync(GerrisEngine engine, string commandId) =>
+        await Task.Run(async () => await engine.Commands.InvokeAsync(commandId, null, new CommandContext("desktop"), CancellationToken.None));
 
     public static async Task<string?> GrantTrustAsync(GerrisEngine engine, WorkspaceRoot root)
     {

@@ -27,11 +27,17 @@ public static class McpToolTable
             .. TransactionTools.Registrations,
             .. GitTools.Registrations,
             .. SyntaxTools.Registrations,
+            .. CompletionTools.Registrations,
+            .. NavigationTools.Registrations,
             .. ConfigurationTools.Registrations,
             .. SystemTools.Registrations,
+            .. OperationTools.Registrations,
             .. ProjectTools.Registrations,
             .. BuildTools.Registrations,
             .. RunTools.Registrations,
             .. TestTools.Registrations,
+            .. DebugInspectTools.Registrations,
+            .. DebugSessionTools.Registrations,
+            .. DebugStepTools.Registrations,
         ], redactor);
 }

@@ -22,7 +22,7 @@ public sealed class BuildPanelTests
         UiSession.Run(() => ExecutionPanelKit.Click(ExecutionPanelKit.Named<Button>(panel, "BuildStart")));
 
         ExecutionPanelKit.WaitUntil(() => Status(panel) == "Build succeeded.", "The build did not report success.");
-        UiSession.Run(() => Assert.IsTrue(ExecutionPanelKit.Named<TextBox>(panel, "BuildOutput").Text.Contains("compiled ok", StringComparison.Ordinal)));
+        UiSession.Run(() => Assert.IsTrue((ExecutionPanelKit.Named<TextBox>(panel, "BuildOutput").Text ?? string.Empty).Contains("compiled ok", StringComparison.Ordinal)));
     }
 
     [TestMethod]
@@ -106,7 +106,7 @@ public sealed class BuildPanelTests
         ExecutionPanelKit.WaitUntil(() => Status(panel) == "Build succeeded.", "The 100,000-line build did not finish.");
         // The panel keeps at most this many characters of output (its private tail cap).
         const int OutputTailChars = 16_384;
-        UiSession.Run(() => Assert.IsTrue(ExecutionPanelKit.Named<TextBox>(panel, "BuildOutput").Text.Length <= OutputTailChars));
+        UiSession.Run(() => Assert.IsTrue((ExecutionPanelKit.Named<TextBox>(panel, "BuildOutput").Text ?? string.Empty).Length <= OutputTailChars));
     }
 
     /// <summary>The status text. Call only from a condition that runs on the UI thread.</summary>

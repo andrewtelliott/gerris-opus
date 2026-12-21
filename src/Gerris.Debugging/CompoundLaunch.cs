@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Gerris.Core.Results;
+using Gerris.Debugging.Breakpoints;
 
 namespace Gerris.Debugging;
 
@@ -170,11 +171,34 @@ public sealed partial class DebugSessionManager
     /// <c>memberIndex</c> (zero-based) and <c>rolledBack</c> (the number of earlier members that had started).
     /// </para>
     /// </summary>
-    public async Task<OperationResult<IReadOnlyList<ManagedDebugSession>>> StartCompoundAsync(
+    public Task<OperationResult<IReadOnlyList<ManagedDebugSession>>> StartCompoundAsync(
         CompoundDebugConfiguration compound,
         IReadOnlyList<DebugConfiguration> configurations,
         IReadOnlyList<SourceBreakpoints>? breakpoints = null,
+        CancellationToken cancellationToken = default) =>
+        StartCompoundCoreAsync(compound, configurations, breakpoints, store: null, cancellationToken);
+
+    /// <summary>
+    /// Starts a compound launch whose members follow <paramref name="store"/> like <see cref="StartAsync(DebugConfiguration, BreakpointStore, CancellationToken)"/>:
+    /// every member's enabled breakpoints are set before <c>configurationDone</c>, and later store changes reach each member's adapter.
+    /// Member failure and cancellation roll back as for the snapshot overload.
+    /// </summary>
+    public Task<OperationResult<IReadOnlyList<ManagedDebugSession>>> StartCompoundAsync(
+        CompoundDebugConfiguration compound,
+        IReadOnlyList<DebugConfiguration> configurations,
+        BreakpointStore store,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        return StartCompoundCoreAsync(compound, configurations, breakpoints: null, store, cancellationToken);
+    }
+
+    private async Task<OperationResult<IReadOnlyList<ManagedDebugSession>>> StartCompoundCoreAsync(
+        CompoundDebugConfiguration compound,
+        IReadOnlyList<DebugConfiguration> configurations,
+        IReadOnlyList<SourceBreakpoints>? breakpoints,
+        BreakpointStore? store,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(compound);
         ArgumentNullException.ThrowIfNull(configurations);
@@ -221,7 +245,7 @@ public sealed partial class DebugSessionManager
             {
                 OperationResult<ManagedDebugSession> member = cancellationToken.IsCancellationRequested
                     ? new OperationError(ErrorCodes.Cancelled, "The compound launch was cancelled.")
-                    : await StartAsync(members[index], breakpoints, cancellationToken).ConfigureAwait(false);
+                    : await StartCoreAsync(members[index], breakpoints, store, cancellationToken).ConfigureAwait(false);
                 if (member.IsSuccess)
                 {
                     started.Add(member.Value);

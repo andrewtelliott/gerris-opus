@@ -40,14 +40,7 @@ internal sealed class FeatureSession : IAsyncDisposable
         var workspace = TempWorkspace.Create();
         var root = WorkspaceRoot.Open(workspace.Root).Value;
         var (endpoint, server) = InMemoryTransport.CreatePair();
-        var connection = new JsonRpcConnection(
-            endpoint.Input,
-            endpoint.Output,
-            _ => { },
-            new Dictionary<string, Func<JsonElement, OperationResult<JsonElement>>>(),
-            _ => { });
-        connection.Start();
-        var session = new FeatureSession(workspace, new FakeLanguageServer(server), new LspClient(connection), root);
+        var session = new FeatureSession(workspace, new FakeLanguageServer(server), new LspClient(endpoint.Input, endpoint.Output, _ => { }, _ => { }), root);
 
         var init = session.Client.InitializeAsync(root);
         await session.Server.RespondAsync(await session.Server.ReceiveAsync(), $"{{\"capabilities\":{capabilitiesJson}}}");

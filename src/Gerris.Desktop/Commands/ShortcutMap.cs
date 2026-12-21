@@ -30,6 +30,7 @@ internal sealed class ShortcutMap
         map.Bind(Key.O, command, ShellWindow.OpenFileCommand);
         map.Bind(Key.S, command, ShellWindow.SaveFileCommand);
         map.Bind(Key.S, command | KeyModifiers.Shift, ShellWindow.SaveFileAsCommand);
+        map.Bind(Key.Q, command, ShellWindow.QuitCommand);
 
         // Back and forward are the platform's browser-style gestures, which the Command key is not used for.
         if (OperatingSystem.IsMacOS())

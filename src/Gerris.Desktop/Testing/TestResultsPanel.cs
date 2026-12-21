@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -32,6 +33,9 @@ internal sealed class TestResultsPanel : Grid
     private readonly ListBox _cases = new() { Name = "TestCases" };
     private readonly TextBox _detail = new() { Name = "TestDetail", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
 
+    private readonly HashSet<string> _startedIds = [];   // runs this panel started and has not released
+    private readonly Action<string, int, int> _openAt;
+
     private TestRunService? _runs;
     private TestRun? _run;
     private bool _trusted;
@@ -41,16 +45,19 @@ internal sealed class TestResultsPanel : Grid
     private int _redrawPending;         // 0/1; set from any thread so change events coalesce
     private bool _restoringSelection;
 
-    /// <summary>Creates the panel. The engine's test run service is read when the panel is attached.</summary>
-    public TestResultsPanel(GerrisEngine engine)
+    /// <summary>Creates the panel. The engine's test run service is read when the panel is attached. <paramref name="openAt"/> opens a failed case's source file at its line.</summary>
+    public TestResultsPanel(GerrisEngine engine, Action<string, int, int> openAt)
     {
         ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(openAt);
         _engine = engine;
+        _openAt = openAt;
 
-        _runButton.Click += (_, _) => Invoke(TestCommands.RunId);
+        _runButton.Click += (_, _) => RunTests();
         _cancel.Click += (_, _) => Invoke(TestCommands.CancelId);
         _trust.Click += (_, _) => GrantTrust();
         _cases.SelectionChanged += (_, _) => ShowSelectedDetail();
+        _cases.DoubleTapped += (_, _) => OpenSelectedSource();
 
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Children = { _runButton, _cancel, _trust, _status } };
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,3*") };
@@ -77,6 +84,7 @@ internal sealed class TestResultsPanel : Grid
     {
         base.OnDetachedFromVisualTree(e);
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        ReleaseStarted(closing: true);
         Unbind();
     }
 
@@ -99,6 +107,7 @@ internal sealed class TestResultsPanel : Grid
     {
         Unbind();
         _generation++;
+        _startedIds.Clear();
         _trusted = false;
         _trust.IsVisible = false;
         _runs = _engine.TestRuns;
@@ -170,6 +179,7 @@ internal sealed class TestResultsPanel : Grid
         DetachRun();
         _generation++;
         _run = latest;
+        ReleaseStarted(closing: false);
         _cases.Items.Clear();
         _detail.Text = string.Empty;
         latest.Execution.Changed += OnRunChanged;
@@ -246,6 +256,44 @@ internal sealed class TestResultsPanel : Grid
         _detail.Text = _cases.SelectedItem is CaseRow { Result: var result }
             ? result.FailureMessage ?? $"{result.Name}: {result.RawOutcome}"
             : string.Empty;
+    }
+
+    private async void RunTests()
+    {
+        var result = await PanelCommands.InvokeResultAsync(_engine, TestCommands.RunId);
+        if (!result.IsSuccess)
+        {
+            _status.Text = result.Error!.Message;
+            return;
+        }
+
+        if (result.Value is { ValueKind: JsonValueKind.Object } value
+            && value.TryGetProperty("runId", out var id) && id.GetString() is { } runId)
+        {
+            _startedIds.Add(runId);
+        }
+    }
+
+    // Releases the finished runs this panel started; when the panel closes, every run it started (running ones are stopped).
+    private void ReleaseStarted(bool closing)
+    {
+        foreach (var id in _startedIds.ToList())
+        {
+            var run = _runs?.List().FirstOrDefault(candidate => candidate.Execution.Id == id);
+            if (run is null || closing || run.IsFinished)
+            {
+                _runs?.Release(id);
+                _startedIds.Remove(id);
+            }
+        }
+    }
+
+    private void OpenSelectedSource()
+    {
+        if (_cases.SelectedItem is CaseRow { Result: { File: { } file, Line: { } line } })
+        {
+            _openAt(file, line, 1);
+        }
     }
 
     private async void Invoke(string commandId)

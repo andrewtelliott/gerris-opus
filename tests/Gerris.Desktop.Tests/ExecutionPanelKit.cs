@@ -2,6 +2,8 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using Gerris.Desktop.Build;
+using Gerris.Desktop.Testing;
 using Gerris.Engine;
 using Gerris.TestKit;
 
@@ -23,6 +25,8 @@ internal sealed class ExecutionPanelKit : IDisposable
         _temp.CreateDirectory("data");
         _temp.WriteText("proj/.gerris/execution.json", "{ \"version\": 1, \"commands\": [" + commandsJson + "] }");
         Engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DataDirectory: _temp.PathOf("data")));
+        BuildCommands.Register(Engine);
+        TestCommands.Register(Engine);
         Workspace = Engine.Workspaces.Open(_temp.PathOf("proj")).Value;
         if (trusted)
         {
@@ -63,7 +67,11 @@ internal sealed class ExecutionPanelKit : IDisposable
         while (true)
         {
             var met = false;
-            UiSession.Run(() => met = condition());
+            UiSession.Run(() =>
+            {
+                UiSession.Pump();
+                met = condition();
+            });
             if (met)
             {
                 return;
