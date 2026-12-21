@@ -1,8 +1,10 @@
+using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using Gerris.Core.Results;
 
 namespace Gerris.Tools.Git;
 
-/// <summary>The mutating Git operations that the trust gate covers.</summary>
+/// <summary>The Git operations that the trust gate covers.</summary>
 public enum GitTrustedOperation
 {
     /// <summary>Records a commit: runs commit hooks, the filters of staged paths, and the gpg program when signing.</summary>
@@ -19,6 +21,9 @@ public enum GitTrustedOperation
 
     /// <summary>Unstages paths: runs the index hook.</summary>
     Unstage,
+
+    /// <summary>Compares the work tree with the index (status and unstaged diff): runs the clean filters of the work tree.</summary>
+    WorkingTree,
 }
 
 /// <summary>
@@ -30,9 +35,11 @@ public enum GitTrustedOperation
 /// </summary>
 /// <remarks>
 /// Hook detection uses <c>git rev-parse --git-path hooks</c>, so <c>core.hooksPath</c> is respected. A hook counts as
-/// active when it exists and is executable (on Windows, when it exists). Diff, log and show never run textconv or external
-/// diff drivers: <see cref="GitDiff"/> passes <c>--no-textconv --no-ext-diff</c>. Status is not gated; it may run clean
-/// filters, a residual risk noted in the evidence.
+/// active when it exists and is executable (on Windows, when it exists). Driver keys are read from the local and
+/// worktree configuration with their origins, so keys reached through <c>include</c> are seen too. The scan is cached per
+/// work tree and reused while every config file it read keeps its last-write time and length; a changed or new file
+/// triggers a rescan. Diff, log and show never run textconv or external diff drivers: <see cref="GitDiff"/> passes
+/// <c>--no-textconv --no-ext-diff</c>. Object-only reads (log, show, branch list) run no driver and are not gated.
 /// </remarks>
 public static class GitHooks
 {
@@ -47,6 +54,12 @@ public static class GitHooks
     private static readonly string[] CreateBranchHookNames = ["reference-transaction"];
 
     private static readonly string[] IndexHookNames = ["post-index-change"];
+
+    private static readonly Regex FilterDriverKey = new("^filter\\..+\\.(clean|smudge|process)$", RegexOptions.CultureInvariant);
+
+    private static readonly Regex GpgProgramKey = new("^gpg(\\..+)?\\.program$", RegexOptions.CultureInvariant);
+
+    private static readonly ConcurrentDictionary<string, DriverScan> Scans = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Refuses when <paramref name="trusted"/> is false and <paramref name="operation"/> would run an active hook or a
@@ -74,6 +87,7 @@ public static class GitHooks
             GitTrustedOperation.CreateBranch => (CreateBranchHookNames, false, false),
             GitTrustedOperation.Stage => (IndexHookNames, true, false),
             GitTrustedOperation.Unstage => (IndexHookNames, false, false),
+            GitTrustedOperation.WorkingTree => (Array.Empty<string>(), true, false),
             _ => throw new ArgumentOutOfRangeException(nameof(operation)),
         };
 
@@ -96,44 +110,102 @@ public static class GitHooks
             return OperationResult.Success();
         }
 
-        return await RequireNoLocalDriversAsync(git, workTree, filters, gpg, cancellationToken).ConfigureAwait(false);
-    }
-
-    private static async Task<OperationResult<Unit>> RequireNoLocalDriversAsync(
-        GitCli git,
-        string workTree,
-        bool filters,
-        bool gpg,
-        CancellationToken cancellationToken)
-    {
-        var pattern = (filters, gpg) switch
+        var keys = await LocalDriverKeysAsync(git, workTree, cancellationToken).ConfigureAwait(false);
+        if (!keys.IsSuccess)
         {
-            (true, true) => "^(filter\\..+\\.(clean|smudge|process)|gpg(\\..+)?\\.program)$",
-            (true, false) => "^filter\\..+\\.(clean|smudge|process)$",
-            _ => "^gpg(\\..+)?\\.program$",
-        };
-        var config = await git.RunAsync(["config", "--local", "--name-only", "--get-regexp", pattern], workTree, cancellationToken: cancellationToken).ConfigureAwait(false);
-        if (!config.IsSuccess)
-        {
-            return OperationResult<Unit>.Failure(config.Error);
+            return OperationResult<Unit>.Failure(keys.Error);
         }
 
-        // git config exits 1 when no key matches.
-        if (config.Value.ExitCode == 1)
+        var found = keys.Value.Where(key => (filters && FilterDriverKey.IsMatch(key)) || (gpg && GpgProgramKey.IsMatch(key))).ToArray();
+        if (found.Length == 0)
         {
             return OperationResult.Success();
         }
 
-        if (config.Value.ExitCode != 0 || config.Value.OutputTruncated)
+        return Untrusted(
+            $"The repository config defines code that Git runs ({string.Join(", ", found)}). The workspace is not trusted, so the operation was refused.",
+            "config",
+            string.Join(',', found));
+    }
+
+    private static async Task<OperationResult<IReadOnlyList<string>>> LocalDriverKeysAsync(GitCli git, string workTree, CancellationToken cancellationToken)
+    {
+        var cacheKey = Path.GetFullPath(workTree);
+        if (Scans.TryGetValue(cacheKey, out var cached) && cached.Sources.All(source => source.Matches()))
         {
-            return OperationResult<Unit>.Failure(config.Value.ToError());
+            return OperationResult.Success(cached.Keys);
         }
 
-        var keys = config.Value.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return Untrusted(
-            $"The repository config defines code that Git runs ({string.Join(", ", keys)}). The workspace is not trusted, so the operation was refused.",
-            "config",
-            string.Join(',', keys));
+        var scan = await ScanConfigAsync(git, workTree, cancellationToken).ConfigureAwait(false);
+        if (!scan.IsSuccess)
+        {
+            return OperationResult<IReadOnlyList<string>>.Failure(scan.Error);
+        }
+
+        Scans[cacheKey] = scan.Value;
+        return OperationResult.Success(scan.Value.Keys);
+    }
+
+    private static async Task<OperationResult<DriverScan>> ScanConfigAsync(GitCli git, string workTree, CancellationToken cancellationToken)
+    {
+        var sources = new HashSet<string>(StringComparer.Ordinal);
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var scope in new[] { "--local", "--worktree" })
+        {
+            var listing = await git.RunAsync(["config", scope, "--show-origin", "--name-only", "--list"], workTree, cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (!listing.IsSuccess)
+            {
+                return OperationResult<DriverScan>.Failure(listing.Error);
+            }
+
+            if (listing.Value.ExitCode != 0 || listing.Value.OutputTruncated)
+            {
+                return OperationResult<DriverScan>.Failure(listing.Value.ToError());
+            }
+
+            foreach (var line in listing.Value.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                // "<origin>\t<key>": the key never holds a tab, the origin path might.
+                var tab = line.LastIndexOf('\t');
+                if (tab < 0)
+                {
+                    continue;
+                }
+
+                var origin = line[..tab];
+                var key = line[(tab + 1)..];
+                if (origin.StartsWith("file:", StringComparison.Ordinal))
+                {
+                    var file = origin[5..];
+                    sources.Add(file);
+                }
+
+                if (FilterDriverKey.IsMatch(key) || GpgProgramKey.IsMatch(key))
+                {
+                    keys.Add(key);
+                }
+            }
+        }
+
+        foreach (var name in new[] { "config", "config.worktree" })
+        {
+            var path = await git.RunAsync(["rev-parse", "--git-path", name], workTree, cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (!path.IsSuccess)
+            {
+                return OperationResult<DriverScan>.Failure(path.Error);
+            }
+
+            if (path.Value.ExitCode != 0 || path.Value.OutputTruncated)
+            {
+                return OperationResult<DriverScan>.Failure(path.Value.ToError());
+            }
+
+            var file = path.Value.StandardOutput.Trim();
+            sources.Add(Path.IsPathRooted(file) ? file : Path.Combine(workTree, file));
+        }
+
+        var stamped = sources.Select(SourceStamp.Of).ToArray();
+        return OperationResult.Success(new DriverScan(stamped, keys.ToArray()));
     }
 
     private static async Task<OperationResult<IReadOnlyList<string>>> ActiveHooksAsync(
@@ -142,6 +214,11 @@ public static class GitHooks
         IReadOnlyList<string> hookNames,
         CancellationToken cancellationToken)
     {
+        if (hookNames.Count == 0)
+        {
+            return OperationResult.Success<IReadOnlyList<string>>([]);
+        }
+
         var dir = await git.RunAsync(["rev-parse", "--git-path", "hooks"], workTree, cancellationToken: cancellationToken).ConfigureAwait(false);
         if (!dir.IsSuccess)
         {
@@ -178,4 +255,19 @@ public static class GitHooks
             ErrorCodes.PermissionDenied,
             message,
             new Dictionary<string, string> { ["reason"] = UntrustedReason, [detailKey] = detailValue });
+
+    /// <summary>The config keys that run code, and the config files they were read from, as of the scan.</summary>
+    private sealed record DriverScan(IReadOnlyList<SourceStamp> Sources, IReadOnlyList<string> Keys);
+
+    /// <summary>A config file at scan time: its path, whether it existed, and its last-write time and length.</summary>
+    private readonly record struct SourceStamp(string Path, bool Exists, long Ticks, long Length)
+    {
+        public static SourceStamp Of(string path)
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? new SourceStamp(path, true, info.LastWriteTimeUtc.Ticks, info.Length) : new SourceStamp(path, false, 0, 0);
+        }
+
+        public bool Matches() => Of(Path) == this;
+    }
 }

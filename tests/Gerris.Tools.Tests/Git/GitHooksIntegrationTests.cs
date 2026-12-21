@@ -119,6 +119,48 @@ public sealed class GitHooksIntegrationTests
         Assert.IsTrue(unstage.IsSuccess, unstage.ToString());
     }
 
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task WorkingTreeReads_UntrustedLocalCleanFilter_RefusesStatusAndUnstagedButNotStaged()
+    {
+        using var workspace = TempWorkspace.Create();
+        await GitTestRepositories.InitWithCommitAsync(workspace, ("a.txt", "one\n"));
+        await GitTestRepositories.GitAsync(workspace.Root, "config", "filter.f.clean", "cat");
+        workspace.WriteText("a.txt", "two\n");
+        var git = GitTestRepositories.Cli();
+
+        var status = await GitWorkspaceView.StatusAsync(git, workspace.Root, null, trusted: false);
+        var unstaged = await GitWorkspaceView.PatchAsync(git, workspace.Root, GitDiffScope.Unstaged, null, null, trusted: false);
+        var changed = await GitWorkspaceView.ChangedFilesAsync(git, workspace.Root, null, GitDiffScope.Unstaged, null, trusted: false);
+        var staged = await GitWorkspaceView.PatchAsync(git, workspace.Root, GitDiffScope.Staged, null, null, trusted: false);
+
+        Assert.AreEqual(ErrorCodes.PermissionDenied, status.Error?.Code);
+        Assert.AreEqual(GitHooks.UntrustedReason, status.Error?.Details?["reason"]);
+        Assert.AreEqual("filter.f.clean", status.Error?.Details?["config"]);
+        Assert.AreEqual(ErrorCodes.PermissionDenied, unstaged.Error?.Code);
+        Assert.AreEqual(ErrorCodes.PermissionDenied, changed.Error?.Code);
+        Assert.IsTrue(staged.IsSuccess, staged.ToString());
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task RequireTrust_DriverAddedAndRemovedAfterAScan_FollowsTheConfig()
+    {
+        using var workspace = TempWorkspace.Create();
+        await GitTestRepositories.InitWithCommitAsync(workspace, ("a.txt", "one\n"));
+        var git = GitTestRepositories.Cli();
+
+        var clean = await GitHooks.RequireTrustAsync(git, workspace.Root, trusted: false, GitTrustedOperation.WorkingTree);
+        await GitTestRepositories.GitAsync(workspace.Root, "config", "filter.f.clean", "cat");
+        var added = await GitHooks.RequireTrustAsync(git, workspace.Root, trusted: false, GitTrustedOperation.WorkingTree);
+        await GitTestRepositories.GitAsync(workspace.Root, "config", "--unset", "filter.f.clean");
+        var removed = await GitHooks.RequireTrustAsync(git, workspace.Root, trusted: false, GitTrustedOperation.WorkingTree);
+
+        Assert.IsTrue(clean.IsSuccess, clean.ToString());
+        Assert.AreEqual(ErrorCodes.PermissionDenied, added.Error?.Code);
+        Assert.IsTrue(removed.IsSuccess, removed.ToString());
+    }
+
     [SupportedOSPlatform("macos")]
     [SupportedOSPlatform("linux")]
     private static void WriteExecutableHook(TempWorkspace workspace, string relativePath)
