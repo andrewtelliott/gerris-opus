@@ -56,6 +56,7 @@ flowchart TD
 | `DebugConfigurations` | `DebugConfigurationStore` | engine | no |
 | `Syntax` | `SyntaxService` | engine | yes |
 | `LanguageServers` | `LanguageServerHost` | engine; shared by all workspaces | yes |
+| `LanguageSessions` | `LanguageSessions` | engine; one session per workspace root and language, closed with the workspace or when its trust is revoked | yes, before `LanguageServers` |
 | `Git` | `GitCli` | engine | no |
 | `Trust` | `WorkspaceTrustStore?` | engine; null without a data directory | no |
 | `StartupProjects` | `StartupProjectStore?` | engine; null without a data directory | no |
