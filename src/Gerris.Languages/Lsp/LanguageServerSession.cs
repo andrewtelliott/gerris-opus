@@ -56,8 +56,9 @@ public sealed class LanguageServerSession : IAsyncDisposable
     /// <param name="languageId">The LSP <c>languageId</c> sent with each <c>didOpen</c>.</param>
     /// <param name="adapter">The server's command and initialization options.</param>
     /// <param name="workspace">The workspace the server serves, and whether it is trusted.</param>
-    public LanguageServerSession(LanguageServerHost host, string languageId, LanguageServerAdapter adapter, ProviderWorkspace workspace)
-        : this(workspace.Root, languageId, adapter.InitializationOptions, HostStart(host, adapter, workspace))
+    /// <param name="time">The clock for idle timing; null uses the system clock.</param>
+    public LanguageServerSession(LanguageServerHost host, string languageId, LanguageServerAdapter adapter, ProviderWorkspace workspace, TimeProvider? time = null)
+        : this(workspace.Root, languageId, adapter.InitializationOptions, HostStart(host, adapter, workspace), time)
     {
     }
 
