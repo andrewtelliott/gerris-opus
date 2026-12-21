@@ -36,6 +36,7 @@ namespace Gerris.Desktop.Shell;
 internal sealed class ShellWindow : Window
 {
     private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
+    private bool _opened;
     public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
     public const string FindInFilesCommand = "gerris.view.find-in-files";
@@ -290,6 +291,14 @@ internal sealed class ShellWindow : Window
     /// </summary>
     public Task OfferRecoveryAsync() => RecoveryPrompt.OfferAsync(_engine, Tabs, _dialogs);
 
+    /// <summary>Offers the recoverable text of the folder open at startup, once the window is shown.</summary>
+    protected override void OnOpened(EventArgs e)
+    {
+        _opened = true;
+        base.OnOpened(e);
+        _ = OfferRecoveryAsync();
+    }
+
     /// <summary>
     /// Closing with unsaved tabs first resolves them one by one (save, discard or cancel); a cancel keeps the window
     /// open. The window closes once nothing is left unsaved.
@@ -474,11 +483,21 @@ internal sealed class ShellWindow : Window
     {
         if (_dispatcher.CheckAccess())
         {
-            ShowWorkspace();
+            ShowWorkspaceAndOfferRecovery(workspace);
         }
         else
         {
-            _dispatcher.Post(ShowWorkspace);
+            _dispatcher.Post(() => ShowWorkspaceAndOfferRecovery(workspace));
+        }
+    }
+
+    /// <summary>Shows the workspace; a folder opened after the window is up is offered its unsaved text from earlier sessions.</summary>
+    private void ShowWorkspaceAndOfferRecovery(Workspace? workspace)
+    {
+        ShowWorkspace();
+        if (workspace is not null && _opened)
+        {
+            _ = OfferRecoveryAsync();
         }
     }
 
