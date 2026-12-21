@@ -4,7 +4,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 
 | Tool | Kind | Status | Scopes | Required arguments | Result fields | Hints | Backlog | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `add_watch` | tool | not available | Debug, Execute | - | - | Destructive, OpenWorld | G-269 | Add a watch expression that is evaluated whenever execution stops. |
+| `add_watch` | tool | available | Debug, Execute | workspaceId, expression | watchId, expression, result, type, variablesReference, stopGeneration, errorCode, errorMessage | Destructive, OpenWorld | G-269 | Add a watch expression that is evaluated whenever execution stops. |
 | `apply_edits` | tool | available | Edit | workspaceId, path, expectedVersion, edits | path, version | Destructive | G-251 | Apply text edits to a document at an expected version. |
 | `attach_debugger` | tool | available | Debug, Execute | workspaceId, configurationName | sessions | Destructive, OpenWorld | G-262 | Attach the debugger to a running process. |
 | `begin_transaction` | tool | available | Edit | workspaceId, changes | transactionId, documents | - | G-277 | Begin a multi-document edit transaction. |
@@ -30,13 +30,13 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `disable_breakpoint` | tool | available | Debug | workspaceId, path, line | path, line, enabled, condition, hitCondition, logMessage | Idempotent | G-265 | Disable a breakpoint without removing it. |
 | `discover_tests` | tool | available | Execute | workspaceId | discoveryId, items, nextCursor | Destructive, OpenWorld | G-272 | Discover the tests of a project. |
 | `enable_breakpoint` | tool | available | Debug | workspaceId, path, line | path, line, enabled, condition, hitCondition, logMessage | Idempotent | G-265 | Enable a breakpoint. |
-| `evaluate_expression` | tool | not available | Debug, Execute | - | - | Destructive, OpenWorld | G-269 | Evaluate an expression in a stack frame; the expression can have side effects. |
+| `evaluate_expression` | tool | available | Debug, Execute | workspaceId, expression | result, type, variablesReference, stopGeneration, namedVariables, indexedVariables | Destructive, OpenWorld | G-269 | Evaluate an expression in a stack frame; the expression can have side effects. |
 | `execute_command` | tool | available | Execute | commandId | result | Destructive, OpenWorld | G-276 | Invoke a registered non-visual command; the command's own scope is also required. |
-| `find_declaration` | tool | available | Read | workspaceId, path, offset | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the declaration of the symbol at a position. |
-| `find_definition` | tool | available | Read | workspaceId, path, offset | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the definition of the symbol at a position. |
+| `find_declaration` | tool | available | Read | workspaceId, path, position | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the declaration of the symbol at a position. |
+| `find_definition` | tool | available | Read | workspaceId, path, position | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the definition of the symbol at a position. |
 | `find_files` | tool | available | Read | workspaceId, text | files, truncated, filesScanned | ReadOnly, Idempotent | G-254 | Find workspace files by name pattern. |
-| `find_implementation` | tool | available | Read | workspaceId, path, offset | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate implementations of the symbol at a position. |
-| `find_references` | tool | available | Read | workspaceId, path, offset | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate references to the symbol at a position, paged. |
+| `find_implementation` | tool | available | Read | workspaceId, path, position | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate implementations of the symbol at a position. |
+| `find_references` | tool | available | Read | workspaceId, path, position | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate references to the symbol at a position, paged. |
 | `get_active_services` | tool | available | Read | - | services | ReadOnly, Idempotent | G-278 | List the active shared services and providers. |
 | `get_breakpoint_status` | tool | available | Read | workspaceId | items, nextCursor | ReadOnly, Idempotent | G-265 | Report whether the debug adapter verified a breakpoint. |
 | `get_build_diagnostics` | tool | available | Read | workspaceId, operationId | items, nextCursor | ReadOnly, Idempotent | G-270 | Return the diagnostics a build produced, paged. |
@@ -50,15 +50,15 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_commit` | tool | available | Read | workspaceId, revision | hash, parents, authorName, authorEmail, authorDate, committerName, committerEmail, committerDate, subject, message, nextCursor | ReadOnly, Idempotent | G-273 | Return one commit's metadata. |
 | `get_commit_diff` | tool | available | Read | workspaceId, revision | text, nextCursor | ReadOnly, Idempotent | G-273 | Return the diff a commit introduced, bounded. |
 | `get_commit_history` | tool | available | Read | workspaceId | commits, hasMore | ReadOnly, Idempotent | G-273 | Return commit history, paged. |
-| `get_completions` | tool | available | Read | workspaceId, path, offset | path, version, isIncomplete, replaceStart, items, nextCursor | ReadOnly, Idempotent | G-258 | Request completions at a position from the language server. |
+| `get_completions` | tool | available | Read | workspaceId, path, position | path, version, isIncomplete, replaceStart, items, nextCursor | ReadOnly, Idempotent | G-258 | Request completions at a position from the language server. |
 | `get_current_branch` | tool | available | Read | workspaceId | branch, oid | ReadOnly, Idempotent | G-273 | Return the current branch or detached commit. |
 | `get_debug_output` | tool | available | Read | workspaceId | entries, nextCursor, missedEntries, oldestRetained, latest, truncated | ReadOnly, Idempotent | G-264 | Read a debug session's captured output, paged. |
 | `get_debug_status` | tool | available | Read | workspaceId, sessionId | id, name, type, request, state, active, stopGeneration, stopSequence | ReadOnly, Idempotent | G-261 | Report one debug session's state. |
 | `get_debugger_capabilities` | tool | available | Read | workspaceId, sessionId | items, nextCursor | ReadOnly, Idempotent | G-261 | Report what a debug adapter or session supports. |
-| `get_diagnostics` | tool | available | Read | workspaceId, path | path, version, items, nextCursor | ReadOnly, Idempotent | G-260 | Return current diagnostics for a document or the workspace, paged. |
+| `get_diagnostics` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-260 | Return current diagnostics for a document or the workspace, paged. |
 | `get_document_diff` | tool | available | Read | workspaceId, path | path, version, changedLines, finalNewlineChanged, changes, nextCursor | ReadOnly, Idempotent | G-253 | Return the bounded diff between a document's saved and current text. |
 | `get_document_info` | tool | available | Read | workspaceId, path | path, version, dirty, mode, encoding, lineEnding, language | ReadOnly, Idempotent | G-249 | Return one document's language, encoding, line endings, version and unsaved state. |
-| `get_document_symbols` | tool | available | Read | workspaceId, path | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-260 | List the symbols declared in a document. |
+| `get_document_symbols` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-260 | List the symbols declared in a document. |
 | `get_document_version` | tool | available | Read | workspaceId, path | path, version | ReadOnly, Idempotent | G-250 | Return a document's current version. |
 | `get_editor_status` | tool | available | Read | - | host, workspaceOpen, workspaceTrusted, openDocuments, terminals, debugSessionActive, latestEvent | ReadOnly, Idempotent | G-278 | Report the editor's host, workspace and session state. |
 | `get_enclosing_node` | tool | available | Read | workspaceId, path, offset | path, version, node | ReadOnly, Idempotent | G-256 | Return the smallest syntax node enclosing a position or range. |
@@ -68,10 +68,10 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_git_diff` | tool | available | Read | workspaceId | text, nextCursor | ReadOnly, Idempotent | G-273 | Return the staged or unstaged diff of the working tree, bounded. |
 | `get_git_status` | tool | available | Read | workspaceId | head, oid, upstream, ahead, behind, entries, nextCursor | ReadOnly, Idempotent | G-273 | Return the repository status: branch, staged, unstaged and untracked paths. |
 | `get_global_variables` | tool | available | Read | workspaceId, threadId, frameId, stopGeneration | items, nextStart, nextCursor | ReadOnly, Idempotent | G-267 | List the global variables visible from a stack frame, paged. |
-| `get_hover_information` | tool | available | Read | workspaceId, path, offset | path, version, isMarkdown, text, nextCursor | ReadOnly, Idempotent | G-258 | Request hover information at a position from the language server. |
+| `get_hover_information` | tool | available | Read | workspaceId, path, position | path, version, isMarkdown, text, nextCursor | ReadOnly, Idempotent | G-258 | Request hover information at a position from the language server. |
 | `get_language_configuration` | tool | available | Read | languageId | id, name, extensions, fileNames, grammar, hasLanguageServer, hasDebugAdapter | ReadOnly, Idempotent | G-276 | Return one language definition. |
 | `get_language_provider_setup_guidance` | tool | available | Read | workspaceId, languageId | languageId, name, prerequisites | ReadOnly, Idempotent | G-279 | Report a language provider's prerequisites and how to set it up. |
-| `get_language_server_status` | tool | available | Read | workspaceId, path | path, languageId, hasServer, trusted, isRunning, failureCode, failureMessage | ReadOnly, Idempotent | G-260 | Report each language server's state and capabilities. |
+| `get_language_server_status` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-260 | Report each language server's state and capabilities. |
 | `get_local_variables` | tool | available | Read | workspaceId, threadId, frameId, stopGeneration | items, nextStart, nextCursor | ReadOnly, Idempotent | G-267 | List the local variables of a stack frame, paged. |
 | `get_memory_usage` | tool | available | Read | - | managedHeapBytes, workingSetBytes, gen0Collections, gen1Collections, gen2Collections | ReadOnly, Idempotent | G-278 | Report process memory metrics. |
 | `get_operation_status` | tool | available | Read | operationId | id, kind, tool, state, exitCode, error, result | ReadOnly, Idempotent | G-278 | Report an asynchronous operation's state and result. |
@@ -82,7 +82,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_service_diagnostics` | tool | available | Read | - | items, nextCursor | ReadOnly, Idempotent | G-278 | Return bounded diagnostic logs of the shared services, with secrets redacted. |
 | `get_setting` | tool | available | Read | name | name, value | ReadOnly, Idempotent | G-276 | Return one setting, with secrets omitted. |
 | `get_settings` | tool | available | Read | - | items, nextCursor | ReadOnly, Idempotent | G-276 | Return the settings, with secrets omitted. |
-| `get_signature_help` | tool | available | Read | workspaceId, path, offset | path, version, label, activeParameter | ReadOnly, Idempotent | G-258 | Request signature help at a position from the language server. |
+| `get_signature_help` | tool | available | Read | workspaceId, path, position | path, version, label, activeParameter | ReadOnly, Idempotent | G-258 | Request signature help at a position from the language server. |
 | `get_stack_frame` | tool | available | Read | workspaceId, threadId, frameId, stopGeneration | threadId, frameId, stopGeneration, name, path, line, column, presentationHint | ReadOnly, Idempotent | G-266 | Return one stack frame. |
 | `get_supported_languages` | tool | available | Read | - | languages, nextCursor | ReadOnly, Idempotent | G-257 | List known languages and whether a grammar is available for each. |
 | `get_syntax_errors` | tool | available | Read | workspaceId, path | path, version, items, truncated, nextCursor | ReadOnly, Idempotent | G-257 | List the error and missing nodes in a document's syntax tree. |
@@ -94,11 +94,11 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `get_test_results` | tool | available | Read | workspaceId, runId | items, nextCursor | ReadOnly, Idempotent | G-272 | Return structured results of a test run, paged. |
 | `get_test_status` | tool | available | Read | workspaceId, runId | status, passed, failed, skipped, partial, error | ReadOnly, Idempotent | G-272 | Report a test run's state. |
 | `get_transaction_status` | tool | available | Read | transactionId | transactionId, state, documents, openTransactions | ReadOnly, Idempotent | G-277 | Report a transaction's state. |
-| `get_type_definition` | tool | available | Read | workspaceId, path, offset | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the type definition of the symbol at a position. |
+| `get_type_definition` | tool | available | Read | workspaceId, path, position | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-259 | Locate the type definition of the symbol at a position. |
 | `get_unsaved_changes` | tool | available | Read | workspaceId | documents, nextCursor | ReadOnly, Idempotent | G-253 | Summarize the unsaved changes in open documents. |
 | `get_variable_children` | tool | available | Read | workspaceId, variablesReference, stopGeneration | items, nextStart, nextCursor | ReadOnly, Idempotent | G-267 | List the children of a structured variable, paged. |
 | `get_variable_value` | tool | available | Read | workspaceId, variablesReference, stopGeneration, name | text, nextCursor | ReadOnly, Idempotent | G-267 | Return one variable's value. |
-| `get_watch_values` | tool | not available | Debug, Execute | - | - | Destructive, OpenWorld | G-269 | Evaluate the watch expressions and return their values. |
+| `get_watch_values` | tool | available | Debug, Execute | workspaceId | items, nextCursor | Destructive, OpenWorld | G-269 | Evaluate the watch expressions and return their values. |
 | `get_workspace` | tool | available | Read | - | workspaceId, root | ReadOnly, Idempotent | G-245 | Describe the open workspace: root, exclusions and state. |
 | `get_workspace_tree` | tool | available | Read | workspaceId | entries, nextCursor | ReadOnly, Idempotent | G-246 | List the workspace directory tree, paged, honoring exclusions. |
 | `interrupt_terminal` | tool | available | Execute | workspaceId, terminalId | - | Destructive | G-275 | Send an interrupt to a terminal's foreground process. |
@@ -131,7 +131,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `redo_edit` | tool | available | Edit | workspaceId, path | path, version | Destructive | G-251 | Redo the last undone edit in a document's shared history. |
 | `reload_document` | tool | available | Edit | workspaceId, path | path, version | Destructive, Idempotent | G-252 | Reload a document from disk, replacing its text. |
 | `remove_breakpoint` | tool | available | Debug | workspaceId, path, line | path, line, enabled, condition, hitCondition, logMessage | Destructive, Idempotent | G-265 | Remove one breakpoint. |
-| `remove_watch` | tool | not available | Debug | - | - | Destructive, Idempotent | G-269 | Remove a watch expression. |
+| `remove_watch` | tool | available | Debug | workspaceId, watchId | watchId, expression, result, type, variablesReference, stopGeneration, errorCode, errorMessage | Destructive, Idempotent | G-269 | Remove a watch expression. |
 | `rename_path` | tool | available | Edit | workspaceId, path, newName | path, kind, length, lastWriteUtc, isLink, unreadable | - | G-248 | Rename a file or directory in place. |
 | `replace_document` | tool | available | Edit | workspaceId, path, expectedVersion, text | path, version | Destructive, Idempotent | G-251 | Replace a document's whole text. |
 | `replace_in_document` | tool | available | Edit | workspaceId, path, expectedVersion, pattern, replacement | path, version | Destructive | G-255 | Replace search matches in one document. |
@@ -146,7 +146,7 @@ Generated from the tool registry and the catalog. Do not edit by hand; see `docs
 | `save_document` | tool | available | Edit | workspaceId, path | path, version | Destructive, Idempotent | G-252 | Write a document's text to its file. |
 | `search_document` | tool | available | Read | workspaceId, path, pattern | path, version, matches, nextCursor, truncated | ReadOnly, Idempotent | G-254 | Search one document's text with a literal or regex pattern. |
 | `search_workspace` | tool | available | Read | workspaceId, pattern | files, nextCursor, filesScanned, skipped | ReadOnly, Idempotent | G-254 | Search workspace files with a literal or regex pattern, paged. |
-| `search_workspace_symbols` | tool | available | Read | workspaceId, path, query | path, version, droppedItems, items, nextCursor | ReadOnly, Idempotent | G-260 | Search workspace symbols by name, paged. |
+| `search_workspace_symbols` | tool | not available | Read | - | - | ReadOnly, Idempotent | G-260 | Search workspace symbols by name, paged. |
 | `select_startup_project` | tool | available | Configure | workspaceId, path | - | Idempotent | G-280 | Select the startup project used by build, run and debug. |
 | `set_breakpoint` | tool | available | Debug | workspaceId, path, line | path, line, enabled, condition, hitCondition, logMessage | Idempotent | G-265 | Set an unconditional breakpoint at a source location. |
 | `set_breakpoint_condition` | tool | available | Debug, Execute | workspaceId, path, line | path, line, enabled, condition, hitCondition, logMessage | Destructive, OpenWorld | G-265 | Set or clear a breakpoint's condition, hit count or log message. |

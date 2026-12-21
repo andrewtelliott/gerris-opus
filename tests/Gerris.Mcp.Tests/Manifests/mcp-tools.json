@@ -1631,10 +1631,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "offset": {
+          "position": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document, from 0."
+            "description": "UTF-16 offset of the caret in the document."
           },
           "cursor": {
             "type": "string",
@@ -1644,14 +1644,14 @@
         "required": [
           "workspaceId",
           "path",
-          "offset"
+          "position"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "offset"
+        "position"
       ],
       "result": {
         "properties": [
@@ -1707,10 +1707,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "offset": {
+          "position": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document, from 0."
+            "description": "UTF-16 offset of the caret in the document."
           },
           "cursor": {
             "type": "string",
@@ -1720,14 +1720,14 @@
         "required": [
           "workspaceId",
           "path",
-          "offset"
+          "position"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "offset"
+        "position"
       ],
       "result": {
         "properties": [
@@ -1848,10 +1848,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "offset": {
+          "position": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document, from 0."
+            "description": "UTF-16 offset of the caret in the document."
           },
           "cursor": {
             "type": "string",
@@ -1861,14 +1861,14 @@
         "required": [
           "workspaceId",
           "path",
-          "offset"
+          "position"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "offset"
+        "position"
       ],
       "result": {
         "properties": [
@@ -1924,10 +1924,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "offset": {
+          "position": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document, from 0."
+            "description": "UTF-16 offset of the caret in the document."
           },
           "cursor": {
             "type": "string",
@@ -1941,14 +1941,14 @@
         "required": [
           "workspaceId",
           "path",
-          "offset"
+          "position"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "offset"
+        "position"
       ],
       "result": {
         "properties": [
@@ -2771,10 +2771,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "offset": {
+          "position": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document, from 0."
+            "description": "UTF-16 offset of the caret in the document."
           },
           "cursor": {
             "type": "string",
@@ -2784,14 +2784,14 @@
         "required": [
           "workspaceId",
           "path",
-          "offset"
+          "position"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "offset"
+        "position"
       ],
       "result": {
         "properties": [
@@ -3082,7 +3082,7 @@
     {
       "name": "get_diagnostics",
       "kind": "tool",
-      "status": "implemented",
+      "status": "pending",
       "backlogTask": "G-260",
       "description": "Return current diagnostics for a document or the workspace, paged.",
       "scopes": [
@@ -3091,62 +3091,7 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ],
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "workspaceId": {
-            "type": "string",
-            "description": "Id from get_workspace."
-          },
-          "path": {
-            "type": "string",
-            "description": "Path of the document, relative to the workspace root."
-          },
-          "offset": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document, from 0."
-          },
-          "cursor": {
-            "type": "string",
-            "description": "nextCursor of the previous page."
-          }
-        },
-        "required": [
-          "workspaceId",
-          "path"
-        ],
-        "additionalProperties": false
-      },
-      "required": [
-        "workspaceId",
-        "path"
-      ],
-      "result": {
-        "properties": [
-          {
-            "name": "path",
-            "type": "string",
-            "nullable": false
-          },
-          {
-            "name": "version",
-            "type": "number",
-            "nullable": false
-          },
-          {
-            "name": "items",
-            "type": "array",
-            "nullable": false
-          },
-          {
-            "name": "nextCursor",
-            "type": "string",
-            "nullable": true
-          }
-        ]
-      }
+      ]
     },
     {
       "name": "get_document_diff",
@@ -3300,7 +3245,7 @@
     {
       "name": "get_document_symbols",
       "kind": "tool",
-      "status": "implemented",
+      "status": "pending",
       "backlogTask": "G-260",
       "description": "List the symbols declared in a document.",
       "scopes": [
@@ -3309,67 +3254,7 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ],
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "workspaceId": {
-            "type": "string",
-            "description": "Id from get_workspace."
-          },
-          "path": {
-            "type": "string",
-            "description": "Path of the document, relative to the workspace root."
-          },
-          "offset": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document, from 0."
-          },
-          "cursor": {
-            "type": "string",
-            "description": "nextCursor of the previous page."
-          }
-        },
-        "required": [
-          "workspaceId",
-          "path"
-        ],
-        "additionalProperties": false
-      },
-      "required": [
-        "workspaceId",
-        "path"
-      ],
-      "result": {
-        "properties": [
-          {
-            "name": "path",
-            "type": "string",
-            "nullable": false
-          },
-          {
-            "name": "version",
-            "type": "number",
-            "nullable": false
-          },
-          {
-            "name": "droppedItems",
-            "type": "number",
-            "nullable": false
-          },
-          {
-            "name": "items",
-            "type": "array",
-            "nullable": false
-          },
-          {
-            "name": "nextCursor",
-            "type": "string",
-            "nullable": true
-          }
-        ]
-      }
+      ]
     },
     {
       "name": "get_document_version",
@@ -3963,10 +3848,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "offset": {
+          "position": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document, from 0."
+            "description": "UTF-16 offset of the caret in the document."
           },
           "cursor": {
             "type": "string",
@@ -3976,14 +3861,14 @@
         "required": [
           "workspaceId",
           "path",
-          "offset"
+          "position"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "offset"
+        "position"
       ],
       "result": {
         "properties": [
@@ -4142,7 +4027,7 @@
     {
       "name": "get_language_server_status",
       "kind": "tool",
-      "status": "implemented",
+      "status": "pending",
       "backlogTask": "G-260",
       "description": "Report each language server\u0027s state and capabilities.",
       "scopes": [
@@ -4151,73 +4036,7 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ],
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "workspaceId": {
-            "type": "string",
-            "description": "Id from get_workspace."
-          },
-          "path": {
-            "type": "string",
-            "description": "Path of the document, relative to the workspace root."
-          },
-          "offset": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document, from 0."
-          }
-        },
-        "required": [
-          "workspaceId",
-          "path"
-        ],
-        "additionalProperties": false
-      },
-      "required": [
-        "workspaceId",
-        "path"
-      ],
-      "result": {
-        "properties": [
-          {
-            "name": "path",
-            "type": "string",
-            "nullable": false
-          },
-          {
-            "name": "languageId",
-            "type": "string",
-            "nullable": false
-          },
-          {
-            "name": "hasServer",
-            "type": "boolean",
-            "nullable": false
-          },
-          {
-            "name": "trusted",
-            "type": "boolean",
-            "nullable": false
-          },
-          {
-            "name": "isRunning",
-            "type": "boolean",
-            "nullable": false
-          },
-          {
-            "name": "failureCode",
-            "type": "string",
-            "nullable": true
-          },
-          {
-            "name": "failureMessage",
-            "type": "string",
-            "nullable": true
-          }
-        ]
-      }
+      ]
     },
     {
       "name": "get_local_variables",
@@ -4800,23 +4619,23 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "offset": {
+          "position": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document, from 0."
+            "description": "UTF-16 offset of the caret in the document."
           }
         },
         "required": [
           "workspaceId",
           "path",
-          "offset"
+          "position"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "offset"
+        "position"
       ],
       "result": {
         "properties": [
@@ -5584,10 +5403,10 @@
             "type": "string",
             "description": "Path of the document, relative to the workspace root."
           },
-          "offset": {
+          "position": {
             "type": "integer",
             "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document, from 0."
+            "description": "UTF-16 offset of the caret in the document."
           },
           "cursor": {
             "type": "string",
@@ -5597,14 +5416,14 @@
         "required": [
           "workspaceId",
           "path",
-          "offset"
+          "position"
         ],
         "additionalProperties": false
       },
       "required": [
         "workspaceId",
         "path",
-        "offset"
+        "position"
       ],
       "result": {
         "properties": [
@@ -8568,7 +8387,7 @@
     {
       "name": "search_workspace_symbols",
       "kind": "tool",
-      "status": "implemented",
+      "status": "pending",
       "backlogTask": "G-260",
       "description": "Search workspace symbols by name, paged.",
       "scopes": [
@@ -8577,73 +8396,7 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ],
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "workspaceId": {
-            "type": "string",
-            "description": "Id from get_workspace."
-          },
-          "path": {
-            "type": "string",
-            "description": "Path of the document, relative to the workspace root."
-          },
-          "offset": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "UTF-16 offset of the caret in the document, from 0."
-          },
-          "query": {
-            "type": "string",
-            "description": "Symbol name or fragment to search for."
-          },
-          "cursor": {
-            "type": "string",
-            "description": "nextCursor of the previous page."
-          }
-        },
-        "required": [
-          "workspaceId",
-          "path",
-          "query"
-        ],
-        "additionalProperties": false
-      },
-      "required": [
-        "workspaceId",
-        "path",
-        "query"
-      ],
-      "result": {
-        "properties": [
-          {
-            "name": "path",
-            "type": "string",
-            "nullable": false
-          },
-          {
-            "name": "version",
-            "type": "number",
-            "nullable": false
-          },
-          {
-            "name": "droppedItems",
-            "type": "number",
-            "nullable": false
-          },
-          {
-            "name": "items",
-            "type": "array",
-            "nullable": false
-          },
-          {
-            "name": "nextCursor",
-            "type": "string",
-            "nullable": true
-          }
-        ]
-      }
+      ]
     },
     {
       "name": "select_startup_project",
