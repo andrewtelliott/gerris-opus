@@ -54,6 +54,24 @@ public sealed class McpOwnedRuns<T>
         return OperationResult.Success(id);
     }
 
+    /// <summary>Forgets every value <paramref name="owner"/> holds and returns them, so the owner can release them.</summary>
+    public IReadOnlyList<T> RemoveAll(McpSession owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        lock (_gate)
+        {
+            var ids = _entries.Where(pair => ReferenceEquals(pair.Value.Owner, owner)).Select(pair => pair.Key).ToList();
+            var values = new List<T>(ids.Count);
+            foreach (var id in ids)
+            {
+                values.Add(_entries[id].Value);
+                _entries.Remove(id);
+            }
+
+            return values;
+        }
+    }
+
     /// <summary>The value stored under <paramref name="id"/> for <paramref name="owner"/>.</summary>
     /// <returns><c>not_found</c> for an unknown ID or one that belongs to another session.</returns>
     public OperationResult<T> Find(McpSession owner, string id)

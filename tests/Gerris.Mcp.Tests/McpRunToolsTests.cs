@@ -199,6 +199,48 @@ public sealed class McpRunToolsTests
         }
     }
 
+    [TestMethod]
+    public async Task Dispose_SessionWithRunningProcess_StopsOnlyThatSessionsProcess()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var script = McpExecutionTestKit.Script(temp, "loop.sh", "sleep 60");
+        var (engine, _) = McpExecutionTestKit.OpenTrusted(temp, McpExecutionTestKit.Command("first", "run", script) + ", " + McpExecutionTestKit.Command("second", "run", script));
+        using (engine)
+        {
+            var sessionA = McpExecutionTestKit.SessionOf(engine, temp, McpProfile.Programmer);
+            var clientA = await McpTestHost.ConnectAsync(sessionA, McpToolTable.CreateRegistry(), cts.Token);
+            var workspaceA = await McpDocumentTestKit.WorkspaceIdAsync(clientA, cts.Token);
+            var operationA = await StartAsync(clientA, workspaceA, "first", cts.Token);
+
+            var sessionB = McpExecutionTestKit.SessionOf(engine, temp, McpProfile.Programmer);
+            await using var clientB = await McpTestHost.ConnectAsync(sessionB, McpToolTable.CreateRegistry(), cts.Token);
+            var workspaceB = await McpDocumentTestKit.WorkspaceIdAsync(clientB, cts.Token);
+            var operationB = await StartAsync(clientB, workspaceB, "second", cts.Token);
+
+            await clientA.DisposeAsync();
+            sessionA.Dispose();
+            await McpExecutionTestKit.AwaitFinishedAsync(engine, "first");
+            Assert.AreEqual("Cancelled", engine.Execution!.List().Single(op => op.CommandId == "first").Snapshot().State.ToString());
+
+            var statusB = McpExecutionTestKit.Structured(await clientB.CallToolAsync(
+                "get_process_status", McpExecutionTestKit.Args(workspaceB, ("operationId", operationB)), cancellationToken: cts.Token));
+            Assert.AreEqual("Running", statusB.GetProperty("state").GetString());
+
+            var foreign = await clientB.CallToolAsync(
+                "get_process_status", McpExecutionTestKit.Args(workspaceB, ("operationId", operationA)), cancellationToken: cts.Token);
+            Assert.AreEqual(ErrorCodes.NotFound, McpTestHost.CodeOf(foreign));
+
+            sessionB.Dispose();
+            await McpExecutionTestKit.AwaitFinishedAsync(engine, "second");
+        }
+    }
+
+    private static async Task<string> StartAsync(McpClient client, string workspaceId, string configurationId, CancellationToken ct) =>
+        McpExecutionTestKit.Structured(await client.CallToolAsync(
+            "run_project", McpExecutionTestKit.Args(workspaceId, ("configurationId", configurationId)), cancellationToken: ct))
+            .GetProperty("operationId").GetString()!;
+
     private static async Task<McpClient> ConnectAsync(GerrisEngine engine, TempWorkspace temp, McpProfile profile, CancellationToken ct) =>
         await McpTestHost.ConnectAsync(McpExecutionTestKit.SessionOf(engine, temp, profile), McpToolTable.CreateRegistry(), ct);
 }

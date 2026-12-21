@@ -67,7 +67,7 @@ internal static class BuildTools
         {
             var found = ExecutionTools.Owned(call, args.OperationId);
             return found.IsSuccess
-                ? McpResults.Success(ExecutionTools.StatusOf(args.OperationId, found.Value), ExecutionToolsJsonContext.Default.OperationStatus)
+                ? McpResults.Success(ExecutionTools.StatusOf(args.OperationId, found.Value.Operation), ExecutionToolsJsonContext.Default.OperationStatus)
                 : McpResults.Failure(found.Error);
         });
 
@@ -80,7 +80,7 @@ internal static class BuildTools
                 return McpResults.Failure(found.Error);
             }
 
-            var diagnostics = BuildOutputParser.Parse(found.Value.Snapshot().Output.Text);
+            var diagnostics = BuildOutputParser.Parse(found.Value.Operation.Snapshot().Output.Text);
             var page = McpPaging.Items(diagnostics, ExecutionTools.Count(diagnostics.Count), args.Cursor, ExecutionToolsJsonContext.Default.BuildDiagnostic);
             return page.IsSuccess
                 ? McpResults.Success(page.Value, ExecutionToolsJsonContext.Default.McpPageBuildDiagnostic)
@@ -96,10 +96,7 @@ internal static class BuildTools
                 return McpResults.Failure(found.Error);
             }
 
-            var service = ExecutionTools.Service(call.Session.Engine);
-            return service.IsSuccess
-                ? McpResults.From(service.Value.Stop(found.Value.Id))
-                : McpResults.Failure(service.Error);
+            return McpResults.From(found.Value.Stop());
         });
 
     private static CallToolResult ListBuildPage(ListBuildConfigurationsArgs args, Workspace workspace)

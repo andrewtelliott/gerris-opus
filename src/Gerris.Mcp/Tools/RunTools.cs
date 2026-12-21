@@ -35,10 +35,6 @@ internal static class RunTools
         },"required":["workspaceId","processId"],"additionalProperties":false}
         """;
 
-    /// <summary>Operations this process started and has not yet forgotten, keyed by the session that started them.</summary>
-    internal static readonly McpOwnedRuns<ExecutionOperation> Operations =
-        new(operation => operation.Snapshot().State != ExecutionState.Running);
-
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
         new("run_project", StartSchema, McpToolAdapters.Sync(RunProject)),
@@ -60,10 +56,7 @@ internal static class RunTools
                 return McpResults.Failure(found.Error);
             }
 
-            var service = ExecutionTools.Service(call.Session.Engine);
-            return service.IsSuccess
-                ? McpResults.From(service.Value.Stop(found.Value.Id))
-                : McpResults.Failure(service.Error);
+            return McpResults.From(found.Value.Stop());
         });
 
     private static CallToolResult GetProcessStatus(McpToolCall call) =>
@@ -71,7 +64,7 @@ internal static class RunTools
         {
             var found = ExecutionTools.Owned(call, args.OperationId);
             return found.IsSuccess
-                ? McpResults.Success(ExecutionTools.StatusOf(args.OperationId, found.Value), ExecutionToolsJsonContext.Default.OperationStatus)
+                ? McpResults.Success(ExecutionTools.StatusOf(args.OperationId, found.Value.Operation), ExecutionToolsJsonContext.Default.OperationStatus)
                 : McpResults.Failure(found.Error);
         });
 
@@ -84,7 +77,7 @@ internal static class RunTools
                 return McpResults.Failure(found.Error);
             }
 
-            var output = found.Value.Snapshot().Output;
+            var output = found.Value.Operation.Snapshot().Output;
             var page = McpPaging.Text(output.Text, output.TotalBytesWritten.ToString(System.Globalization.CultureInfo.InvariantCulture), args.Cursor);
             return McpResults.From(page, ExecutionToolsJsonContext.Default.McpTextPage);
         });

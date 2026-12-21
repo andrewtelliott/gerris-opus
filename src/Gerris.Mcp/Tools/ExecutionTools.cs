@@ -45,7 +45,7 @@ internal static class ExecutionTools
                 : McpResults.Failure(started.Error);
         }
 
-        var owned = RunTools.Operations.Add(call.Session, started.Value);
+        var owned = call.Session.Runs.Add(call.Session, new OwnedExecution(service.Value, started.Value));
         if (!owned.IsSuccess)
         {
             // The process must not run without a handle this session can use to see or stop it.
@@ -62,9 +62,9 @@ internal static class ExecutionTools
             ? OperationResult<ExecutionService>.Success(service)
             : OperationResult<ExecutionService>.Failure(ErrorCodes.InvalidState, "No workspace execution service is available; open a workspace first.");
 
-    /// <summary>The operation this session started under <paramref name="operationId"/>; unknown and foreign ids are <c>not_found</c>.</summary>
-    public static OperationResult<ExecutionOperation> Owned(McpToolCall call, string operationId) =>
-        RunTools.Operations.Find(call.Session, operationId);
+    /// <summary>The run this session started under <paramref name="operationId"/>; unknown and foreign ids are <c>not_found</c>.</summary>
+    public static OperationResult<OwnedExecution> Owned(McpToolCall call, string operationId) =>
+        call.Session.Runs.Find(call.Session, operationId);
 
     public static OperationStatus StatusOf(string operationId, ExecutionOperation operation)
     {
@@ -78,6 +78,13 @@ internal static class ExecutionTools
     }
 
     public static string Count(int count) => count.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>A started run and the service that owns it: stopping goes through that service, even after the workspace changed.</summary>
+    internal sealed record OwnedExecution(ExecutionService Service, ExecutionOperation Operation)
+    {
+        /// <summary>Stops the run; a finished run is left as it is.</summary>
+        public OperationResult<Unit> Stop() => Service.Stop(Operation.Id);
+    }
 
     /// <summary>What the user must do: MCP scopes never grant trust, so only the Gerris app can.</summary>
     internal const string UntrustedHint =

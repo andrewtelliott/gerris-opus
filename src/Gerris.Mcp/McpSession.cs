@@ -4,6 +4,7 @@ using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Engine;
+using Gerris.Tools.Execution;
 
 namespace Gerris.Mcp;
 
@@ -82,8 +83,19 @@ public sealed class McpSession : IDisposable
     /// <summary>The edit transactions this session has open (G-277); released by <see cref="Dispose"/>.</summary>
     internal McpTransactions Transactions => _transactions;
 
-    /// <summary>Ends the session: every transaction it still holds is rolled back and released.</summary>
-    public void Dispose() => _transactions.Dispose();
+    /// <summary>The runs (builds, test runs, processes) this session started; released and stopped by <see cref="Dispose"/>.</summary>
+    internal McpOwnedRuns<ExecutionTools.OwnedExecution> Runs { get; } =
+        new(run => run.Operation.Snapshot().State != ExecutionState.Running);
+
+    /// <summary>Ends the session: every transaction it still holds is rolled back and released, and every run it still has going is stopped.</summary>
+    public void Dispose()
+    {
+        _transactions.Dispose();
+        foreach (var run in Runs.RemoveAll(this))
+        {
+            run.Stop();
+        }
+    }
 
     /// <summary>Describes the current workspace and issues (or reissues) its id to this session.</summary>
     /// <returns><c>invalid_state</c> when no workspace is open; <c>permission_denied</c> when its root is not authorized.</returns>
