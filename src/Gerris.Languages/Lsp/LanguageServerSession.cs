@@ -2,6 +2,7 @@ using System.Text.Json;
 using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
+using Gerris.Core.Workspaces;
 using Gerris.Languages.Definitions;
 using Gerris.Languages.Lsp.Results;
 using Gerris.Languages.Providers;
@@ -164,7 +165,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
                 }
             }
 
-            var sync = new LspDocumentSync(client, document, path);
+            var sync = new LspDocumentSync(client, document, path, error => OnSyncFault(running.Value.Connection, error));
             var opened = await sync.OpenAsync(_languageId, cancellationToken).ConfigureAwait(false);
             if (!opened.IsSuccess)
             {
@@ -178,6 +179,111 @@ public sealed class LanguageServerSession : IAsyncDisposable
             }
 
             return OperationResult.Success(client);
+        }
+        finally
+        {
+            _turn.Release();
+        }
+    }
+
+    /// <summary>
+    /// Forwards a batch of workspace file events to the running server as <c>workspace/didChangeWatchedFiles</c>, filtered
+    /// to the server's registered watchers. A session that is not running has nothing to tell, so it drops the batch and
+    /// starts no server. A <see cref="FileChangeKind.Rescan"/> does not name the files that changed: the session re-reports
+    /// <c>Changed</c> for each document it has open, and the server reads any other file itself. Renames send a deletion of
+    /// the old path and a creation of the new one.
+    /// </summary>
+    public async Task<OperationResult<Unit>> NotifyFilesChangedAsync(WorkspaceRoot root, IReadOnlyList<FileChange> batch, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(batch);
+        var turn = await EnterAsync(cancellationToken).ConfigureAwait(false);
+        if (!turn.IsSuccess)
+        {
+            return OperationResult<Unit>.Failure(turn.Error);
+        }
+
+        try
+        {
+            LspClient? client;
+            lock (_gate)
+            {
+                client = _running?.Client;
+            }
+
+            if (client is null)
+            {
+                return OperationResult.Success(Unit.Value);
+            }
+
+            List<WatchedFileChange> changes = [];
+            foreach (var change in batch)
+            {
+                switch (change.Kind)
+                {
+                    case FileChangeKind.Created:
+                        changes.Add(new WatchedFileChange(root.Path.Append(change.Path), LspFileChangeType.Created));
+                        break;
+                    case FileChangeKind.Changed:
+                        changes.Add(new WatchedFileChange(root.Path.Append(change.Path), LspFileChangeType.Changed));
+                        break;
+                    case FileChangeKind.Deleted:
+                        changes.Add(new WatchedFileChange(root.Path.Append(change.Path), LspFileChangeType.Deleted));
+                        break;
+                    case FileChangeKind.Renamed:
+                        if (change.OldPath is { } old)
+                        {
+                            changes.Add(new WatchedFileChange(root.Path.Append(old), LspFileChangeType.Deleted));
+                        }
+
+                        changes.Add(new WatchedFileChange(root.Path.Append(change.Path), LspFileChangeType.Created));
+                        break;
+                    case FileChangeKind.Rescan:
+                        lock (_gate)
+                        {
+                            foreach (var tracked in _documents.Values)
+                            {
+                                changes.Add(new WatchedFileChange(tracked.Path, LspFileChangeType.Changed));
+                            }
+                        }
+
+                        break;
+                }
+            }
+
+            return await client.NotifyWatchedFilesAsync(changes, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _turn.Release();
+        }
+    }
+
+    /// <summary>
+    /// Sends <c>textDocument/didSave</c> for the open document at <paramref name="path"/> on a running server, with the text
+    /// of <paramref name="savePoint"/> when the server asked for it. A server that is not running, or a document it does
+    /// not track, has nothing to tell and succeeds.
+    /// </summary>
+    public async Task<OperationResult<Unit>> NotifySavedAsync(AbsolutePath path, SavePoint savePoint, CancellationToken cancellationToken = default)
+    {
+        var turn = await EnterAsync(cancellationToken).ConfigureAwait(false);
+        if (!turn.IsSuccess)
+        {
+            return OperationResult<Unit>.Failure(turn.Error);
+        }
+
+        try
+        {
+            Tracked? tracked;
+            lock (_gate)
+            {
+                if (_running is null || !_documents.TryGetValue(KeyOf(path), out tracked))
+                {
+                    return OperationResult.Success(Unit.Value);
+                }
+            }
+
+            return await tracked.Sync.NotifySavedAsync(savePoint, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -454,7 +560,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
         var reopened = new List<(Tracked Tracked, LspDocumentSync Sync)>(documents.Count);
         foreach (var tracked in documents)
         {
-            var sync = new LspDocumentSync(client, tracked.Document, tracked.Path);
+            var sync = new LspDocumentSync(client, tracked.Document, tracked.Path, error => OnSyncFault(running.Connection, error));
             var opened = await sync.OpenAsync(_languageId, cancellationToken).ConfigureAwait(false);
             if (!opened.IsSuccess)
             {
@@ -512,6 +618,36 @@ public sealed class LanguageServerSession : IAsyncDisposable
         if (!retiring)
         {
             connection.Release();
+        }
+    }
+
+    /// <summary>
+    /// Runs on a sync's pump when a change notification fails. The connection can no longer be trusted: the failure is
+    /// recorded, the documents are detached, and the server is torn down, so the next use starts a new one. A fault from a
+    /// connection this session no longer runs changes nothing.
+    /// </summary>
+    private void OnSyncFault(ServerConnection connection, OperationError error)
+    {
+        Running? running = null;
+        List<Tracked> tracked = [];
+        lock (_gate)
+        {
+            if (_running?.Connection == connection)
+            {
+                running = _running;
+                _failure = error;
+                tracked = _documents.Values.ToList();
+            }
+        }
+
+        foreach (var document in tracked)
+        {
+            document.Sync.Detach();
+        }
+
+        if (running is not null)
+        {
+            _ = Teardown(running);
         }
     }
 

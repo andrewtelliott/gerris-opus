@@ -1,3 +1,4 @@
+using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Security;
@@ -142,6 +143,32 @@ public sealed class LanguageSessions : IAsyncDisposable
         foreach (var session in SessionsOf(root))
         {
             Observe(session.CloseDocumentAsync(path));
+        }
+    }
+
+    /// <summary>
+    /// Forwards a save of the document at <paramref name="path"/> to the sessions of <paramref name="root"/>, which send
+    /// <c>didSave</c> to servers that asked for save notifications. Runs in the background; a failure is raised through
+    /// <see cref="Faulted"/>.
+    /// </summary>
+    public void DocumentSaved(WorkspaceRoot root, AbsolutePath path, SavePoint savePoint)
+    {
+        foreach (var session in SessionsOf(root))
+        {
+            Observe(session.NotifySavedAsync(path, savePoint));
+        }
+    }
+
+    /// <summary>
+    /// Forwards a batch of workspace file events to the sessions of <paramref name="root"/>. Only running servers hear about
+    /// them, so no server starts for a file event; each session filters the batch by its server's registered watchers. Runs
+    /// in the background; a failure is raised through <see cref="Faulted"/>.
+    /// </summary>
+    public void FilesChanged(WorkspaceRoot root, IReadOnlyList<FileChange> batch)
+    {
+        foreach (var session in SessionsOf(root))
+        {
+            Observe(session.NotifyFilesChangedAsync(root, batch));
         }
     }
 
