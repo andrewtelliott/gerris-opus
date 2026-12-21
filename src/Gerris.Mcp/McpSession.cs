@@ -73,6 +73,9 @@ public sealed class McpSession : IDisposable
     /// <summary>The profile this session was opened with.</summary>
     public McpProfile Profile { get; }
 
+    /// <summary>The engine this session serves; the tool handlers use its shared services (the same instances as the UI).</summary>
+    internal GerrisEngine Engine => _engine;
+
     /// <summary>The scopes granted by <see cref="Profile"/>.</summary>
     public McpScopes Scopes { get; }
 

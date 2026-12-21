@@ -24,5 +24,6 @@ public static class McpToolTable
             .. ReplaceTools.Registrations,
             .. TransactionTools.Registrations,
             .. GitTools.Registrations,
+            .. SyntaxTools.Registrations,
         ]);
 }
