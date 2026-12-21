@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Serialization.Metadata;
 using Gerris.Core.Documents;
+using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Engine;
@@ -16,7 +17,7 @@ namespace Gerris.Mcp;
 /// </summary>
 internal static class CompletionTools
 {
-    private const string DocumentProperties =
+    internal const string DocumentProperties =
         """
         "workspaceId":{"type":"string","description":"Id from get_workspace."},
         "path":{"type":"string","description":"Path of the document, relative to the workspace root."},
@@ -39,7 +40,7 @@ internal static class CompletionTools
         "{\"type\":\"object\",\"properties\":{" + DocumentProperties + "},\"required\":[\"workspaceId\",\"path\",\"position\"],\"additionalProperties\":false}";
 
     /// <summary>The body of one language tool: runs with the document and the session the call resolved.</summary>
-    private delegate ValueTask<CallToolResult> CaretBody<in T>(T args, OpenDocument document, LanguageServerSession session, CancellationToken cancellationToken);
+    internal delegate ValueTask<CallToolResult> CaretBody<in T>(T args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, CancellationToken cancellationToken);
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
@@ -49,7 +50,7 @@ internal static class CompletionTools
     ];
 
     /// <summary>Opens the document, resolves its language session, and runs <paramref name="body"/>.</summary>
-    private static ValueTask<CallToolResult> WithSession<T>(McpToolCall call, JsonTypeInfo<T> contract, CaretBody<T> body, CancellationToken cancellationToken)
+    internal static ValueTask<CallToolResult> WithSession<T>(McpToolCall call, JsonTypeInfo<T> contract, CaretBody<T> body, CancellationToken cancellationToken)
         where T : ICaretArguments =>
         call.WithWorkspaceAsync(
             contract,
@@ -71,10 +72,10 @@ internal static class CompletionTools
             return McpResults.Failure(session.Error);
         }
 
-        return await body(args, opened.Value, session.Value, cancellationToken).ConfigureAwait(false);
+        return await body(args, opened.Value, workspace.Root, session.Value, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async ValueTask<CallToolResult> CompletionsBody(CompletionArgs args, OpenDocument document, LanguageServerSession session, CancellationToken cancellationToken)
+    private static async ValueTask<CallToolResult> CompletionsBody(CompletionArgs args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, CancellationToken cancellationToken)
     {
         var list = await LanguageFeatures.CompleteAsync(session, document.Document, document.Location.Absolute, args.Position, cancellationToken).ConfigureAwait(false);
         if (!list.IsSuccess)
@@ -94,7 +95,7 @@ internal static class CompletionTools
             CompletionJsonContext.Default.CompletionResult);
     }
 
-    private static async ValueTask<CallToolResult> HoverBody(HoverArgs args, OpenDocument document, LanguageServerSession session, CancellationToken cancellationToken)
+    private static async ValueTask<CallToolResult> HoverBody(HoverArgs args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, CancellationToken cancellationToken)
     {
         var hover = await LanguageFeatures.HoverAsync(session, document.Document, document.Location.Absolute, args.Position, cancellationToken).ConfigureAwait(false);
         if (!hover.IsSuccess)
@@ -119,7 +120,7 @@ internal static class CompletionTools
             CompletionJsonContext.Default.HoverResult);
     }
 
-    private static async ValueTask<CallToolResult> SignatureBody(SignatureArgs args, OpenDocument document, LanguageServerSession session, CancellationToken cancellationToken)
+    private static async ValueTask<CallToolResult> SignatureBody(SignatureArgs args, OpenDocument document, WorkspaceRoot root, LanguageServerSession session, CancellationToken cancellationToken)
     {
         var help = await LanguageFeatures.SignatureHelpAsync(session, document.Document, document.Location.Absolute, args.Position, cancellationToken).ConfigureAwait(false);
         if (!help.IsSuccess)
