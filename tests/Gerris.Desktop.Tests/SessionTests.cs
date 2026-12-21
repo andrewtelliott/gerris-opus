@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Input;
+using Gerris.Core.Documents;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Session;
 using Gerris.Desktop.Shell;
@@ -220,6 +222,89 @@ public sealed class SessionRestoreTests
             Assert.AreEqual(0, shell.Tabs.Tabs.Count);
             shell.Close();
         });
+    }
+
+    /// <summary>
+    /// Window close saves the session the user had open, even though the prompts close the tabs they resolve: one
+    /// dirty tab saved, the restore brings back both tabs, the active file and the cursors.
+    /// </summary>
+    [TestMethod]
+    public void WindowClose_OneTabDirtyAndSaved_RestoreKeepsBothTabsActiveAndCursors()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "alpha");
+        temp.WriteText("b.txt", "bravo");
+        var store = new SessionStore(temp.PathOf("session.json"));
+        WithApp(engine =>
+        {
+            var (shell, dialogs) = LaunchWithSession(engine, temp, store);
+            shell.Tabs.Open("a.txt");
+            shell.Editor.Session!.Select(new TextSelection(1, 3));
+            MakeDirty(shell.Tabs.Open("b.txt").Value.Document);
+            shell.Editor.Session!.Select(new TextSelection(2, 5));
+            dialogs.CloseAnswers.Enqueue(CloseDecision.Save);
+
+            shell.Close();
+            UiSession.Pump();
+            Assert.IsFalse(shell.IsVisible);
+            Assert.IsTrue(engine.Workspaces.Close().IsSuccess);
+
+            var (restored, _) = Launch(engine, null, store);
+
+            CollectionAssert.AreEqual(new[] { "a.txt", "b.txt" }, restored.Tabs.Tabs.Select(tab => tab.Title).ToList());
+            Assert.AreEqual("b.txt", restored.Tabs.Active!.Title);
+            Assert.AreEqual(new TextSelection(2, 5), restored.Editor.Session!.Selection);
+            Assert.AreEqual(new TextSelection(1, 3), restored.Tabs.Tabs[0].Selection);
+            Assert.AreEqual("xbravo", File.ReadAllText(temp.PathOf("b.txt")));
+            restored.Close();
+        });
+    }
+
+    /// <summary>Cancelling the window close leaves the window open and the session file byte-identical.</summary>
+    [TestMethod]
+    public void WindowClose_Cancelled_LeavesSessionFileUnchanged()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "alpha");
+        var store = new SessionStore(temp.PathOf("session.json"));
+        WithApp(engine =>
+        {
+            var (shell, dialogs) = LaunchWithSession(engine, temp, store);
+            shell.Tabs.Open("a.txt");
+            Assert.IsTrue(store.Save(ShellSession.Capture(engine, shell.Tabs, shell.Editor)).IsSuccess);
+            var before = File.ReadAllText(temp.PathOf("session.json"));
+            MakeDirty(shell.Tabs.Active!.Document);
+            dialogs.CloseAnswers.Enqueue(CloseDecision.Cancel);
+
+            shell.Close();
+            UiSession.Pump();
+
+            Assert.IsTrue(shell.IsVisible);
+            Assert.IsTrue(shell.Tabs.Active!.Document.IsDirty);
+            Assert.AreEqual(before, File.ReadAllText(temp.PathOf("session.json")));
+            dialogs.CloseAnswers.Enqueue(CloseDecision.Discard);
+            shell.Close();
+            UiSession.Pump();
+        });
+    }
+
+    private static void MakeDirty(Document document)
+    {
+        var (version, _) = document.Current;
+        Assert.IsTrue(document.ApplyEdits(version, [TextEdit.Insert(0, "x")]).IsSuccess);
+        UiSession.Pump();
+    }
+
+    /// <summary>A window with a workspace open and the session attached, as the app launches it.</summary>
+    private static (ShellWindow Shell, FakeShellDialogs Dialogs) LaunchWithSession(GerrisEngine engine, TempWorkspace temp, SessionStore store)
+    {
+        var dialogs = new FakeShellDialogs();
+        var shell = ((App)Application.Current!).CreateMainWindow(dialogs);
+        engine.Workspaces.Open(temp.Root, watch: false);
+        shell.Show();
+        ShellTesting.Settle(shell);
+        shell.AttachSession(store);
+        return (shell, dialogs);
     }
 
     private static SessionStore SaveState(TempWorkspace temp, SessionState state)

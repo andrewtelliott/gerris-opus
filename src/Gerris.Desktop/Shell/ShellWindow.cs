@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -9,6 +10,7 @@ using Avalonia.Threading;
 using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
+using Gerris.Desktop.Commands;
 using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Session;
@@ -27,6 +29,10 @@ internal sealed class ShellWindow : Window
 {
     public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
+    public const string CommandPaletteCommand = "gerris.view.command-palette";
+    public const string OpenFileCommand = "gerris.file.open";
+    public const string SaveFileCommand = "gerris.file.save";
+    public const string SaveFileAsCommand = "gerris.file.save-as";
 
     /// <summary>The sizes dragging a sash cannot go below.</summary>
     public const double ExplorerMinWidth = 160;
@@ -37,6 +43,7 @@ internal sealed class ShellWindow : Window
     private const double SashThickness = 6;
 
     private readonly GerrisEngine _engine;
+    private readonly ShortcutMap _shortcuts;
     private readonly TextBlock _workspaceLabel = new() { Margin = new Thickness(12, 4), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ColumnDefinition _explorerColumn = new(260, GridUnitType.Pixel) { MinWidth = ExplorerMinWidth };
     private readonly RowDefinition _bottomRow = new(200, GridUnitType.Pixel) { MinHeight = BottomPanelMinHeight };
@@ -47,12 +54,19 @@ internal sealed class ShellWindow : Window
     private SessionStore? _session;
     private bool _closeConfirmed;
     private bool _resolvingClose;
+    private SessionState? _closingState;
 
     /// <summary>The dialogs are the platform's unless given (tests give fakes).</summary>
     public ShellWindow(GerrisEngine engine, IShellDialogs? dialogs = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
         _engine = engine;
+        _shortcuts = ShortcutMap.Defaults(Application.Current!.PlatformSettings!.HotkeyConfiguration.CommandModifiers);
+        foreach (var conflict in _shortcuts.Conflicts)
+        {
+            Trace.TraceWarning(conflict);
+        }
+
         Width = 1200;
         Height = 800;
 
@@ -100,10 +114,17 @@ internal sealed class ShellWindow : Window
         Place(layout, BottomSash, column: 1, row: 1);
         Content = layout;
 
+        Palette = new CommandPalette(engine, _shortcuts, Editor);
+        LogicalChildren.Add(Palette);
+
         // Tunnelled from the window: the shortcuts work wherever the focus is, the editor included.
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
         RegisterViewCommand(ToggleExplorerCommand, "Toggle Explorer", ToggleExplorer);
         RegisterViewCommand(ToggleBottomPanelCommand, "Toggle Panel", ToggleBottomPanel);
+        RegisterViewCommand(CommandPaletteCommand, "Show Command Palette", Palette.Toggle);
+        RegisterFileCommand(OpenFileCommand, "Open File...", Files.OpenAsync);
+        RegisterFileCommand(SaveFileCommand, "Save File", Files.SaveAsync);
+        RegisterFileCommand(SaveFileAsCommand, "Save File As...", Files.SaveAsAsync);
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
         ShowWorkspace();
@@ -128,6 +149,9 @@ internal sealed class ShellWindow : Window
 
     /// <summary>Dragged (or moved with the arrow keys) to resize the bottom panel.</summary>
     public GridSplitter BottomSash { get; }
+
+    /// <summary>The command palette, opened by Command+Shift+P (Control+Shift+P elsewhere).</summary>
+    public CommandPalette Palette { get; }
 
     /// <summary>Collapses the explorer pane, or reopens it at the width it had.</summary>
     public void ToggleExplorer()
@@ -182,6 +206,9 @@ internal sealed class ShellWindow : Window
         e.Cancel = true;
         if (!_resolvingClose)
         {
+            // Captured before anything is saved or closed: the prompts close the tabs they resolve, and the session
+            // must still record the tabs the user had open.
+            _closingState = ShellSession.Capture(_engine, Tabs, Editor);
             _ = ResolveThenCloseAsync();
         }
     }
@@ -209,7 +236,7 @@ internal sealed class ShellWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         // The window is already closing, so a failed session write cannot be asked about; the previous file stays.
-        _session?.Save(ShellSession.Capture(_engine, Tabs, Editor));
+        _session?.Save(_closingState ?? ShellSession.Capture(_engine, Tabs, Editor));
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
         Tabs.Detach();
         Editor.CloseDocument();
@@ -236,48 +263,29 @@ internal sealed class ShellWindow : Window
         sash.IsVisible = show;
     }
 
-    /// <summary>
-    /// Ctrl+B and Ctrl+J (Command on macOS) toggle the explorer pane and the bottom panel; Ctrl+O, Ctrl+S and
-    /// Ctrl+Shift+S open, save and save-as the file.
-    /// </summary>
+    /// <summary>Runs the command bound to the gesture (see <see cref="ShortcutMap"/>); unbound keys go on to the editor.</summary>
     private void OnShortcut(object? sender, KeyEventArgs e)
     {
-        if (Application.Current?.PlatformSettings is not { } platform)
-        {
-            return;
-        }
-
-        var command = platform.HotkeyConfiguration.CommandModifiers;
-        if (e.KeyModifiers == (command | KeyModifiers.Shift) && e.Key == Key.S)
-        {
-            _ = Files.SaveAsAsync();
-        }
-        else if (e.KeyModifiers == command)
-        {
-            switch (e.Key)
-            {
-                case Key.B:
-                    ToggleExplorer();
-                    break;
-                case Key.J:
-                    ToggleBottomPanel();
-                    break;
-                case Key.O:
-                    _ = Files.OpenAsync();
-                    break;
-                case Key.S:
-                    _ = Files.SaveAsync();
-                    break;
-                default:
-                    return;
-            }
-        }
-        else
+        if (_shortcuts.CommandFor(e.Key, e.KeyModifiers) is not { } commandId)
         {
             return;
         }
 
         e.Handled = true;
+        RunShortcut(commandId);
+    }
+
+    /// <summary>
+    /// Runs a shortcut's command. View commands run synchronously on the UI thread, so the layout has changed when the
+    /// key event returns. A failed command opens the palette with its error.
+    /// </summary>
+    private async void RunShortcut(string commandId)
+    {
+        var result = await _engine.Commands.InvokeAsync(commandId, null, CommandContext.Desktop, CancellationToken.None);
+        if (!result.IsSuccess)
+        {
+            Palette.ShowFailure(result.Error!);
+        }
     }
 
     /// <summary>
@@ -297,6 +305,17 @@ internal sealed class ShellWindow : Window
             }
 
             return ValueTask.FromResult(OperationResult.Success<JsonElement?>(null));
+        });
+
+    /// <summary>
+    /// Registers a file command in the engine's registry. It is UI-only (it opens dialogs) and runs on the UI thread,
+    /// where the palette and the shortcuts invoke it.
+    /// </summary>
+    private void RegisterFileCommand(string id, string title, Func<Task> run) =>
+        _engine.Commands.Register(new CommandDescriptor(id, title, "File", UiOnly: true), async (_, _, _) =>
+        {
+            await run();
+            return OperationResult.Success<JsonElement?>(null);
         });
 
     /// <summary>Workspaces open and close on any thread (MCP included); the shell re-reads the engine on the UI thread.</summary>

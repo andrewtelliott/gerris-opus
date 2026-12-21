@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Gerris.Core.Documents;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
@@ -319,10 +321,97 @@ public sealed class DocumentDialogsTests
         });
     }
 
-    private static void MakeDirty(EditorTab tab)
+    /// <summary>Window close covers documents no tab shows: an edit made through the engine registry is never dropped.</summary>
+    [TestMethod]
+    public void WindowClose_DirtyDocumentWithoutTabSaved_WritesItAndCloses()
     {
-        var (version, _) = tab.Document.Current;
-        Assert.IsTrue(tab.Document.ApplyEdits(version, [TextEdit.Insert(0, "x")]).IsSuccess);
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("c.txt", "charlie");
+        WithShell(temp, (shell, dialogs, workspace) =>
+        {
+            var open = workspace.Documents.Open("c.txt").Value;
+            MakeDirty(open.Document);
+            dialogs.CloseAnswers.Enqueue(CloseDecision.Save);
+
+            shell.Close();
+            UiSession.Pump();
+
+            Assert.IsFalse(shell.IsVisible);
+            CollectionAssert.AreEqual(new[] { "close:c.txt" }, dialogs.Asked);
+            Assert.AreEqual("xcharlie", File.ReadAllText(temp.PathOf("c.txt")));
+            return Task.CompletedTask;
+        });
+    }
+
+    [TestMethod]
+    public void WindowClose_DirtyDocumentWithoutTabCancelled_StaysOpenAndUnsaved()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("c.txt", "charlie");
+        WithShell(temp, (shell, dialogs, workspace) =>
+        {
+            var open = workspace.Documents.Open("c.txt").Value;
+            MakeDirty(open.Document);
+            dialogs.CloseAnswers.Enqueue(CloseDecision.Cancel);
+
+            shell.Close();
+            UiSession.Pump();
+
+            Assert.IsTrue(shell.IsVisible);
+            Assert.IsTrue(open.Document.IsDirty);
+            Assert.AreEqual("charlie", File.ReadAllText(temp.PathOf("c.txt")));
+            return Task.CompletedTask;
+        });
+    }
+
+    [TestMethod]
+    public void WindowClose_DirtyDocumentWithoutTabDiscarded_ClosesWithoutWriting()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("c.txt", "charlie");
+        WithShell(temp, (shell, dialogs, workspace) =>
+        {
+            var open = workspace.Documents.Open("c.txt").Value;
+            MakeDirty(open.Document);
+            dialogs.CloseAnswers.Enqueue(CloseDecision.Discard);
+
+            shell.Close();
+            UiSession.Pump();
+
+            Assert.IsFalse(shell.IsVisible);
+            Assert.IsNull(workspace.Documents.Find(open.Id));
+            Assert.AreEqual("charlie", File.ReadAllText(temp.PathOf("c.txt")));
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>G-080: Command+S is a registry command; the shortcut reaches it through the key path, not a switch.</summary>
+    [TestMethod]
+    public void Shortcut_CommandS_SavesActiveDocument()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.txt", "alpha");
+        WithShell(temp, (shell, _, _) =>
+        {
+            MakeDirty(shell.Tabs.Open("a.txt").Value);
+            var command = (RawInputModifiers)(int)((App)Application.Current!).PlatformSettings!.HotkeyConfiguration.CommandModifiers;
+
+            shell.KeyPress(Key.S, command, PhysicalKey.None, null);
+            shell.KeyRelease(Key.S, command, PhysicalKey.None, null);
+            UiSession.Pump();
+
+            Assert.IsFalse(shell.Tabs.Active!.Document.IsDirty);
+            Assert.AreEqual("xalpha", File.ReadAllText(temp.PathOf("a.txt")));
+            return Task.CompletedTask;
+        });
+    }
+
+    private static void MakeDirty(EditorTab tab) => MakeDirty(tab.Document);
+
+    private static void MakeDirty(Document document)
+    {
+        var (version, _) = document.Current;
+        Assert.IsTrue(document.ApplyEdits(version, [TextEdit.Insert(0, "x")]).IsSuccess);
         UiSession.Pump();
     }
 

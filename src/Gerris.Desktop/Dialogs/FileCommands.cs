@@ -13,8 +13,8 @@ namespace Gerris.Desktop.Dialogs;
 /// </summary>
 internal sealed class FileCommands(GerrisEngine engine, EditorTabs tabs, CodeEditor editor, IShellDialogs dialogs)
 {
-    /// <summary>True when any open tab has unsaved changes.</summary>
-    public bool HasUnsaved => tabs.Tabs.Any(tab => tab.Document.IsDirty);
+    /// <summary>True when any open document of the workspace has unsaved changes, tab or not (an MCP edit has no tab).</summary>
+    public bool HasUnsaved => engine.Workspaces.Current?.Documents.OpenDocuments.Any(open => open.Document.IsDirty) == true;
 
     /// <summary>Asks for a file and opens it as a tab in the current workspace.</summary>
     public async Task OpenAsync()
@@ -43,7 +43,7 @@ internal sealed class FileCommands(GerrisEngine engine, EditorTabs tabs, CodeEdi
     {
         if (tabs.Active is { } tab)
         {
-            await SaveTabAsync(tab);
+            await SaveDocumentAsync(tab.Open.Id, tab.Title);
         }
     }
 
@@ -102,12 +102,14 @@ internal sealed class FileCommands(GerrisEngine engine, EditorTabs tabs, CodeEdi
             return decision;
         }
 
-        return await SaveTabAsync(tab) ? CloseDecision.Save : CloseDecision.Cancel;
+        return await SaveDocumentAsync(tab.Open.Id, tab.Title) ? CloseDecision.Save : CloseDecision.Cancel;
     }
 
     /// <summary>
-    /// Closes each dirty tab in strip order through the normal close flow. Returns false as soon as one stays open
-    /// (the user cancelled, or a close failed), so the caller keeps the window open.
+    /// Resolves every dirty document of the workspace. Dirty tabs go first, in strip order, through the normal close
+    /// flow. Then each dirty document no tab shows (edited through the engine) is asked about: Save writes it, Discard
+    /// closes it. Returns false as soon as one stays unsaved or open (the user cancelled, or a save or close failed),
+    /// so the caller keeps the window open.
     /// </summary>
     public async Task<bool> ResolveUnsavedAsync()
     {
@@ -127,25 +129,56 @@ internal sealed class FileCommands(GerrisEngine engine, EditorTabs tabs, CodeEdi
             return false;
         }
 
+        if (engine.Workspaces.Current is not { } workspace)
+        {
+            return true;
+        }
+
+        foreach (var open in workspace.Documents.OpenDocuments.Where(open => open.Document.IsDirty).ToList())
+        {
+            var name = open.Location.Relative.Value;
+            var decision = await dialogs.AskCloseAsync(name);
+            if (decision == CloseDecision.Save)
+            {
+                if (!await SaveDocumentAsync(open.Id, name))
+                {
+                    return false;
+                }
+            }
+            else if (decision == CloseDecision.Discard)
+            {
+                var closed = workspace.Documents.Close(open.Id, DirtyClosePolicy.Discard);
+                if (!closed.IsSuccess)
+                {
+                    await dialogs.ShowErrorAsync(closed.Error.Message);
+                    return false;
+                }
+            }
+            else
+            {
+                return false;
+            }
+        }
+
         return true;
     }
 
-    private async Task<bool> SaveTabAsync(EditorTab tab)
+    private async Task<bool> SaveDocumentAsync(DocumentId id, string name)
     {
         if (engine.Workspaces.Current is not { } workspace)
         {
             return false;
         }
 
-        var saved = workspace.Documents.Save(tab.Open.Id);
+        var saved = workspace.Documents.Save(id);
         if (!saved.IsSuccess && saved.Error.Code == ErrorCodes.Conflict)
         {
-            if (!await dialogs.ConfirmOverwriteAsync($"'{tab.Title}' changed on disk after it was opened. Replace the file on disk with the editor's version?"))
+            if (!await dialogs.ConfirmOverwriteAsync($"'{name}' changed on disk after it was opened. Replace the file on disk with the editor's version?"))
             {
                 return false;
             }
 
-            saved = workspace.Documents.Save(tab.Open.Id, force: true);
+            saved = workspace.Documents.Save(id, force: true);
         }
 
         if (!saved.IsSuccess)

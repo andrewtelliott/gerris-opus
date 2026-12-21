@@ -19,7 +19,7 @@ public sealed partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var window = CreateMainWindow();
-            window.AttachSession(new SessionStore(SessionFilePath));
+            window.AttachSession(new SessionStore(Path.Combine(UserData.Folder, "session.json")));
             desktop.MainWindow = window;
             desktop.Exit += (_, _) => Engine.Dispose();
         }
@@ -29,7 +29,4 @@ public sealed partial class App : Application
 
     /// <summary>The window of the running app; <paramref name="dialogs"/> null means the real platform dialogs.</summary>
     internal ShellWindow CreateMainWindow(IShellDialogs? dialogs = null) => new(Engine, dialogs);
-
-    private static string SessionFilePath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gerris", "session.json");
 }
