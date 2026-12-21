@@ -205,6 +205,7 @@ public sealed class SettingsStoreTests
     [TestMethod]
     [TestCategory("Integration")]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
+    [UnsupportedOSPlatform("windows")]
     public void Load_UnreadableFile_ReturnsDefaultsWithOneFileDiagnostic()
     {
         using var workspace = TempWorkspace.Create();
@@ -387,6 +388,7 @@ public sealed class SettingsStoreTests
     [TestMethod]
     [TestCategory("Integration")]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
+    [UnsupportedOSPlatform("windows")]
     public void Save_ReadOnlyDirectory_FailsWithPermissionDeniedAndKeepsTheFile()
     {
         using var workspace = TempWorkspace.Create();
@@ -411,6 +413,7 @@ public sealed class SettingsStoreTests
     [TestMethod]
     [TestCategory("Integration")]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
+    [UnsupportedOSPlatform("windows")]
     public void Save_ExistingFile_KeepsItsUnixPermissions()
     {
         using var workspace = TempWorkspace.Create();
@@ -426,6 +429,7 @@ public sealed class SettingsStoreTests
     [TestMethod]
     [TestCategory("Integration")]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
+    [UnsupportedOSPlatform("windows")]
     public void Save_SettingsFileIsASymbolicLink_WritesTheTargetAndKeepsTheLink()
     {
         using var workspace = TempWorkspace.Create();

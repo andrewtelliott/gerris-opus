@@ -36,7 +36,7 @@ jobs:
 
       - name: Restore
         shell: bash
-        run: dotnet restore Gerris.slnx
+        run: dotnet restore Gerris.slnx --locked-mode
 
       - name: Build (warnings as errors)
         shell: bash

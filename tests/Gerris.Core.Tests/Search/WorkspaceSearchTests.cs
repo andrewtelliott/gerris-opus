@@ -81,6 +81,7 @@ public sealed class WorkspaceSearchTests
 
     [TestMethod]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
+    [UnsupportedOSPlatform("windows")]
     public void SearchPage_StopsAtPageSizeWithoutReadingLaterFiles()
     {
         using var fixture = Fixture.Create(("a.txt", "hit"), ("b.txt", "hit"), ("z/late.txt", "hit"));
