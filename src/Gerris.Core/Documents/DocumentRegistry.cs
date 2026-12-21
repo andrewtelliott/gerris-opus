@@ -173,6 +173,11 @@ public sealed class DocumentRegistry
             return OperationResult<FileStamp>.Failure(ErrorCodes.NotFound, $"'{id}' is not open.");
         }
 
+        if (open.Location.Relative.GitMetadataProblem() is { } gitProblem)
+        {
+            return OperationResult<FileStamp>.Failure(gitProblem);
+        }
+
         var savePoint = open.Document.CaptureSavePoint();
         var saved = DocumentSaver.Save(open.Location.Absolute.Value, savePoint, open.Document.Format, open.DiskStamp, force);
         if (saved.IsSuccess)
@@ -202,6 +207,11 @@ public sealed class DocumentRegistry
         if (!target.IsSuccess)
         {
             return OperationResult<OpenDocument>.Failure(target.Error);
+        }
+
+        if (target.Value.Relative.GitMetadataProblem() is { } gitProblem)
+        {
+            return OperationResult<OpenDocument>.Failure(gitProblem);
         }
 
         var newId = DocumentId.For(target.Value.Relative, Root.Rules);
