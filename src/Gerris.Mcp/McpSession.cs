@@ -102,6 +102,9 @@ public sealed class McpSession
         }
     }
 
+    /// <summary>The engine this session serves: the debug tools reach its debug manager and configuration store.</summary>
+    internal GerrisEngine Engine => _engine;
+
     /// <summary>Resolves an id this session issued to the workspace it names, after the checks in the class remarks.</summary>
     public OperationResult<Workspace> Resolve(string workspaceId)
     {
