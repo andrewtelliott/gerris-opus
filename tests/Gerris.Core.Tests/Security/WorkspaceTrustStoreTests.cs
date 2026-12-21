@@ -88,6 +88,40 @@ public sealed class WorkspaceTrustStoreTests
     }
 
     [TestMethod]
+    public void Grant_LockFileHeldByAnotherProcess_FailsWithTimeoutAndWritesNothing()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var stores = TempWorkspace.Create();
+        var root = OpenRoot(workspace.Root);
+        var path = stores.PathOf(StoreName);
+        using var holder = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var store = new WorkspaceTrustStore(path);
+
+        var result = store.Grant(root);
+
+        Assert.AreEqual(ErrorCodes.Timeout, result.Error!.Code);
+        Assert.IsFalse(File.Exists(path));
+        Assert.IsFalse(store.IsTrusted(root));
+    }
+
+    [TestMethod]
+    public void Grant_LockReleasedAfterBusy_Succeeds()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var stores = TempWorkspace.Create();
+        var root = OpenRoot(workspace.Root);
+        var path = stores.PathOf(StoreName);
+        var store = new WorkspaceTrustStore(path);
+        var holder = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        Assert.AreEqual(ErrorCodes.Timeout, store.Grant(root).Error!.Code);
+
+        holder.Dispose();
+
+        Assert.IsTrue(store.Grant(root).IsSuccess);
+        Assert.IsTrue(store.IsTrusted(root));
+    }
+
+    [TestMethod]
     public void Grant_StoreInsideTheWorkspace_IsRefusedAndWritesNothing()
     {
         using var workspace = TempWorkspace.Create();

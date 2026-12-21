@@ -92,6 +92,38 @@ public sealed class SecretRedactorTests
     }
 
     [TestMethod]
+    public void FromException_MultiLineSecret_LeaksNoFragmentOfFirstLine()
+    {
+        const string pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----";
+        var redactor = new SecretRedactor([pem]);
+
+        var error = redactor.FromException(new InvalidOperationException($"key load failed: {pem}"));
+
+        Assert.AreEqual($"InvalidOperationException: key load failed: {SecretRedactor.Marker}", error.Message);
+        Assert.IsFalse(error.Message.Contains("PRIVATE KEY", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    [DataRow("GITHUB_TOKEN")]
+    [DataRow("db_password")]
+    [DataRow("ConnectionString")]
+    [DataRow("CONNECTION_STRING")]
+    [DataRow("MY_PRIVATE_KEY")]
+    public void IsSecretName_SecretLikeName_IsTrue(string name)
+    {
+        Assert.IsTrue(SecretRedactor.IsSecretName(name));
+    }
+
+    [TestMethod]
+    [DataRow("HOME")]
+    [DataRow("PATH")]
+    [DataRow("EDITOR")]
+    public void IsSecretName_OrdinaryName_IsFalse(string name)
+    {
+        Assert.IsFalse(SecretRedactor.IsSecretName(name));
+    }
+
+    [TestMethod]
     public void FromException_MessageContainingSecret_IsRedacted()
     {
         var redactor = new SecretRedactor([Token]);

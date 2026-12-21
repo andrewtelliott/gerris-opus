@@ -25,7 +25,8 @@ public sealed class SecretRedactor
     /// <summary>Shortest value that is redacted.</summary>
     public const int MinSecretLength = 6;
 
-    private static readonly string[] SecretNameParts = ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "APIKEY", "API_KEY", "PRIVATE_KEY", "CREDENTIAL"];
+    private static readonly string[] SecretNameParts =
+        ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "APIKEY", "API_KEY", "PRIVATE_KEY", "CREDENTIAL", "CONNECTIONSTRING", "CONNECTION_STRING"];
 
     private readonly Regex? _pattern;
 
@@ -85,8 +86,19 @@ public sealed class SecretRedactor
         return error with { Message = message, Details = details };
     }
 
-    /// <summary>The error for an exception, with secrets removed from its message (see <see cref="OperationError.FromException"/>).</summary>
-    public OperationError FromException(Exception exception) => Redact(OperationError.FromException(exception));
+    /// <summary>
+    /// The error for an exception, as <see cref="OperationError.FromException"/> builds it, but with secrets removed from
+    /// the whole message before it is cut to its first line, so a multi-line secret cannot leak a fragment.
+    /// </summary>
+    public OperationError FromException(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        var error = OperationError.FromException(exception);
+        var redacted = Redact(exception.Message);
+        var newline = redacted.AsSpan().IndexOfAny('\r', '\n');
+        var firstLine = newline >= 0 ? redacted[..newline] : redacted;
+        return error with { Message = $"{exception.GetType().Name}: {firstLine}" };
+    }
 
     private static void AddForms(HashSet<string> forms, string secret)
     {
@@ -101,6 +113,14 @@ public sealed class SecretRedactor
         forms.Add(JsonEncodedText.Encode(secret, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString());
     }
 
-    private static bool IsSecretName(string name) =>
-        SecretNameParts.Any(part => name.Contains(part, StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// True when an environment variable name looks like it holds a secret (it contains TOKEN, SECRET, PASSWORD,
+    /// APIKEY, PRIVATE_KEY, CREDENTIAL or CONNECTION STRING, in either spelling, case-insensitively). Shared with the
+    /// launch-configuration slice so both use one list.
+    /// </summary>
+    public static bool IsSecretName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return SecretNameParts.Any(part => name.Contains(part, StringComparison.OrdinalIgnoreCase));
+    }
 }

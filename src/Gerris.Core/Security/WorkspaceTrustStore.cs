@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
@@ -14,19 +15,22 @@ namespace Gerris.Core.Security;
 /// file must not lie inside the workspace (by its own path or by where its links lead), because a workspace able to
 /// write the file could grant itself trust. A missing file means no grants. A corrupt file holds no grants, and an
 /// unreadable one (permission denied, a directory at the path) makes <see cref="IsTrusted"/> false. Every change
-/// re-reads the file under one process-wide gate, so instances sharing a file never lose each other's grants. Saves
-/// are atomic (temporary file, flushed, renamed over the target) and the file is owner-only on Unix. A link at the
-/// store path is replaced, not followed.
+/// holds an exclusive lock file (<c>&lt;store&gt;.lock</c>, never deleted) across its read-modify-write, so processes
+/// sharing a store never lose each other's grants. The lock is released by the OS if its holder dies. If the lock
+/// stays busy for <see cref="LockTimeout"/>, the change fails with <c>timeout</c> and writes nothing. Saves are atomic
+/// (temporary file, flushed, renamed over the target) and the file is owner-only on Unix. A link at the store path is
+/// replaced, not followed.
 /// </remarks>
 public sealed class WorkspaceTrustStore
 {
     /// <summary>Larger files are treated as corrupt, and larger grant lists are refused on save.</summary>
     public const int MaxFileBytes = 256 * 1024;
 
-    private const int FormatVersion = 1;
+    /// <summary>How long a change waits for another holder of the lock file before failing with <c>timeout</c>.</summary>
+    public static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(2);
 
-    // Shared by every instance: they may point at the same file, and a change must not interleave with another's.
-    private static readonly Lock Gate = new();
+    private const int FormatVersion = 1;
+    private const int LockRetryMilliseconds = 25;
 
     public WorkspaceTrustStore(string filePath)
     {
@@ -62,31 +66,65 @@ public sealed class WorkspaceTrustStore
             return OperationResult<Unit>.Failure(ErrorCodes.InvalidArgument, $"The trust store '{FilePath}' lies inside the workspace, so workspace files cannot grant trust.");
         }
 
-        lock (Gate)
+        var locked = AcquireLock();
+        if (!locked.IsSuccess)
         {
-            var loaded = Load();
-            if (!loaded.IsSuccess)
-            {
-                return OperationResult<Unit>.Failure(loaded.Error);
-            }
+            return OperationResult<Unit>.Failure(locked.Error);
+        }
 
-            var roots = loaded.Value;
-            var index = roots.FindIndex(entry => SameRoot(root, entry));
-            if (grant == (index >= 0))
-            {
-                return OperationResult.Success();
-            }
+        using var lockFile = locked.Value;
+        var loaded = Load();
+        if (!loaded.IsSuccess)
+        {
+            return OperationResult<Unit>.Failure(loaded.Error);
+        }
 
-            if (grant)
-            {
-                roots.Add(root.Path.Value);
-            }
-            else
-            {
-                roots.RemoveAt(index);
-            }
+        var roots = loaded.Value;
+        var index = roots.FindIndex(entry => SameRoot(root, entry));
+        if (grant == (index >= 0))
+        {
+            return OperationResult.Success();
+        }
 
-            return Save(roots);
+        if (grant)
+        {
+            roots.Add(root.Path.Value);
+        }
+        else
+        {
+            roots.RemoveAt(index);
+        }
+
+        return Save(roots);
+    }
+
+    /// <summary>
+    /// Opens the lock file with no sharing, so only one process or instance holds it at a time. Busy is retried until
+    /// <see cref="LockTimeout"/>; any other failure is returned at once.
+    /// </summary>
+    private OperationResult<FileStream> AcquireLock()
+    {
+        var lockPath = FilePath + ".lock";
+        var timer = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                return OperationResult.Success(new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, bufferSize: 1));
+            }
+            catch (IOException) when (timer.Elapsed < LockTimeout)
+            {
+                Thread.Sleep(LockRetryMilliseconds);
+            }
+            catch (IOException)
+            {
+                return OperationResult<FileStream>.Failure(ErrorCodes.Timeout, $"The trust store lock '{lockPath}' stayed busy for {LockTimeout.TotalSeconds}s; nothing was changed.");
+            }
+            catch (UnauthorizedAccessException exception)
+            {
+                return OperationResult<FileStream>.Failure(OperationError.FromException(exception));
+            }
         }
     }
 
