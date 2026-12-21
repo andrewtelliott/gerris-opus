@@ -8,8 +8,8 @@ namespace Gerris.Engine;
 
 /// <summary>
 /// The engine's syntax trees: one <see cref="SyntaxSession"/> per open document, shared by the UI and MCP. A session
-/// is created on the first lease, told the single change made since the previous lease (more than one change means
-/// "unknown", which makes the next parse full), and released with <see cref="Release"/> when the document closes. The
+/// is created on the first lease, records every change as it is made (without parsing), and is released with
+/// <see cref="Release"/> when the document closes. Several edits between two leases are therefore one incremental parse. The
 /// grammar store, parser and highlighter are shared by every session and disposed with the service.
 /// </summary>
 public sealed class SyntaxService : IDisposable
@@ -56,14 +56,7 @@ public sealed class SyntaxService : IDisposable
             return Task.FromResult(OperationResult<SyntaxLease>.Failure(acquired.Error));
         }
 
-        var entry = acquired.Value;
-        DocumentChange? change;
-        lock (_gate)
-        {
-            change = entry.TakeChange();
-        }
-
-        return entry.Session.RequestAsync(version, snapshot, change, cancellationToken);
+        return acquired.Value.Session.RequestAsync(version, snapshot, cancellationToken);
     }
 
     /// <summary>Releases the session of a closed document; a later lease of the same document starts a new one.</summary>
@@ -148,51 +141,18 @@ public sealed class SyntaxService : IDisposable
             }
 
             var entry = new Entry(new SyntaxSession(_parser, grammar));
-            entry.Handler = change => Record(entry, change);
+            entry.Handler = change => entry.Session.Record(change, document.Current.Snapshot);
             document.Changed += entry.Handler;
             _entries.Add(document, entry);
             return OperationResult.Success(entry);
         }
     }
 
-    private void Record(Entry entry, DocumentChange change)
-    {
-        lock (_gate)
-        {
-            entry.Record(change);
-        }
-    }
-
-    /// <summary>One document's session and the changes made since its last lease. Guarded by the service's gate.</summary>
+    /// <summary>One document's session and the handler that records its changes into the session.</summary>
     private sealed class Entry(SyntaxSession session)
     {
-        private DocumentChange? _pending;
-        private bool _several;
-
         public SyntaxSession Session { get; } = session;
 
         public Action<DocumentChange> Handler { get; set; } = _ => { };
-
-        public void Record(DocumentChange change)
-        {
-            if (_pending is null && !_several)
-            {
-                _pending = change;
-            }
-            else
-            {
-                _pending = null;
-                _several = true;
-            }
-        }
-
-        /// <summary>The one change since the previous lease, or null when none or several were made (the parse is then full).</summary>
-        public DocumentChange? TakeChange()
-        {
-            var change = _several ? null : _pending;
-            _pending = null;
-            _several = false;
-            return change;
-        }
     }
 }

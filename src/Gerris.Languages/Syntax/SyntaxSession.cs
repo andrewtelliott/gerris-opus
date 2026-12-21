@@ -76,7 +76,56 @@ public sealed class SyntaxSession : IDisposable
     /// is older than the newest requested version, <see cref="ErrorCodes.Cancelled"/> when cancelled or disposed, or the
     /// parse's own failure (e.g. <see cref="ErrorCodes.LimitExceeded"/>) for a version that failed to parse.
     /// </returns>
-    public async Task<OperationResult<SyntaxLease>> RequestAsync(DocumentVersion version, TextSnapshot snapshot, DocumentChange? change, CancellationToken cancellationToken = default)
+    public Task<OperationResult<SyntaxLease>> RequestAsync(DocumentVersion version, TextSnapshot snapshot, DocumentChange? change, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (change is null)
+        {
+            lock (_lock)
+            {
+                BreakChain();
+            }
+        }
+        else
+        {
+            Record(change, snapshot);
+        }
+
+        return RequestAsync(version, snapshot, cancellationToken);
+    }
+
+    /// <summary>
+    /// Records one change made to the document without starting a parse. The change extends the chain of changes since the
+    /// current tree when it starts where the chain ends; otherwise the chain is broken and the next parse is from scratch.
+    /// </summary>
+    /// <param name="change">The change; it must be recorded in order, once per version step.</param>
+    /// <param name="after">The text of <see cref="DocumentChange.NewVersion"/>.</param>
+    public void Record(DocumentChange change, TextSnapshot after)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        ArgumentNullException.ThrowIfNull(after);
+        lock (_lock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_chainBroken && _chain.Count < MaxChainLength && ChainEnd is { } end && change.OldVersion == end)
+            {
+                _chain.Add(new ChainStep(change, after));
+            }
+            else
+            {
+                BreakChain();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Requests a tree of <paramref name="version"/> and completes like <see cref="RequestAsync(DocumentVersion, TextSnapshot, DocumentChange?, CancellationToken)"/>,
+    /// parsing the changes already recorded with <see cref="Record"/>. The chain must lead to <paramref name="version"/>; otherwise the parse is from scratch.
+    /// </summary>
+    /// <param name="version">The version whose text is <paramref name="snapshot"/>.</param>
+    /// <param name="snapshot">The text of that version; it must not be released before the request completes.</param>
+    /// <param name="cancellationToken">Cancels this request only.</param>
+    public async Task<OperationResult<SyntaxLease>> RequestAsync(DocumentVersion version, TextSnapshot snapshot, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (cancellationToken.IsCancellationRequested)
@@ -96,7 +145,7 @@ public sealed class SyntaxSession : IDisposable
 
             if (version.Value > _requested.Value)
             {
-                Schedule(version, snapshot, change);
+                Schedule(version, snapshot);
             }
 
             if (_current is { } current && current.Version.Value >= version.Value)
@@ -135,20 +184,12 @@ public sealed class SyntaxSession : IDisposable
         }
     }
 
-    // Caller holds _lock. A change extends the chain only when it starts where the chain ends; anything else breaks it.
-    private void Schedule(DocumentVersion version, TextSnapshot snapshot, DocumentChange? change)
+    // Caller holds _lock. The chain must lead to the requested version; otherwise the next parse is from scratch.
+    private void Schedule(DocumentVersion version, TextSnapshot snapshot)
     {
-        if (!_chainBroken)
+        if (ChainEnd != version)
         {
-            if (change is null || _chain.Count == MaxChainLength || !Continues(change, version))
-            {
-                _chainBroken = true;
-                _chain.Clear();
-            }
-            else
-            {
-                _chain.Add(new ChainStep(change, snapshot));
-            }
+            BreakChain();
         }
 
         _requested = version;
@@ -163,11 +204,14 @@ public sealed class SyntaxSession : IDisposable
         }
     }
 
-    // Caller holds _lock. True when the change leads from the end of the chain (or the current tree) to the requested version.
-    private bool Continues(DocumentChange change, DocumentVersion version)
+    // Caller holds _lock. The version the chain leads to: the last recorded change, else the current tree's version.
+    private DocumentVersion? ChainEnd => _chain.Count > 0 ? _chain[^1].Change.NewVersion : _current?.Version;
+
+    // Caller holds _lock. Drops the chain; the next parse is from scratch until a publish or a new chain from the current tree.
+    private void BreakChain()
     {
-        var last = _chain.Count > 0 ? _chain[^1].Change.NewVersion : _current?.Version;
-        return last is { } from && change.OldVersion == from && change.NewVersion == version;
+        _chainBroken = true;
+        _chain.Clear();
     }
 
     // Caller holds _lock and no parse is in flight.
@@ -250,7 +294,8 @@ public sealed class SyntaxSession : IDisposable
         var previous = _current;
         var shared = new SharedSyntaxTree(result.Value, version);
         _current = shared;
-        _chain.Clear();
+        // Steps up to the published tree are now in it; later recorded steps still lead from it.
+        _chain.RemoveAll(step => step.Change.NewVersion.Value <= version.Value);
         _chainBroken = false;
         _requestedText = null;
         _failure = null;

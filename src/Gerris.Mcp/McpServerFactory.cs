@@ -4,33 +4,41 @@ using ModelContextProtocol.Server;
 
 namespace Gerris.Mcp;
 
-/// <summary>Serves one <see cref="McpSession"/> over a pair of streams with the official MCP SDK (stdio, pipes or in-memory).</summary>
+/// <summary>Serves one <see cref="McpSession"/> with the official MCP SDK (stdio, pipes, in-memory or HTTP).</summary>
 public static class McpServerFactory
 {
     /// <summary>
-    /// Creates a server that answers <c>tools/list</c> with the session's tools and routes <c>tools/call</c> through
-    /// <paramref name="registry"/>. The caller starts it with <see cref="McpServer.RunAsync"/>.
+    /// Sets the server identity and tool handlers: <c>tools/list</c> answers with the session's tools and
+    /// <c>tools/call</c> routes through <paramref name="registry"/>. Both stream and HTTP hosts use this.
     /// </summary>
-    /// <param name="input">Stream carrying client requests to the server.</param>
+    public static void Configure(McpServerOptions options, McpSession session, McpToolRegistry registry)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(registry);
+
+        options.ServerInfo = new Implementation { Name = "gerris", Version = typeof(McpServerFactory).Assembly.GetName().Version?.ToString() ?? "0.0.0" };
+        options.Capabilities = new ServerCapabilities { Tools = new ToolsCapability() };
+        options.Handlers = new McpServerHandlers
+        {
+            ListToolsHandler = (_, _) => ValueTask.FromResult(new ListToolsResult { Tools = registry.ListTools(session) }),
+            CallToolHandler = (request, cancellationToken) => registry.Call(
+                session, request.Params!.Name, request.Params.Arguments, cancellationToken),
+        };
+    }
+
+    /// <summary>
+    /// Creates a server that answers over a pair of streams. The caller starts it with <see cref="McpServer.RunAsync"/>.
+    /// </summary>
+    /// <param name="input">Stream carrying client requests to the server; a line longer than 16 MiB fails the read with an <see cref="IOException"/>.</param>
     /// <param name="output">Stream carrying server responses to the client.</param>
     public static McpServer Create(McpSession session, McpToolRegistry registry, Stream input, Stream output)
     {
-        ArgumentNullException.ThrowIfNull(session);
-        ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
 
-        var options = new McpServerOptions
-        {
-            ServerInfo = new Implementation { Name = "gerris", Version = typeof(McpServerFactory).Assembly.GetName().Version?.ToString() ?? "0.0.0" },
-            Capabilities = new ServerCapabilities { Tools = new ToolsCapability() },
-            Handlers = new McpServerHandlers
-            {
-                ListToolsHandler = (_, _) => ValueTask.FromResult(new ListToolsResult { Tools = registry.ListTools(session) }),
-                CallToolHandler = (request, cancellationToken) => registry.Call(
-                    session, request.Params!.Name, request.Params.Arguments, cancellationToken),
-            },
-        };
-        return McpServer.Create(new StreamServerTransport(input, output, "gerris"), options);
+        var options = new McpServerOptions();
+        Configure(options, session, registry);
+        return McpServer.Create(new StreamServerTransport(new LineLimitStream(input), output, "gerris"), options);
     }
 }

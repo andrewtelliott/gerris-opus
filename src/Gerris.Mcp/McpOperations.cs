@@ -23,7 +23,7 @@ public enum McpOperationState
 }
 
 /// <summary>Snapshot of one operation at the moment it was read. <see cref="Result"/> is null unless the operation ended with one.</summary>
-public sealed record McpOperationStatus(string Id, McpOperationState State, CallToolResult? Result);
+public sealed record McpOperationStatus(string Id, string Tool, McpOperationState State, CallToolResult? Result);
 
 /// <summary>
 /// Registry of long-running tool calls. <see cref="Start"/> runs the work in the background and returns an ID; the
@@ -81,16 +81,19 @@ public sealed class McpOperations : IDisposable
     /// operation's cancellation token; a throw ends the operation as <see cref="McpOperationState.Failed"/>.
     /// </summary>
     /// <remarks>
+    /// <paramref name="tool"/> is the tool that started the work; <see cref="McpOperationStatus.Tool"/> reports it so a
+    /// caller can check the tool's permission before it cancels or reads the operation.
     /// The result is bounded: text over <see cref="McpPaging.MaxPageBytes"/> ends the operation as a
     /// <c>limit_exceeded</c> tool error instead of retaining it.
     /// </remarks>
     /// <returns><c>limit_exceeded</c> when <see cref="MaxOperations"/> operations are running; <c>invalid_state</c> after <see cref="Dispose"/>.</returns>
-    public OperationResult<string> Start(string owner, Func<CancellationToken, Task<CallToolResult>> work)
+    public OperationResult<string> Start(string owner, string tool, Func<CancellationToken, Task<CallToolResult>> work)
     {
         ArgumentException.ThrowIfNullOrEmpty(owner);
+        ArgumentException.ThrowIfNullOrEmpty(tool);
         ArgumentNullException.ThrowIfNull(work);
         var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(IdBytes));
-        var entry = new Entry(owner);
+        var entry = new Entry(owner, tool);
         lock (_gate)
         {
             if (_disposed)
@@ -332,11 +335,13 @@ public sealed class McpOperations : IDisposable
     private static OperationResult<McpOperationStatus> NotFound() =>
         OperationResult<McpOperationStatus>.Failure(ErrorCodes.NotFound, "No operation with that ID exists for this caller.");
 
-    private static McpOperationStatus Snapshot(string id, Entry entry) => new(id, entry.State, entry.Result);
+    private static McpOperationStatus Snapshot(string id, Entry entry) => new(id, entry.Tool, entry.State, entry.Result);
 
-    private sealed class Entry(string owner)
+    private sealed class Entry(string owner, string tool)
     {
         public string Owner { get; } = owner;
+
+        public string Tool { get; } = tool;
 
         /// <summary>
         /// Never disposed: cancellation is signalled outside the lock, so it can race the work's completion. The source

@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Gerris.Core.Results;
+using Gerris.Core.Security;
 using Gerris.Engine;
 using Gerris.TestKit;
 using ModelContextProtocol;
@@ -33,29 +35,89 @@ public sealed class McpToolRegistryTests
     }
 
     [TestMethod]
+    public async Task Call_HandlerEchoesConfiguredSecret_OutputHasMarkerInTextAndStructuredContent()
+    {
+        const string secret = "tok-7f3c9a1e52";
+        using var temp = TempWorkspace.Create();
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Full));
+        var failing = McpToolAdapters.Sync(_ => McpResults.Failure(new OperationError(
+            ErrorCodes.InvalidState,
+            $"bad credential {secret}",
+            new Dictionary<string, string> { ["detail"] = secret })));
+        var registry = McpToolRegistry.Create(
+            [new McpToolRegistration("get_workspace", ObjectSchema, failing)],
+            new SecretRedactor([secret]));
+
+        var result = await registry.Call(session, "get_workspace", null, CancellationToken.None);
+
+        var text = result.Content.OfType<TextContentBlock>().Single().Text;
+        Assert.DoesNotContain(secret, text);
+        Assert.Contains(new string('*', secret.Length), text);
+        Assert.IsFalse(result.StructuredContent?.GetRawText().Contains(secret, StringComparison.Ordinal) ?? false);
+    }
+
+    [TestMethod]
+    public async Task Call_StructuredNumberEqualsSecretDigits_JsonStaysValidAndNumberKept()
+    {
+        const string secret = "100000";
+        using var temp = TempWorkspace.Create();
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Full));
+        var structured = McpToolAdapters.Sync(_ => new CallToolResult
+        {
+            Content = [new TextContentBlock { Text = "ok" }],
+            StructuredContent = JsonDocument.Parse("""{"count":100000,"note":"n 100000"}""").RootElement.Clone(),
+        });
+        var registry = McpToolRegistry.Create(
+            [new McpToolRegistration("get_workspace", ObjectSchema, structured)],
+            new SecretRedactor([secret]));
+
+        var result = await registry.Call(session, "get_workspace", null, CancellationToken.None);
+
+        var value = result.StructuredContent!.Value;
+        Assert.AreEqual(100000, value.GetProperty("count").GetInt32());
+        Assert.AreEqual("n ******", value.GetProperty("note").GetString());
+    }
+
+    [TestMethod]
+    public async Task Call_ReadDocumentTextHoldsSecret_MaskKeepsEveryOffset()
+    {
+        const string secret = "tok-7f3c9a1e52";
+        const string original = "head tok-7f3c9a1e52 middle tail";
+        using var temp = TempWorkspace.Create();
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Full));
+        var read = McpToolAdapters.Sync(_ => new CallToolResult { Content = [new TextContentBlock { Text = original }] });
+        var registry = McpToolRegistry.Create(
+            [new McpToolRegistration("get_workspace", ObjectSchema, read)],
+            new SecretRedactor([secret]));
+
+        var result = await registry.Call(session, "get_workspace", null, CancellationToken.None);
+
+        var text = result.Content.OfType<TextContentBlock>().Single().Text;
+        Assert.AreEqual(original.Length, text.Length);
+        Assert.AreEqual(original.IndexOf("tail", StringComparison.Ordinal), text.IndexOf("tail", StringComparison.Ordinal));
+        Assert.DoesNotContain(secret, text);
+    }
+
+    [TestMethod]
     public void ListTools_ReadOnlyProfile_ListsOnlyReadTools()
     {
         using var temp = TempWorkspace.Create();
         using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
         var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.ReadOnly));
 
-        var names = McpToolTable.CreateRegistry().ListTools(session).Select(tool => tool.Name).ToArray();
+        var registry = McpToolTable.CreateRegistry();
+        var full = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Full));
 
-        CollectionAssert.AreEqual(
-            new[]
-            {
-                "get_workspace",
-                "read_document",
-                "open_document",
-                "close_document",
-                "list_open_documents",
-                "get_document_info",
-                "read_document_range",
-                "get_document_version",
-                "get_unsaved_changes",
-                "get_document_diff",
-            },
-            names);
+        var names = registry.ListTools(session).Select(tool => tool.Name).ToArray();
+
+        // Exactly the registered tools that need no scope beyond Read; the scopes themselves are pinned by McpToolCatalogTests.
+        var expected = registry.ListTools(full).Select(tool => tool.Name).Where(name => McpToolCatalog.Find(name)!.RequiredScopes == McpScopes.Read).ToArray();
+        CollectionAssert.AreEqual(expected, names);
+        CollectionAssert.Contains(names, "read_document");
+        CollectionAssert.DoesNotContain(names, "apply_edits");
     }
 
     [TestMethod]

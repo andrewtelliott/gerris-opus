@@ -12,11 +12,29 @@ public sealed class McpOperationsTests
     private static readonly Regex Id32 = new("^[0-9A-F]{32}$", RegexOptions.CultureInvariant);
 
     [TestMethod]
+    public void Poll_StartedWithTool_StatusReportsThatTool()
+    {
+        var operations = new McpOperations(new FakeTimeProvider(), Retention);
+
+        var started = operations.Start("owner", "start_debugging", _ => Task.FromResult(Payload(1)));
+
+        Assert.AreEqual("start_debugging", operations.Poll("owner", started.Value).Value.Tool);
+    }
+
+    [TestMethod]
+    public void Start_EmptyTool_Throws()
+    {
+        var operations = new McpOperations(new FakeTimeProvider(), Retention);
+
+        Assert.ThrowsExactly<ArgumentException>(() => operations.Start("owner", "", _ => Task.FromResult(Payload(1))));
+    }
+
+    [TestMethod]
     public async Task Start_CompletedWork_ReturnsIdAndPollReportsResult()
     {
         var operations = new McpOperations(new FakeTimeProvider(), Retention);
 
-        var started = operations.Start("owner", _ => Task.FromResult(Payload(7)));
+        var started = operations.Start("owner", "test_tool", _ => Task.FromResult(Payload(7)));
         var waited = await operations.WaitAsync("owner", started.Value, Guard());
 
         Assert.IsTrue(started.IsSuccess);
@@ -32,7 +50,7 @@ public sealed class McpOperationsTests
     {
         var operations = new McpOperations(new FakeTimeProvider(), Retention);
         var gate = new TaskCompletionSource<CallToolResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var id = operations.Start("owner", ct => gate.Task.WaitAsync(ct)).Value;
+        var id = operations.Start("owner", "test_tool", ct => gate.Task.WaitAsync(ct)).Value;
 
         var running = operations.Poll("owner", id);
         gate.SetResult(Payload(1));
@@ -48,7 +66,7 @@ public sealed class McpOperationsTests
     {
         var operations = new McpOperations(new FakeTimeProvider(), Retention);
         var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var id = operations.Start("owner", async ct =>
+        var id = operations.Start("owner", "test_tool", async ct =>
         {
             observed.SetResult();
             await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(false);
@@ -68,7 +86,7 @@ public sealed class McpOperationsTests
     public async Task Cancel_CompletedWork_LeavesCompletedState()
     {
         var operations = new McpOperations(new FakeTimeProvider(), Retention);
-        var id = operations.Start("owner", _ => Task.FromResult(Payload(2))).Value;
+        var id = operations.Start("owner", "test_tool", _ => Task.FromResult(Payload(2))).Value;
         await operations.WaitAsync("owner", id, Guard());
 
         var cancelled = operations.Cancel("owner", id);
@@ -82,7 +100,7 @@ public sealed class McpOperationsTests
     {
         var time = new FakeTimeProvider();
         var operations = new McpOperations(time, Retention);
-        var id = operations.Start("owner", _ => Task.FromResult(Payload(3))).Value;
+        var id = operations.Start("owner", "test_tool", _ => Task.FromResult(Payload(3))).Value;
         await operations.WaitAsync("owner", id, Guard());
 
         time.Advance(Retention - TimeSpan.FromSeconds(1));
@@ -101,7 +119,7 @@ public sealed class McpOperationsTests
         var time = new FakeTimeProvider();
         var operations = new McpOperations(time, Retention);
         var gate = new TaskCompletionSource<CallToolResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var id = operations.Start("owner", ct => gate.Task.WaitAsync(ct)).Value;
+        var id = operations.Start("owner", "test_tool", ct => gate.Task.WaitAsync(ct)).Value;
 
         time.Advance(TimeSpan.FromDays(1));
         var stillRunning = operations.Poll("owner", id);
@@ -117,7 +135,7 @@ public sealed class McpOperationsTests
     {
         var operations = new McpOperations(new FakeTimeProvider(), Retention);
         var gate = new TaskCompletionSource<CallToolResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var id = operations.Start("owner", ct => gate.Task.WaitAsync(ct)).Value;
+        var id = operations.Start("owner", "test_tool", ct => gate.Task.WaitAsync(ct)).Value;
 
         var poll = operations.Poll("intruder", id);
         var cancel = operations.Cancel("intruder", id);
@@ -135,7 +153,7 @@ public sealed class McpOperationsTests
     public async Task Start_ThrowingWork_BecomesFailedWithSafeError()
     {
         var operations = new McpOperations(new FakeTimeProvider(), Retention);
-        var id = operations.Start("owner", _ => throw new InvalidOperationException("boom")).Value;
+        var id = operations.Start("owner", "test_tool", _ => throw new InvalidOperationException("boom")).Value;
 
         var failed = await operations.WaitAsync("owner", id, Guard());
 
@@ -154,10 +172,10 @@ public sealed class McpOperationsTests
         var gate = new TaskCompletionSource<CallToolResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         for (var i = 0; i < McpOperations.MaxOperations; i++)
         {
-            operations.Start("owner", ct => gate.Task.WaitAsync(ct));
+            operations.Start("owner", "test_tool", ct => gate.Task.WaitAsync(ct));
         }
 
-        var rejected = operations.Start("owner", ct => gate.Task.WaitAsync(ct));
+        var rejected = operations.Start("owner", "test_tool", ct => gate.Task.WaitAsync(ct));
         gate.SetResult(Payload(6));
 
         Assert.IsFalse(rejected.IsSuccess);
@@ -169,8 +187,8 @@ public sealed class McpOperationsTests
     {
         var operations = new McpOperations(new FakeTimeProvider(), Retention);
 
-        var first = operations.Start("owner", _ => Task.FromResult(Payload(8))).Value;
-        var second = operations.Start("owner", _ => Task.FromResult(Payload(9))).Value;
+        var first = operations.Start("owner", "test_tool", _ => Task.FromResult(Payload(8))).Value;
+        var second = operations.Start("owner", "test_tool", _ => Task.FromResult(Payload(9))).Value;
 
         Assert.AreNotEqual(first, second);
     }
@@ -183,12 +201,12 @@ public sealed class McpOperationsTests
         var ids = new List<string>();
         for (var i = 0; i < McpOperations.MaxOperations; i++)
         {
-            ids.Add(operations.Start("owner", _ => Task.FromResult(Payload(i))).Value);
+            ids.Add(operations.Start("owner", "test_tool", _ => Task.FromResult(Payload(i))).Value);
             await operations.WaitAsync("owner", ids[^1], Guard());
             time.Advance(TimeSpan.FromSeconds(1));
         }
 
-        var started = operations.Start("owner", _ => Task.FromResult(Payload(-1)));
+        var started = operations.Start("owner", "test_tool", _ => Task.FromResult(Payload(-1)));
 
         Assert.IsTrue(started.IsSuccess);
         Assert.AreEqual(ErrorCodes.NotFound, operations.Poll("owner", ids[0]).Error!.Code);
@@ -201,7 +219,7 @@ public sealed class McpOperationsTests
         var operations = new McpOperations(new FakeTimeProvider(), Retention);
         var reentered = new TaskCompletionSource<McpOperationState>(TaskCreationOptions.RunContinuationsAsynchronously);
         var id = string.Empty;
-        var started = operations.Start("owner", ct =>
+        var started = operations.Start("owner", "test_tool", ct =>
         {
             ct.Register(() => reentered.SetResult(operations.Poll("owner", id).Value.State));
             return new TaskCompletionSource<CallToolResult>().Task.WaitAsync(ct);
@@ -210,8 +228,11 @@ public sealed class McpOperationsTests
 
         // Run Cancel off the test thread: a deadlock would otherwise hang the test instead of failing it.
         await Task.Run(() => operations.Cancel("owner", id)).WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.AreEqual(McpOperationState.Running, await reentered.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        // Callbacks run last-registered first, so the work may already have ended when this one polls: both states are right.
+        var seen = await reentered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.IsTrue(seen is McpOperationState.Running or McpOperationState.Cancelled, $"Polled {seen}.");
         await operations.WaitAsync("owner", id, Guard());
+        Assert.AreEqual(McpOperationState.Cancelled, operations.Poll("owner", id).Value.State);
     }
 
     [TestMethod]
@@ -220,12 +241,12 @@ public sealed class McpOperationsTests
         var operations = new McpOperations(new FakeTimeProvider(), Retention);
         var gate = new TaskCompletionSource<CallToolResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var mine = operations.Start("alice", ct =>
+        var mine = operations.Start("alice", "test_tool", ct =>
         {
             ct.Register(() => cancelled.SetResult());
             return gate.Task.WaitAsync(ct);
         }).Value;
-        var theirs = operations.Start("bob", ct => gate.Task.WaitAsync(ct)).Value;
+        var theirs = operations.Start("bob", "test_tool", ct => gate.Task.WaitAsync(ct)).Value;
 
         operations.CancelOwner("alice");
 
@@ -241,7 +262,7 @@ public sealed class McpOperationsTests
         var operations = new McpOperations(new FakeTimeProvider(), Retention);
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var gate = new TaskCompletionSource<CallToolResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        operations.Start("owner", ct =>
+        operations.Start("owner", "test_tool", ct =>
         {
             ct.Register(() => cancelled.SetResult());
             return gate.Task.WaitAsync(ct);
@@ -250,7 +271,7 @@ public sealed class McpOperationsTests
         operations.Dispose();
 
         await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var rejected = operations.Start("owner", _ => Task.FromResult(Payload(2)));
+        var rejected = operations.Start("owner", "test_tool", _ => Task.FromResult(Payload(2)));
         Assert.AreEqual(ErrorCodes.InvalidState, rejected.Error!.Code);
     }
 
@@ -259,7 +280,7 @@ public sealed class McpOperationsTests
     {
         var operations = new McpOperations(new FakeTimeProvider(), Retention);
         var oversized = new PagedItem(1, new string('x', McpPaging.MaxPageBytes));
-        var id = operations.Start("owner", _ => Task.FromResult(McpResults.Success(oversized, McpPagingTestJson.Default.PagedItem))).Value;
+        var id = operations.Start("owner", "test_tool", _ => Task.FromResult(McpResults.Success(oversized, McpPagingTestJson.Default.PagedItem))).Value;
 
         var status = await operations.WaitAsync("owner", id, Guard());
 
