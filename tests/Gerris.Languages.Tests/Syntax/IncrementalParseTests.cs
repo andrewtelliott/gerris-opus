@@ -16,10 +16,12 @@ namespace Gerris.Languages.Tests.Syntax;
 public sealed class IncrementalParseTests
 {
     private const int BatchesPerSeed = 60;
+    private const int ChainsPerSeed = 40;
 
     private static readonly string[] CSharpFragments =
     [
         " ", "\n", "\r\n", "    ", "x", "value", "42", ";", ",", "{", "}", "(", ")", "\"", "// note 😀\n", "/* gap */",
+        "// lone\rCR 😀\r", "\r",
         "\"text 😀\"", "int count = 1;\n", "public void Added() { }\r\n", "class Extra { }\n",
     ];
 
@@ -188,7 +190,7 @@ public sealed class IncrementalParseTests
         var copy = original.CopyNative();
         using var edited = NewTree(copy, newText);
 
-        var error = SyntaxParser.ApplyEdits(copy, text, change.Edits, newText.Length);
+        var error = SyntaxParser.ApplyEdits(copy, original.Snapshot, change.Edits, newText.Length);
 
         Assert.IsNull(error);
         Assert.IsFalse(fresh.Root.HasError, fresh.Root.Expression);
@@ -299,6 +301,54 @@ public sealed class IncrementalParseTests
         finally
         {
             tree.Dispose();
+        }
+    }
+
+    [TestMethod]
+    [DataRow("greeter.cs", "c-sharp", 6606)]
+    [DataRow("greeter.cs", "c-sharp", 7707)]
+    [DataRow("settings.json", "json", 8808)]
+    public async Task ReparseAsync_RandomEditChains_YieldTheTreeOfAFreshParseAfterEachChainInOneNativeParse(string fixture, string grammarId, int seed)
+    {
+        var parser = new SyntaxParser(new GrammarStore());
+        var document = new Document(TextBuffer.FromText(Fixture(fixture)), DocumentFormat.Default);
+        var fragments = grammarId == "json" ? JsonFragments : CSharpFragments;
+        var random = new Random(seed);
+        var tree = (await parser.ParseAsync(grammarId, document.Snapshot, TestContext.CancellationToken)).Value;
+        try
+        {
+            for (var round = 0; round < ChainsPerSeed; round++)
+            {
+                // Each chain is 2 to 5 batches applied without a reparse in between, then one reparse for all of them.
+                var steps = new List<SyntaxChangeStep>();
+                for (var batch = random.Next(2, 6); batch > 0; batch--)
+                {
+                    var before = document.Snapshot;
+                    var edits = RandomBatch(random, before.GetText(), fragments);
+                    steps.Add(new SyntaxChangeStep(document.ApplyEdits(document.Version, edits).Value, before));
+                }
+
+                tree = await ReparseChainAndCompare(parser, tree, steps, document.Snapshot, $"seed {seed}, chain {round}");
+            }
+        }
+        finally
+        {
+            tree.Dispose();
+        }
+    }
+
+    /// <summary>Reparses a chain in one native parse, checks the result against a fresh parse of <paramref name="snapshot"/> and disposes <paramref name="previous"/>.</summary>
+    private async Task<SyntaxTree> ReparseChainAndCompare(SyntaxParser parser, SyntaxTree previous, IReadOnlyList<SyntaxChangeStep> steps, TextSnapshot snapshot, string context)
+    {
+        using (previous)
+        {
+            var parsesBefore = parser.NativeParseCount;
+            var incremental = (await parser.ReparseAsync(previous, steps, snapshot, TestContext.CancellationToken)).Value;
+            Assert.AreEqual(parsesBefore + 1, parser.NativeParseCount, $"{context}: a chain costs one native parse.");
+            using var fresh = (await parser.ParseAsync(previous.GrammarId, snapshot, TestContext.CancellationToken)).Value;
+            Assert.AreEqual(fresh.Root.Expression, incremental.Root.Expression, context);
+            Assert.AreEqual(Layout(fresh.Root), Layout(incremental.Root), context);
+            return incremental;
         }
     }
 

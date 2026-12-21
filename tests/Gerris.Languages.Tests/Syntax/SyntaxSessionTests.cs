@@ -180,6 +180,8 @@ public sealed class SyntaxSessionTests
 
         Assert.AreEqual(fresh.Root.ToString(), lease.Tree.Root.ToString());
         Assert.AreEqual(1, session.FullParseCount);
+        // The initial parse, the superseded parse that was already running, and one native parse for all ten edits.
+        Assert.AreEqual(3, session.NativeParseCount);
     }
 
     [TestMethod]

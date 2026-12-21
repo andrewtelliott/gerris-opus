@@ -57,6 +57,9 @@ public sealed class SyntaxSession : IDisposable
     /// <summary>Test observation: the number of parses that started from scratch rather than from the current tree.</summary>
     internal int FullParseCount { get; private set; }
 
+    /// <summary>Test observation: the number of native parses started, from scratch or incremental, by this session's parser.</summary>
+    internal int NativeParseCount => _parser.NativeParseCount;
+
     /// <summary>
     /// Requests a tree of <paramref name="version"/> and completes with a lease of the first published tree whose version is at
     /// least <paramref name="version"/>. Completes immediately when the current tree already qualifies.
@@ -173,7 +176,6 @@ public sealed class SyntaxSession : IDisposable
         var version = _requested;
         var cancellation = new CancellationTokenSource();
         _inFlight = cancellation;
-        ChainStep[]? chain = null;
         Task<OperationResult<SyntaxTree>> first;
         if (_chainBroken || _current is null)
         {
@@ -183,27 +185,31 @@ public sealed class SyntaxSession : IDisposable
         else
         {
             // The chain is never empty here: every request after the current tree adds a step unless the chain is broken.
-            // The first reparse copies the current tree before this method returns, so the tree cannot be disposed under it.
-            chain = _chain.ToArray();
-            first = _parser.ReparseAsync(_current.Tree, chain[0].Change, chain[0].Text, cancellation.Token);
+            // The reparse copies the current tree before it returns, so the tree cannot be disposed under it.
+            first = _parser.ReparseAsync(_current.Tree, ChainSteps(_current.Tree), _requestedText!, cancellation.Token);
         }
 
         // Task.Run keeps the completion off the caller: an already finished parse would otherwise complete inline, under _lock.
-        _ = Task.Run(() => FinishAsync(first, chain, version, cancellation));
+        _ = Task.Run(() => FinishAsync(first, version, cancellation));
     }
 
-    private async Task FinishAsync(Task<OperationResult<SyntaxTree>> first, ChainStep[]? chain, DocumentVersion version, CancellationTokenSource cancellation)
+    // Caller holds _lock. Step i starts from the text before it: the current tree's text for the first step, else the previous step's text.
+    private SyntaxChangeStep[] ChainSteps(SyntaxTree current)
     {
-        var result = await first.ConfigureAwait(false);
-        for (var i = 1; chain is not null && i < chain.Length && result.IsSuccess; i++)
+        var steps = new SyntaxChangeStep[_chain.Count];
+        var before = current.Snapshot;
+        for (var i = 0; i < steps.Length; i++)
         {
-            // Each reparse copies its previous tree before it returns, so that tree is disposed at once.
-            var previous = result.Value;
-            var next = _parser.ReparseAsync(previous, chain[i].Change, chain[i].Text, cancellation.Token);
-            previous.Dispose();
-            result = await next.ConfigureAwait(false);
+            steps[i] = new SyntaxChangeStep(_chain[i].Change, before);
+            before = _chain[i].Text;
         }
 
+        return steps;
+    }
+
+    private async Task FinishAsync(Task<OperationResult<SyntaxTree>> first, DocumentVersion version, CancellationTokenSource cancellation)
+    {
+        var result = await first.ConfigureAwait(false);
         if (_completionGate is not null)
         {
             await _completionGate(version, result).ConfigureAwait(false);
