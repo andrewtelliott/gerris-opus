@@ -8,5 +8,22 @@ public static class McpToolTable
 {
     /// <summary>Builds the registry of every implemented tool.</summary>
     public static McpToolRegistry CreateRegistry() =>
-        McpToolRegistry.Create([.. WorkspaceTools.Registrations, .. DocumentTools.Registrations]);
+        McpToolRegistry.Create(
+        [
+            .. WorkspaceTools.Registrations,
+            .. TreeTools.Registrations,
+            .. FileCreationTools.Registrations,
+            .. FileMutationTools.Registrations,
+            .. DocumentTools.Registrations,
+            .. DocumentLifecycleTools.Registrations,
+            .. DocumentReadTools.Registrations,
+            .. DocumentEditTools.Registrations,
+            .. DocumentPersistenceTools.Registrations,
+            .. DocumentDiffTools.Registrations,
+            .. SearchTools.Registrations,
+            .. ReplaceTools.Registrations,
+            .. TransactionTools.Registrations,
+            .. GitTools.Registrations,
+            .. SyntaxTools.Registrations,
+        ]);
 }

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
@@ -36,7 +37,7 @@ public sealed record WorkspaceDescription(string WorkspaceId, string Root);
 /// forgotten id is <c>not_found</c>.
 /// </para>
 /// </remarks>
-public sealed class McpSession
+public sealed class McpSession : IDisposable
 {
     /// <summary>Upper bound on remembered workspace ids; bounds memory when an agent keeps reopening workspaces.</summary>
     public const int MaxIssuedIds = 64;
@@ -44,6 +45,7 @@ public sealed class McpSession
     private readonly GerrisEngine _engine;
     private readonly string _authorizedKey;
     private readonly Lock _gate = new();
+    private readonly McpTransactions _transactions = new();
     // Ids only: a remembered id names a workspace that may be closed, so it must not keep that workspace alive.
     private readonly HashSet<string> _issued = new(StringComparer.Ordinal);
     private readonly Queue<string> _issueOrder = new();
@@ -71,8 +73,17 @@ public sealed class McpSession
     /// <summary>The profile this session was opened with.</summary>
     public McpProfile Profile { get; }
 
+    /// <summary>The engine this session serves; the tool handlers use its shared services (the same instances as the UI).</summary>
+    internal GerrisEngine Engine => _engine;
+
     /// <summary>The scopes granted by <see cref="Profile"/>.</summary>
     public McpScopes Scopes { get; }
+
+    /// <summary>The edit transactions this session has open (G-277); released by <see cref="Dispose"/>.</summary>
+    internal McpTransactions Transactions => _transactions;
+
+    /// <summary>Ends the session: every transaction it still holds is rolled back and released.</summary>
+    public void Dispose() => _transactions.Dispose();
 
     /// <summary>Describes the current workspace and issues (or reissues) its id to this session.</summary>
     /// <returns><c>invalid_state</c> when no workspace is open; <c>permission_denied</c> when its root is not authorized.</returns>
@@ -102,6 +113,9 @@ public sealed class McpSession
         }
     }
 
+    /// <summary>The id of the language <paramref name="path"/> is recognised as; <c>plaintext</c> when no definition matches.</summary>
+    public string LanguageIdOf(string path) => _engine.Languages.Detect(path).Id;
+
     /// <summary>Resolves an id this session issued to the workspace it names, after the checks in the class remarks.</summary>
     public OperationResult<Workspace> Resolve(string workspaceId)
     {
@@ -125,6 +139,57 @@ public sealed class McpSession
             }
 
             return IsAuthorized(live) ? OperationResult<Workspace>.Success(live) : Forbidden<Workspace>(live);
+        }
+    }
+
+    /// <summary>
+    /// Opens the authorized root as the engine's current workspace (the same instance the desktop UI sees), or returns it
+    /// when it is already open. Any other root is <c>permission_denied</c>, before anything is opened.
+    /// </summary>
+    /// <returns>
+    /// <c>invalid_state</c> when a different root is open (close it first); <c>not_found</c> when the root does not exist.
+    /// </returns>
+    public OperationResult<WorkspaceDescription> OpenWorkspace(string root)
+    {
+        var requested = WorkspaceRoot.Open(root);
+        if (!requested.IsSuccess)
+        {
+            return OperationResult<WorkspaceDescription>.Failure(requested.Error);
+        }
+
+        if (_engine.PathRules.Key(requested.Value.Path) != _authorizedKey)
+        {
+            return OperationResult<WorkspaceDescription>.Failure(ErrorCodes.PermissionDenied,
+                "Only this session's authorized root may be opened.",
+                new Dictionary<string, string> { ["root"] = requested.Value.Path.Value });
+        }
+
+        var opened = _engine.Workspaces.Open(requested.Value.Path.Value, watch: true);
+        return opened.IsSuccess ? GetWorkspace() : OperationResult<WorkspaceDescription>.Failure(opened.Error);
+    }
+
+    /// <summary>
+    /// Closes the workspace that <paramref name="workspaceId"/> names. <paramref name="whenDirty"/> decides unsaved
+    /// documents exactly as <see cref="WorkspaceService.Close"/> does (<c>Reject</c> refuses with <c>invalid_state</c>).
+    /// </summary>
+    public OperationResult<Unit> CloseWorkspace(string workspaceId, DirtyClosePolicy whenDirty)
+    {
+        var named = Resolve(workspaceId);
+        if (!named.IsSuccess)
+        {
+            return OperationResult<Unit>.Failure(named.Error);
+        }
+
+        lock (_gate)
+        {
+            // Re-checked under the gate: the id must still name the current workspace when the close happens.
+            if (!ReferenceEquals(_engine.Workspaces.Current, named.Value))
+            {
+                return OperationResult<Unit>.Failure(ErrorCodes.InvalidState, "The workspace changed before it could be closed.",
+                    new Dictionary<string, string> { ["reason"] = "stale_workspace" });
+            }
+
+            return _engine.Workspaces.Close(whenDirty);
         }
     }
 

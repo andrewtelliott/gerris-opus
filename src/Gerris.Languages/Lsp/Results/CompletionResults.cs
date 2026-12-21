@@ -34,7 +34,8 @@ internal sealed record CompletionItemResult(
     IReadOnlyList<string> CommitCharacters,
     bool Deprecated,
     IReadOnlyList<int> Tags,
-    JsonElement? Data);
+    JsonElement? Data,
+    JsonElement Raw);
 
 /// <summary>A normalized completion list. <see cref="DroppedItems"/> counts malformed or over-limit items.</summary>
 internal sealed record CompletionResult(IReadOnlyList<CompletionItemResult> Items, bool IsIncomplete, int DroppedItems);
@@ -150,6 +151,15 @@ internal static class CompletionResults
             ref dropped);
         return new CompletionResult(list, isIncomplete, dropped);
     }
+
+    /// <summary>
+    /// Normalizes one CompletionItem, the response to <c>completionItem/resolve</c> (LSP 3.17 §3.15). No list defaults
+    /// apply. A malformed item fails with <see cref="ErrorCodes.ProviderFailure"/>.
+    /// </summary>
+    public static OperationResult<CompletionItemResult> NormalizeItem(JsonElement item) =>
+        TryItem(item, new ItemDefaults(null, PlainTextFormat), out var result)
+            ? OperationResult<CompletionItemResult>.Success(result)
+            : LspJson.Malformed<CompletionItemResult>("CompletionItem");
 
     private static bool TryItemDefaults(JsonElement element, out ItemDefaults defaults)
     {
@@ -267,7 +277,8 @@ internal static class CompletionResults
             commitCharacters,
             deprecated ?? false,
             tags,
-            data);
+            data,
+            element.Clone());
         return true;
     }
 

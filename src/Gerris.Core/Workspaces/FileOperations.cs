@@ -125,6 +125,30 @@ public sealed class FileOperations(WorkspaceRoot root, DocumentRegistry document
     }
 
     /// <summary>
+    /// Renames an entry within its own folder. <paramref name="newName"/> is a single name: empty, <c>.</c>, <c>..</c>
+    /// or containing a separator is refused (<c>invalid_argument</c>). A collision is refused as for a move, and open
+    /// documents follow the entry as they do for a move.
+    /// </summary>
+    public OperationResult<FileEntry> Rename(string path, string newName)
+    {
+        if (string.IsNullOrEmpty(newName) || newName is "." or ".." || newName.IndexOfAny(['/', '\\']) >= 0)
+        {
+            return OperationResult<FileEntry>.Failure(ErrorCodes.InvalidArgument, "newName must be a single name without separators.");
+        }
+
+        var from = root.ResolveEntry(path);
+        if (!from.IsSuccess)
+        {
+            return OperationResult<FileEntry>.Failure(from.Error);
+        }
+
+        var relative = from.Value.Relative.Value;
+        var slash = relative.LastIndexOf('/');
+        var destination = slash < 0 ? newName : string.Concat(relative.AsSpan(0, slash + 1), newName);
+        return Move(relative, destination);
+    }
+
+    /// <summary>
     /// Copies a file, link or directory tree (links inside are recreated as links, never followed). The copy is built
     /// under a temporary name beside the destination and renamed into place, so a failure part-way leaves nothing
     /// behind. An existing destination is refused unless <paramref name="overwrite"/> (file over file only); copying

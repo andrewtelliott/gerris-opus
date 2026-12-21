@@ -146,9 +146,15 @@ public sealed class FramedMessageReader : IDisposable
                 _end += read;
             }
 
-            EnsureCapacity(_bodyLength);
+            // Grows with the bytes received (doubling, capped at the declared length), so a large declared length
+            // costs only what has actually arrived.
             while (_end - _start < _bodyLength)
             {
+                if (_end == _buffer.Length)
+                {
+                    EnsureCapacity(Math.Min(_bodyLength, 2 * _buffer.Length));
+                }
+
                 var read = await _input.ReadAsync(_buffer.AsMemory(_end), cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                 {
