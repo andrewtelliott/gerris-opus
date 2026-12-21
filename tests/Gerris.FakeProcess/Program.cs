@@ -17,6 +17,7 @@ using System.Text.Json;
 //   exit:<code>          exit immediately with <code>
 //   lsp:<label>          serve framed LSP on stdin/stdout (see LspMode.cs); completion returns one item <label>
 //   lsp-record:<log>     as lsp, asks for save with text and *.demo watchers, and logs received notifications to <log>
+//   dap:<label>          serve framed DAP on stdin/stdout (see DapMode.cs); stops at the first breakpoint, writes <label> as output on continue
 // Special form: "argv" as the first argument prints the remaining arguments as a JSON array.
 var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
 var stderr = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
@@ -104,6 +105,9 @@ foreach (var operation in args)
             return 0;
         case "lsp-record":
             Gerris.FakeProcess.LspMode.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), "recorded", logPath: value);
+            return 0;
+        case "dap":
+            Gerris.FakeProcess.DapMode.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), value);
             return 0;
         default:
             stderr.WriteLine($"unknown operation '{operation}'");
