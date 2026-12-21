@@ -49,6 +49,7 @@ internal sealed class TestResultsPanel : Grid
     /// <summary>Creates the panel. The engine's test run service is read when the panel is attached. <paramref name="openAt"/> opens a failed case's source file at its line.</summary>
     public TestResultsPanel(GerrisEngine engine, Action<string, int, int> openAt)
     {
+        Avalonia.Automation.AutomationProperties.SetName(_detail, "Test detail");
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(openAt);
         _engine = engine;

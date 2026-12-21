@@ -101,6 +101,8 @@ internal sealed class GitPanel : DockPanel
     /// <exception cref="InvalidOperationException">A Git command id is already registered on the engine.</exception>
     public GitPanel(GerrisEngine engine, CodeEditor editor)
     {
+        Avalonia.Automation.AutomationProperties.SetName(_commitMessage, "Commit message");
+        Avalonia.Automation.AutomationProperties.SetName(_newBranch, "New branch name");
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(editor);
         _engine = engine;

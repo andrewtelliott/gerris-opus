@@ -31,6 +31,7 @@ internal sealed class QuickOpenPopup : Popup
 
     public QuickOpenPopup(GerrisEngine engine, NavigationController navigation, CodeEditor editor)
     {
+        Avalonia.Automation.AutomationProperties.SetName(Input, "Go to file");
         _engine = engine;
         _navigation = navigation;
         _editor = editor;
