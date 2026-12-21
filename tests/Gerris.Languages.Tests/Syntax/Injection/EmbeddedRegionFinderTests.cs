@@ -16,6 +16,29 @@ public sealed class EmbeddedRegionFinderTests
         @{ var y = 2; }
         """;
 
+    private const string Component = """
+        @page "/counter"
+        @using System.Text
+        @inject IClock Clock
+
+        <h1>@Title</h1>
+        <button @onclick="Increment">Go</button>
+        @foreach (var item in Items)
+        {
+            <li>@item.Name</li>
+        }
+
+        @code {
+            private string Title = "a } b";
+            private string Verbatim = @"}";
+            private char Brace = '}';
+            // a comment with }
+            /* and a block comment with } */
+            private int count;
+            private void Increment() { count++; }
+        }
+        """;
+
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
@@ -63,6 +86,26 @@ public sealed class EmbeddedRegionFinderTests
         var regions = await FindAsync("html", "<script></script>");
 
         Assert.AreEqual(0, regions.Count);
+    }
+
+    [TestMethod]
+    public async Task Find_HtmlTagsNamedWithScriptOrStylePrefix_AreOrdinaryElements()
+    {
+        const string text = "<style-guide>p{}</style-guide><script-x>var a;</script-x><script>var b;</script>";
+
+        var regions = await FindAsync("html", text);
+
+        CollectionAssert.AreEqual(new[] { "javascript: var b;" }, Describe(text, regions));
+    }
+
+    [TestMethod]
+    public async Task Find_HtmlScriptContentWithPrefixedClosingTag_ContinuesUntilTheRealClose()
+    {
+        const string text = "<script>var a = 1;</script-x>var b;</script>";
+
+        var regions = await FindAsync("html", text);
+
+        CollectionAssert.AreEqual(new[] { "javascript: var a = 1;</script-x>var b;" }, Describe(text, regions));
     }
 
     [TestMethod]
@@ -119,6 +162,80 @@ public sealed class EmbeddedRegionFinderTests
     }
 
     [TestMethod]
+    [DataRow("@page \"/x\"")]
+    [DataRow("@using System.Text")]
+    [DataRow("@inherits ComponentBase")]
+    [DataRow("@inject IClock Clock")]
+    [DataRow("@model Page")]
+    [DataRow("@layout MainLayout")]
+    [DataRow("@attribute [Authorize]")]
+    [DataRow("@namespace Shop.Pages")]
+    public async Task Find_RazorDirectiveLine_ProducesNoRegion(string directive)
+    {
+        var text = directive + "\n<p>x</p>";
+
+        var regions = await FindAsync("razor", text);
+
+        CollectionAssert.AreEqual(Array.Empty<string>(), Describe(text, regions));
+    }
+
+    [TestMethod]
+    public async Task Find_RazorCodeBlock_YieldsTheBodyInsideTheBraces()
+    {
+        const string text = "@code {\n    void M() { }\n}\n";
+
+        var regions = await FindAsync("razor", text);
+
+        AssertRegions(new[] { "c-sharp: \n    void M() { }\n" }, Describe(text, regions));
+    }
+
+    [TestMethod]
+    public async Task Find_RazorFunctionsBlock_YieldsTheBodyInsideTheBraces()
+    {
+        const string text = "@functions { int N = 1; }";
+
+        var regions = await FindAsync("razor", text);
+
+        CollectionAssert.AreEqual(new[] { "c-sharp:  int N = 1; " }, Describe(text, regions));
+    }
+
+    [TestMethod]
+    public async Task Find_RazorUnclosedCodeBlock_RunsToTheEndOfTheDocument()
+    {
+        const string text = "@code {\n    void M() { }\n";
+
+        var regions = await FindAsync("razor", text);
+
+        CollectionAssert.AreEqual(new[] { "c-sharp: \n    void M() { }\n" }, Describe(text, regions));
+    }
+
+    [TestMethod]
+    public async Task Find_RazorCodeBlockInsideACSharpString_IsNotABlock()
+    {
+        const string text = "@{ var s = \"@code {\"; }";
+
+        var regions = await FindAsync("razor", text);
+
+        AssertRegions(new[] { "c-sharp: { var s = \"@code {\"; }" }, Describe(text, regions));
+    }
+
+    [TestMethod]
+    public async Task Find_RazorComponent_YieldsTheExactRegions()
+    {
+        var regions = await FindAsync("razor", Component);
+
+        AssertRegions(new[]
+        {
+            "c-sharp: Title",
+            "c-sharp: Increment",
+            "c-sharp: foreach (var item in Items)\n{\n    ",
+            "c-sharp: item.Name",
+            "c-sharp: \n}",
+            "c-sharp: \n    private string Title = \"a } b\";\n    private string Verbatim = @\"}\";\n    private char Brace = '}';\n    // a comment with }\n    /* and a block comment with } */\n    private int count;\n    private void Increment() { count++; }\n",
+        }, Describe(Component, regions));
+    }
+
+    [TestMethod]
     public async Task Find_HtmlDocument_RegionsAreSortedNonOverlappingAndInside()
     {
         const string text = "<script>var a;</script><p>x</p><style>p{}</style><script type=\"application/json\">{}</script>";
@@ -140,6 +257,17 @@ public sealed class EmbeddedRegionFinderTests
         Assert.IsTrue(regions.Any(r => r.Grammar == "c-sharp"));
     }
 
+    [TestMethod]
+    public async Task Find_RazorComponent_RegionsAreSortedNonOverlappingAndInside()
+    {
+        var regions = await FindAsync("razor", Component);
+
+        AssertPartition(Component, regions);
+    }
+
+    private static void AssertRegions(string[] expected, string[] actual) =>
+        Assert.AreEqual(string.Join("\n---\n", expected), string.Join("\n---\n", actual));
+
     private static void AssertPartition(string text, IReadOnlyList<EmbeddedRegion> regions)
     {
         var previousEnd = 0;
@@ -151,6 +279,9 @@ public sealed class EmbeddedRegionFinderTests
             previousEnd = region.Range.End;
         }
     }
+
+    private static string[] Describe(string text, IReadOnlyList<EmbeddedRegion> regions) =>
+        regions.Select(r => $"{r.Grammar}: {Slice(text, r.Range)}").ToArray();
 
     private static string Slice(string text, TextRange range) => text.Substring(range.Start, range.Length);
 
