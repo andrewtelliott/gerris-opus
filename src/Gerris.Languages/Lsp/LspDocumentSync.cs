@@ -184,6 +184,38 @@ internal sealed class LspDocumentSync
         return await AwaitCaller(done, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The newest version this sync has sent or queued; null before the document is opened.</summary>
+    internal DocumentVersion? SeenVersion
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _mirror?.Version;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Stops synchronizing without sending <c>didClose</c>, for a client that is gone (a crashed server being replaced).
+    /// Queued messages are still written; the client's failed write reports them to nobody.
+    /// </summary>
+    internal void Detach()
+    {
+        lock (_gate)
+        {
+            if (_state == SyncState.Closed)
+            {
+                return;
+            }
+
+            _state = SyncState.Closed;
+            _outbox.Writer.TryComplete();
+        }
+
+        _document.Changed -= OnChanged;
+    }
+
     /// <summary>
     /// Runs under the document lock. Records the newest version and, once open, queues a <c>didChange</c> in the
     /// negotiated kind. Positions are computed from the previous snapshot, which the edits are expressed against.

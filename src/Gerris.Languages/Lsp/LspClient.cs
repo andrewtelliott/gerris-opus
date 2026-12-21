@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
+using Gerris.Languages.Lsp.Features;
 
 namespace Gerris.Languages.Lsp;
 
@@ -64,8 +65,9 @@ internal sealed class LspClient : IAsyncDisposable
     /// <param name="root">The workspace root, sent as <c>rootUri</c> and as the single workspace folder.</param>
     /// <param name="timeout">Largest wait for the <c>initialize</c> response; null waits for a response, cancellation or close.</param>
     /// <param name="cancellationToken">Ends the wait with <c>cancelled</c>.</param>
+    /// <param name="initializationOptions">Sent as <c>initializationOptions</c> when not <c>default</c>; the server's own settings for its startup.</param>
     /// <returns>The negotiated capabilities, or a failure. A failure leaves the session <c>Stopped</c>.</returns>
-    public async Task<OperationResult<LspServerCapabilities>> InitializeAsync(WorkspaceRoot root, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+    public async Task<OperationResult<LspServerCapabilities>> InitializeAsync(WorkspaceRoot root, TimeSpan? timeout = null, CancellationToken cancellationToken = default, JsonElement initializationOptions = default)
     {
         ArgumentNullException.ThrowIfNull(root);
         lock (_gate)
@@ -79,7 +81,7 @@ internal sealed class LspClient : IAsyncDisposable
             _root = root;
         }
 
-        var response = await _connection.RequestAsync("initialize", InitializeParams(root), timeout, cancellationToken).ConfigureAwait(false);
+        var response = await _connection.RequestAsync("initialize", InitializeParams(root, initializationOptions), timeout, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccess)
         {
             return Fail<LspServerCapabilities>(response.Error!);
@@ -375,7 +377,7 @@ internal sealed class LspClient : IAsyncDisposable
         return document.RootElement.Clone();
     }
 
-    private static JsonElement InitializeParams(WorkspaceRoot root)
+    private static JsonElement InitializeParams(WorkspaceRoot root, JsonElement initializationOptions)
     {
         var uri = LspFileUri.ToUri(root.Path).AbsoluteUri;
         var buffer = new MemoryStream();
@@ -384,6 +386,11 @@ internal sealed class LspClient : IAsyncDisposable
             writer.WriteStartObject();
             writer.WriteNumber("processId", Environment.ProcessId);
             writer.WriteString("rootUri", uri);
+            if (initializationOptions.ValueKind != JsonValueKind.Undefined)
+            {
+                writer.WritePropertyName("initializationOptions");
+                initializationOptions.WriteTo(writer);
+            }
             writer.WriteStartArray("workspaceFolders");
             WriteFolder(writer, root);
             writer.WriteEndArray();
@@ -403,6 +410,9 @@ internal sealed class LspClient : IAsyncDisposable
             writer.WriteStartObject("didChangeWatchedFiles");
             writer.WriteBoolean("dynamicRegistration", true);
             writer.WriteEndObject();
+            writer.WriteEndObject();
+            writer.WriteStartObject("textDocument");
+            LspFeatureCapabilities.WriteTextDocument(writer);
             writer.WriteEndObject();
             writer.WriteEndObject();
             writer.WriteEndObject();
