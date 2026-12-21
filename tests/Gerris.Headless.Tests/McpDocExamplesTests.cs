@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Gerris.Core.Paths;
 using Gerris.Core.Security;
@@ -22,6 +23,7 @@ public sealed class McpDocExamplesTests
     private const string Prefix = "gerris-headless: MCP at ";
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(3);
     private static readonly Regex JsonBlock = new("```json\\n(.*?)\\n```", RegexOptions.Singleline | RegexOptions.CultureInvariant);
+    private static readonly Regex JsoncBlock = new("```jsonc\\n(.*?)\\n```", RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
     [TestMethod]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
@@ -49,6 +51,7 @@ public sealed class McpDocExamplesTests
         // The user grants trust in the desktop app; the store lives in the data directory the host reads. Commands in
         // the examples (run_tests) need that grant, so the test makes it in its own data directory.
         Assert.IsTrue(new WorkspaceTrustStore(Path.Combine(data.Root, "trust.json")).Grant(WorkspaceRoot.Open(workspace.Root).Value).IsSuccess);
+        WriteDebugAdapterDefinition(data.Root);
         var captures = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         RunningHost? host = null;
         string? profile = null;
@@ -79,6 +82,22 @@ public sealed class McpDocExamplesTests
                 await host.DisposeAsync();
             }
         }
+    }
+
+    /// <summary>
+    /// Writes the language definition in the document's <c>jsonc</c> block into the data directory, with its debug adapter
+    /// replaced by the fake debug adapter in its <c>dap:</c> mode. The reader's real adapter is never run by the test.
+    /// </summary>
+    private static void WriteDebugAdapterDefinition(string dataRoot)
+    {
+        var match = JsoncBlock.Match(File.ReadAllText(DocPath()));
+        Assert.IsTrue(match.Success, "docs/mcp.md has no debug adapter definition.");
+        var definition = JsonNode.Parse(match.Groups[1].Value)!.AsObject();
+        var adapter = definition["debugAdapter"]!.AsObject();
+        adapter["command"] = FakeProcess.ExecutablePath;
+        adapter["args"] = new JsonArray("dap:demo-output");
+        Directory.CreateDirectory(Path.Combine(dataRoot, "languages"));
+        File.WriteAllText(Path.Combine(dataRoot, "languages", "demo.json"), definition.ToJsonString());
     }
 
     /// <summary>Every fenced <c>json</c> block of the document, parsed; the test asserts the document has examples.</summary>
