@@ -55,3 +55,27 @@ These definitions are fixed before any implementation is measured, so a budget c
 | Memory recovery | Footprint plateau across repeated open/edit/close cycles | Must plateau |
 
 Microbenchmarks use BenchmarkDotNet (Release, default job, `MemoryDiagnoser`). End-to-end numbers come from external process measurement as defined above.
+
+## Regression baseline and gate (G-310)
+
+`bench/Gerris.Bench compare BASELINE.json CANDIDATE.json` compares two result files written by `launch`, `idle` or `typing` (`--json`). It exits 0 when no metric regressed, 1 when one regressed or is missing, and 2 when the runs are not comparable. A budget miss (candidate above its own target) is always printed and does not change the exit code.
+
+Refused with exit 2 ("not comparable"): different scenario, command, OS, architecture, core count, CPU, memory, runtime, runtime identifier or build configuration; a build configuration other than `Release`; a run whose verdict is `invalid`; an unreadable document.
+
+Each metric regresses only when it grows by more than the larger of a relative fraction of the baseline and an absolute floor, so timer noise on tiny values cannot fail the gate. A metric missing from either file fails the comparison; it is never skipped.
+
+| Metric (JSON path) | Relative | Absolute floor |
+|---|---:|---:|
+| `samples.firstFrameMs.median`, `.p95` | 10 % | 1.0 ms |
+| `samples.keystrokeMs.median`, `.p95` | 10 % | 0.5 ms |
+| `samples.footprintMiB.median`, `samples.rssMiB.median`, `samples.treeFootprintMiB.median` | 5 % | 2 MiB |
+| `samples.treeCpuPercent`, `samples.rootCpuPercent` | 25 % | 0.1 % |
+
+Recording a baseline (no official baseline is recorded yet: the machine was loaded during G-310):
+
+1. Quit other heavy work. Each result's verdict is `invalid` when the 1-minute load exceeds 0.25 per logical core at either end of the run, and an `invalid` run cannot be compared.
+2. Build the app and the harness in Release, from the commit to be baselined.
+3. Record with the same arguments every time, for example `./scripts/dotnet run --project bench/Gerris.Bench -c Release -- launch --data-root "$(mktemp -d)" --scenario cold-start --runs 20 --settle-ms 5000 --target-ms 1000 --target-mib 100 --json <baseline>.json -- <app>`.
+4. Gate a change with the same command on the candidate, then `bench/Gerris.Bench compare <baseline>.json <candidate>.json`.
+
+Baseline files are stored under `docs/benchmarks/baselines/` once recorded on a quiet machine. Until then no metric is gated against a recorded number.

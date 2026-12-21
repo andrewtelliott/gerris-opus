@@ -6,15 +6,21 @@ using Gerris.Bench;
 //   launch --data-root DIR [--scenario ID] [--runs N] [--settle-ms N] [--target-ms N] [--target-mib N] [--label L] [--json FILE] -- exe [args...]
 //   idle   --data-root DIR [--scenario ID] [--settle-ms N] [--window-ms N] [--target-cpu P] [--label L] [--json FILE] -- exe [args...]
 //   typing --data-root DIR [--scenario ID] [--runs N] [--keys N] [--file SOURCE] [--target-ms N] [--label L] [--json FILE] -- exe [args...]
+//   compare BASELINE.json CANDIDATE.json   (exit 0 ok, 1 regression, 2 not comparable or invalid; see Compare.cs)
 // Each run gets a fresh GERRIS_DATA_DIRECTORY under DIR, so the user's profile is never touched. The app is started with
 // GERRIS_FIRST_FRAME=1 and the harness reads its line for the first composed frame.
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
+if (args.Length == 3 && args[0] == "compare")
+{
+    return Compare.Run(args[1], args[2], Console.Out);
+}
+
 var separator = Array.IndexOf(args, "--");
 if (args.Length < 3 || separator < 1 || separator == args.Length - 1)
 {
-    Console.Error.WriteLine("usage: Gerris.Bench <launch|idle> --data-root DIR [options] -- <exe> [args...]");
+    Console.Error.WriteLine("usage: Gerris.Bench <launch|idle|typing> --data-root DIR [options] -- <exe> [args...] | compare BASELINE CANDIDATE");
     return 2;
 }
 
