@@ -97,22 +97,32 @@ internal sealed class CommandPalette : Popup
     {
         _shown = CommandSearch.Find(_engine.Commands.List(), Input.Text ?? string.Empty);
         Results.Items.Clear();
-        foreach (var command in _shown)
+        for (var index = 0; index < _shown.Count; index++)
         {
-            Results.Items.Add(Row(command));
+            Results.Items.Add(Row(_shown[index], index));
         }
 
         Results.SelectedIndex = _shown.Count > 0 ? 0 : -1;
         ShowError(null);
     }
 
-    private ListBoxItem Row(CommandDescriptor command)
+    private ListBoxItem Row(CommandDescriptor command, int index)
     {
         // The shortcut sits at the right edge; the title and category fill the rest.
         var shortcut = new TextBlock { Text = _shortcuts.GestureFor(command.Id)?.ToString() ?? string.Empty, Opacity = 0.6, Margin = new Thickness(16, 0, 0, 0) };
         DockPanel.SetDock(shortcut, Dock.Right);
         var title = new TextBlock { Text = $"{command.Category}: {command.Title}", TextTrimming = TextTrimming.CharacterEllipsis };
-        return new ListBoxItem { Focusable = false, Content = new DockPanel { Children = { shortcut, title } } };
+        var row = new ListBoxItem { Focusable = false, Content = new DockPanel { Children = { shortcut, title } } };
+        // handledEventsToo: the list item marks presses handled (selection) before a plain subscription would run.
+        row.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed)
+            {
+                e.Handled = true;
+                RunAt(index);
+            }
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+        return row;
     }
 
     private void OnInputKeyDown(object? sender, KeyEventArgs e)
@@ -125,7 +135,7 @@ internal sealed class CommandPalette : Popup
                 break;
             case Key.Enter:
                 e.Handled = true;
-                RunSelected();
+                RunAt(Results.SelectedIndex);
                 break;
             case Key.Down:
                 e.Handled = true;
@@ -149,15 +159,18 @@ internal sealed class CommandPalette : Popup
         Results.ScrollIntoView(Results.SelectedIndex);
     }
 
-    /// <summary>Runs the selected command. Success closes the palette; failure is shown and the palette stays open.</summary>
-    private async void RunSelected()
+    /// <summary>
+    /// Runs the command at <paramref name="index"/> of the filtered list; used by Enter and by a click on its row.
+    /// Success closes the palette; failure is shown and the palette stays open. An index outside the list does nothing.
+    /// </summary>
+    private async void RunAt(int index)
     {
-        if (Results.SelectedIndex < 0 || Results.SelectedIndex >= _shown.Count)
+        if (index < 0 || index >= _shown.Count)
         {
             return;
         }
 
-        var result = await _engine.Commands.InvokeAsync(_shown[Results.SelectedIndex].Id, null, CommandContext.Desktop, CancellationToken.None);
+        var result = await _engine.Commands.InvokeAsync(_shown[index].Id, null, CommandContext.Desktop, CancellationToken.None);
         if (result.IsSuccess)
         {
             Close();

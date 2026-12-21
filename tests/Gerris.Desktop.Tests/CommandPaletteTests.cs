@@ -61,6 +61,47 @@ public sealed class CommandPaletteTests
     }
 
     [TestMethod]
+    public void ClickOnFilteredRow_RunsThatCommand_ThenClosesAndReturnsFocusToEditor()
+    {
+        UiSession.Run(() =>
+        {
+            var app = (App)Application.Current!;
+            using var engine = app.Engine;
+            var shell = ShellTesting.Launch(app);
+
+            Press(shell, Key.P, PaletteModifiers(app));
+            shell.KeyTextInput("explorer");
+            ShellTesting.Settle(shell);
+            ShellTesting.Click(shell, (Control)shell.Palette.Results.Items[0]!);
+
+            Assert.IsFalse(shell.ExplorerPane.IsEffectivelyVisible);
+            Assert.IsFalse(shell.Palette.IsOpen);
+            Assert.IsTrue(shell.Editor.TextArea.IsFocused);
+        });
+    }
+
+    [TestMethod]
+    public void ClickOnFailingRow_ShowsItsErrorAndKeepsPaletteOpen()
+    {
+        UiSession.Run(() =>
+        {
+            var app = (App)Application.Current!;
+            using var engine = app.Engine;
+            engine.Commands.Register(new CommandDescriptor(FailingCommand, "Always Fails", "Test"),
+                (_, _, _) => ValueTask.FromResult(OperationResult<JsonElement?>.Failure(new OperationError(ErrorCodes.Conflict, "the thing is busy"))));
+            var shell = ShellTesting.Launch(app);
+
+            Press(shell, Key.P, PaletteModifiers(app));
+            shell.KeyTextInput("always fails");
+            ShellTesting.Settle(shell);
+            ShellTesting.Click(shell, (Control)shell.Palette.Results.Items[0]!);
+
+            Assert.IsTrue(shell.Palette.IsOpen);
+            Assert.AreEqual("the thing is busy", shell.Palette.Error.Text);
+        });
+    }
+
+    [TestMethod]
     public void FailedCommand_ShowsItsErrorAndKeepsPaletteOpen()
     {
         UiSession.Run(() =>
