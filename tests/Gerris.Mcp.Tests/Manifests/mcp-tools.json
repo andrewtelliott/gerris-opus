@@ -510,45 +510,6 @@
           },
           "path": {
             "type": "string"
-          },
-          "line": {
-            "type": "integer"
-          },
-          "condition": {
-            "type": "string"
-          },
-          "hitCondition": {
-            "type": "string"
-          },
-          "logMessage": {
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "cursor": {
-            "type": "string"
-          },
-          "filters": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "filterId": {
-                  "type": "string"
-                },
-                "condition": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "filterId"
-              ],
-              "additionalProperties": false
-            }
           }
         },
         "required": [
@@ -1272,51 +1233,19 @@
           },
           "line": {
             "type": "integer"
-          },
-          "condition": {
-            "type": "string"
-          },
-          "hitCondition": {
-            "type": "string"
-          },
-          "logMessage": {
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "cursor": {
-            "type": "string"
-          },
-          "filters": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "filterId": {
-                  "type": "string"
-                },
-                "condition": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "filterId"
-              ],
-              "additionalProperties": false
-            }
           }
         },
         "required": [
-          "workspaceId"
+          "workspaceId",
+          "path",
+          "line"
         ],
         "additionalProperties": false
       },
       "required": [
-        "workspaceId"
+        "workspaceId",
+        "path",
+        "line"
       ],
       "result": {
         "properties": [
@@ -1441,51 +1370,19 @@
           },
           "line": {
             "type": "integer"
-          },
-          "condition": {
-            "type": "string"
-          },
-          "hitCondition": {
-            "type": "string"
-          },
-          "logMessage": {
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "cursor": {
-            "type": "string"
-          },
-          "filters": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "filterId": {
-                  "type": "string"
-                },
-                "condition": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "filterId"
-              ],
-              "additionalProperties": false
-            }
           }
         },
         "required": [
-          "workspaceId"
+          "workspaceId",
+          "path",
+          "line"
         ],
         "additionalProperties": false
       },
       "required": [
-        "workspaceId"
+        "workspaceId",
+        "path",
+        "line"
       ],
       "result": {
         "properties": [
@@ -1998,47 +1895,17 @@
           "workspaceId": {
             "type": "string"
           },
+          "sessionId": {
+            "type": "string"
+          },
           "path": {
             "type": "string"
           },
           "line": {
             "type": "integer"
           },
-          "condition": {
-            "type": "string"
-          },
-          "hitCondition": {
-            "type": "string"
-          },
-          "logMessage": {
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "sessionId": {
-            "type": "string"
-          },
           "cursor": {
             "type": "string"
-          },
-          "filters": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "filterId": {
-                  "type": "string"
-                },
-                "condition": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "filterId"
-              ],
-              "additionalProperties": false
-            }
           }
         },
         "required": [
@@ -5861,44 +5728,8 @@
           "path": {
             "type": "string"
           },
-          "line": {
-            "type": "integer"
-          },
-          "condition": {
-            "type": "string"
-          },
-          "hitCondition": {
-            "type": "string"
-          },
-          "logMessage": {
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "sessionId": {
-            "type": "string"
-          },
           "cursor": {
             "type": "string"
-          },
-          "filters": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "filterId": {
-                  "type": "string"
-                },
-                "condition": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "filterId"
-              ],
-              "additionalProperties": false
-            }
           }
         },
         "required": [
@@ -7371,51 +7202,19 @@
           },
           "line": {
             "type": "integer"
-          },
-          "condition": {
-            "type": "string"
-          },
-          "hitCondition": {
-            "type": "string"
-          },
-          "logMessage": {
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "cursor": {
-            "type": "string"
-          },
-          "filters": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "filterId": {
-                  "type": "string"
-                },
-                "condition": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "filterId"
-              ],
-              "additionalProperties": false
-            }
           }
         },
         "required": [
-          "workspaceId"
+          "workspaceId",
+          "path",
+          "line"
         ],
         "additionalProperties": false
       },
       "required": [
-        "workspaceId"
+        "workspaceId",
+        "path",
+        "line"
       ],
       "result": {
         "properties": [
@@ -8434,6 +8233,9 @@
           "line": {
             "type": "integer"
           },
+          "enabled": {
+            "type": "boolean"
+          },
           "condition": {
             "type": "string"
           },
@@ -8442,42 +8244,19 @@
           },
           "logMessage": {
             "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "cursor": {
-            "type": "string"
-          },
-          "filters": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "filterId": {
-                  "type": "string"
-                },
-                "condition": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "filterId"
-              ],
-              "additionalProperties": false
-            }
           }
         },
         "required": [
-          "workspaceId"
+          "workspaceId",
+          "path",
+          "line"
         ],
         "additionalProperties": false
       },
       "required": [
-        "workspaceId"
+        "workspaceId",
+        "path",
+        "line"
       ],
       "result": {
         "properties": [
@@ -8548,42 +8327,19 @@
           },
           "logMessage": {
             "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "cursor": {
-            "type": "string"
-          },
-          "filters": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "filterId": {
-                  "type": "string"
-                },
-                "condition": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "filterId"
-              ],
-              "additionalProperties": false
-            }
           }
         },
         "required": [
-          "workspaceId"
+          "workspaceId",
+          "path",
+          "line"
         ],
         "additionalProperties": false
       },
       "required": [
-        "workspaceId"
+        "workspaceId",
+        "path",
+        "line"
       ],
       "result": {
         "properties": [
@@ -8638,28 +8394,7 @@
           "workspaceId": {
             "type": "string"
           },
-          "path": {
-            "type": "string"
-          },
-          "line": {
-            "type": "integer"
-          },
-          "condition": {
-            "type": "string"
-          },
-          "hitCondition": {
-            "type": "string"
-          },
-          "logMessage": {
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
           "sessionId": {
-            "type": "string"
-          },
-          "cursor": {
             "type": "string"
           },
           "filters": {
@@ -8682,12 +8417,14 @@
           }
         },
         "required": [
-          "workspaceId"
+          "workspaceId",
+          "filters"
         ],
         "additionalProperties": false
       },
       "required": [
-        "workspaceId"
+        "workspaceId",
+        "filters"
       ],
       "result": {
         "properties": [

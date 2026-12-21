@@ -206,6 +206,23 @@ public sealed class McpDebugBreakpointTests
     }
 
     [TestMethod]
+    public async Task SetBreakpoint_ConditionWithExecuteScope_StoresTheCondition()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        Directory.CreateDirectory(temp.PathOf("proj"));
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        engine.Workspaces.Open(temp.PathOf("proj"), watch: false);
+        await using var client = await ConnectAsync(engine, temp, McpProfile.Full, cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var result = await client.CallToolAsync("set_breakpoint", Args(workspaceId, ("path", MainPath), ("line", 3), ("condition", "i == 2")), cancellationToken: cts.Token);
+
+        Assert.IsFalse(result.IsError ?? false);
+        Assert.AreEqual("i == 2", Structured(result).GetProperty("condition").GetString());
+    }
+
+    [TestMethod]
     public async Task ScopeDenied_ReadOnlyProfile_EveryBreakpointWriteIsPermissionDenied()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));

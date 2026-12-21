@@ -9,17 +9,14 @@ using ModelContextProtocol.Protocol;
 
 namespace Gerris.Mcp;
 
-/// <summary>
-/// Arguments of the breakpoint rows. <see cref="Path"/> is workspace-relative; <see cref="Line"/> is 1-based. Fields a row does
-/// not use are ignored. <see cref="SessionId"/> defaults to the session the UI shows (status and exception filters only).
-/// </summary>
-internal sealed class DebugBreakpointArgs : IWorkspaceArguments
+/// <summary>Arguments of <c>set_breakpoint</c>. <see cref="Path"/> is workspace-relative; <see cref="Line"/> is 1-based.</summary>
+internal sealed class SetBreakpointArgs : IWorkspaceArguments
 {
     public required string WorkspaceId { get; init; }
 
-    public string? Path { get; init; }
+    public required string Path { get; init; }
 
-    public int? Line { get; init; }
+    public required int Line { get; init; }
 
     public string? Condition { get; init; }
 
@@ -28,12 +25,74 @@ internal sealed class DebugBreakpointArgs : IWorkspaceArguments
     public string? LogMessage { get; init; }
 
     public bool? Enabled { get; init; }
+}
+
+/// <summary>Arguments of the rows that address one breakpoint by location: remove, enable and disable.</summary>
+internal sealed class BreakpointLocationArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+
+    public required string Path { get; init; }
+
+    public required int Line { get; init; }
+}
+
+/// <summary>Arguments of <c>set_breakpoint_condition</c>: the location and the code the adapter evaluates there.</summary>
+internal sealed class BreakpointConditionArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+
+    public required string Path { get; init; }
+
+    public required int Line { get; init; }
+
+    public string? Condition { get; init; }
+
+    public string? HitCondition { get; init; }
+
+    public string? LogMessage { get; init; }
+}
+
+/// <summary>Arguments of <c>list_breakpoints</c>: one file's breakpoints when <see cref="Path"/> is given.</summary>
+internal sealed class ListBreakpointsArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+
+    public string? Path { get; init; }
+
+    public string? Cursor { get; init; }
+}
+
+/// <summary>Arguments of <c>clear_breakpoints</c>: all of the workspace's breakpoints, or one file's.</summary>
+internal sealed class ClearBreakpointsArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+
+    public string? Path { get; init; }
+}
+
+/// <summary>Arguments of <c>set_exception_breakpoints</c>. An empty <see cref="Filters"/> list clears them.</summary>
+internal sealed class ExceptionBreakpointsArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
 
     public string? SessionId { get; init; }
 
-    public string? Cursor { get; init; }
+    public required IReadOnlyList<DebugExceptionArg> Filters { get; init; }
+}
 
-    public IReadOnlyList<DebugExceptionArg>? Filters { get; init; }
+/// <summary>Arguments of <c>get_breakpoint_status</c>: the session's view, optionally narrowed to one location.</summary>
+internal sealed class BreakpointStatusArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+
+    public string? SessionId { get; init; }
+
+    public string? Path { get; init; }
+
+    public int? Line { get; init; }
+
+    public string? Cursor { get; init; }
 }
 
 /// <summary>One exception filter to enable, by the adapter's filter ID, with an optional condition.</summary>
@@ -74,7 +133,13 @@ internal sealed record DebugExceptionBreakpoints(IReadOnlyList<DebugExceptionIte
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     RespectNullableAnnotations = true,
     RespectRequiredConstructorParameters = true)]
-[JsonSerializable(typeof(DebugBreakpointArgs))]
+[JsonSerializable(typeof(SetBreakpointArgs))]
+[JsonSerializable(typeof(BreakpointLocationArgs))]
+[JsonSerializable(typeof(BreakpointConditionArgs))]
+[JsonSerializable(typeof(ListBreakpointsArgs))]
+[JsonSerializable(typeof(ClearBreakpointsArgs))]
+[JsonSerializable(typeof(ExceptionBreakpointsArgs))]
+[JsonSerializable(typeof(BreakpointStatusArgs))]
 [JsonSerializable(typeof(DebugBreakpointItem))]
 [JsonSerializable(typeof(DebugBreakpointPage))]
 [JsonSerializable(typeof(DebugBreakpointStatus))]
@@ -90,29 +155,55 @@ internal sealed partial class DebugBreakpointJsonContext : JsonSerializerContext
 /// </summary>
 internal static class DebugBreakpointTools
 {
-    private const string BreakpointSchema = """
-        {"type":"object","properties":{"workspaceId":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"},"condition":{"type":"string"},"hitCondition":{"type":"string"},"logMessage":{"type":"string"},"enabled":{"type":"boolean"},"sessionId":{"type":"string"},"cursor":{"type":"string"},"filters":{"type":"array","items":{"type":"object","properties":{"filterId":{"type":"string"},"condition":{"type":"string"}},"required":["filterId"],"additionalProperties":false}}},"required":["workspaceId"],"additionalProperties":false}
+    private const string LocationSchema = """
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"}},"required":["workspaceId","path","line"],"additionalProperties":false}
+        """;
+
+    private const string SetSchema = """
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"},"enabled":{"type":"boolean"},"condition":{"type":"string"},"hitCondition":{"type":"string"},"logMessage":{"type":"string"}},"required":["workspaceId","path","line"],"additionalProperties":false}
+        """;
+
+    private const string ConditionSchema = """
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"},"condition":{"type":"string"},"hitCondition":{"type":"string"},"logMessage":{"type":"string"}},"required":["workspaceId","path","line"],"additionalProperties":false}
+        """;
+
+    private const string ListSchema = """
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"path":{"type":"string"},"cursor":{"type":"string"}},"required":["workspaceId"],"additionalProperties":false}
+        """;
+
+    private const string ClearSchema = """
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"path":{"type":"string"}},"required":["workspaceId"],"additionalProperties":false}
+        """;
+
+    private const string ExceptionSchema = """
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"sessionId":{"type":"string"},"filters":{"type":"array","items":{"type":"object","properties":{"filterId":{"type":"string"},"condition":{"type":"string"}},"required":["filterId"],"additionalProperties":false}}},"required":["workspaceId","filters"],"additionalProperties":false}
+        """;
+
+    private const string StatusSchema = """
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"sessionId":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"},"cursor":{"type":"string"}},"required":["workspaceId"],"additionalProperties":false}
         """;
 
     /// <summary>The rows this group registers.</summary>
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("set_breakpoint", BreakpointSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.DebugBreakpointArgs, (args, workspace, _) => ValueTask.FromResult(Set(call.Session.Engine, workspace, args)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointItem),
-        new("remove_breakpoint", BreakpointSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.DebugBreakpointArgs, (args, workspace, _) => ValueTask.FromResult(Remove(call.Session.Engine, workspace, args)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointItem),
-        new("list_breakpoints", BreakpointSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.DebugBreakpointArgs, (args, workspace, _) => ValueTask.FromResult(List(call.Session.Engine, workspace, args)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointPage),
-        new("clear_breakpoints", BreakpointSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.DebugBreakpointArgs, (args, workspace, _) => ValueTask.FromResult(Clear(call.Session.Engine, workspace, args)), ct), DebugBreakpointJsonContext.Default.DebugClearResult),
-        new("enable_breakpoint", BreakpointSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.DebugBreakpointArgs, (args, workspace, _) => ValueTask.FromResult(SetEnabled(call.Session.Engine, workspace, args, enabled: true)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointItem),
-        new("disable_breakpoint", BreakpointSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.DebugBreakpointArgs, (args, workspace, _) => ValueTask.FromResult(SetEnabled(call.Session.Engine, workspace, args, enabled: false)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointItem),
-        new("set_breakpoint_condition", BreakpointSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.DebugBreakpointArgs, (args, workspace, _) => ValueTask.FromResult(SetConditions(call.Session.Engine, workspace, args)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointItem),
-        new("set_exception_breakpoints", BreakpointSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.DebugBreakpointArgs, (args, _, token) => ExceptionsAsync(call.Session.Engine, args, token), ct), DebugBreakpointJsonContext.Default.DebugExceptionBreakpoints),
-        new("get_breakpoint_status", BreakpointSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.DebugBreakpointArgs, (args, workspace, _) => ValueTask.FromResult(Status(call.Session.Engine, workspace, args)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointStatusPage),
+        new("set_breakpoint", SetSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.SetBreakpointArgs, (args, workspace, _) => ValueTask.FromResult(Set(call.Session.Engine, call.Session.Scopes, workspace, args)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointItem),
+        new("remove_breakpoint", LocationSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.BreakpointLocationArgs, (args, workspace, _) => ValueTask.FromResult(Remove(call.Session.Engine, workspace, args)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointItem),
+        new("list_breakpoints", ListSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.ListBreakpointsArgs, (args, workspace, _) => ValueTask.FromResult(List(call.Session.Engine, workspace, args)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointPage),
+        new("clear_breakpoints", ClearSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.ClearBreakpointsArgs, (args, workspace, _) => ValueTask.FromResult(Clear(call.Session.Engine, workspace, args)), ct), DebugBreakpointJsonContext.Default.DebugClearResult),
+        new("enable_breakpoint", LocationSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.BreakpointLocationArgs, (args, workspace, _) => ValueTask.FromResult(SetEnabled(call.Session.Engine, workspace, args, enabled: true)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointItem),
+        new("disable_breakpoint", LocationSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.BreakpointLocationArgs, (args, workspace, _) => ValueTask.FromResult(SetEnabled(call.Session.Engine, workspace, args, enabled: false)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointItem),
+        new("set_breakpoint_condition", ConditionSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.BreakpointConditionArgs, (args, workspace, _) => ValueTask.FromResult(SetConditions(call.Session.Engine, workspace, args)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointItem),
+        new("set_exception_breakpoints", ExceptionSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.ExceptionBreakpointsArgs, (args, _, token) => ExceptionsAsync(call.Session.Engine, args, token), ct), DebugBreakpointJsonContext.Default.DebugExceptionBreakpoints),
+        new("get_breakpoint_status", StatusSchema, (call, ct) => call.WithWorkspaceAsync(DebugBreakpointJsonContext.Default.BreakpointStatusArgs, (args, workspace, _) => ValueTask.FromResult(Status(call.Session.Engine, workspace, args)), ct), DebugBreakpointJsonContext.Default.DebugBreakpointStatusPage),
     ];
 
-    private static CallToolResult Set(GerrisEngine engine, Workspace workspace, DebugBreakpointArgs args)
+    private static CallToolResult Set(GerrisEngine engine, McpScopes scopes, Workspace workspace, SetBreakpointArgs args)
     {
-        if (args.Path is null || args.Line is null)
+        // Condition, hit count and log message are code the debuggee evaluates, so they need the execute scope.
+        var code = args.Condition is not null || args.HitCondition is not null || args.LogMessage is not null;
+        if (code && (scopes & McpScopes.Execute) == 0)
         {
-            return Invalid("set_breakpoint needs path and line.");
+            return McpResults.Failure(new OperationError(ErrorCodes.PermissionDenied, "Setting a condition, hit count or log message on set_breakpoint needs the execute scope; use set_breakpoint_condition, which requires it."));
         }
 
         var absolute = AbsoluteOf(workspace, args.Path);
@@ -121,13 +212,13 @@ internal static class DebugBreakpointTools
             return McpResults.Failure(absolute.Error);
         }
 
-        var added = engine.Breakpoints!.Add(absolute.Value, args.Line.Value, args.Condition, args.HitCondition, args.LogMessage, args.Enabled ?? true);
+        var added = engine.Breakpoints!.Add(absolute.Value, args.Line, args.Condition, args.HitCondition, args.LogMessage, args.Enabled ?? true);
         return McpResults.From(added.Map(breakpoint => Item(workspace, breakpoint)), DebugBreakpointJsonContext.Default.DebugBreakpointItem);
     }
 
-    private static CallToolResult Remove(GerrisEngine engine, Workspace workspace, DebugBreakpointArgs args)
+    private static CallToolResult Remove(GerrisEngine engine, Workspace workspace, BreakpointLocationArgs args)
     {
-        var target = Target(workspace, args);
+        var target = Target(workspace, args.Path, args.Line);
         if (!target.IsSuccess)
         {
             return McpResults.Failure(target.Error);
@@ -137,9 +228,9 @@ internal static class DebugBreakpointTools
         return McpResults.From(removed.Map(breakpoint => Item(workspace, breakpoint)), DebugBreakpointJsonContext.Default.DebugBreakpointItem);
     }
 
-    private static CallToolResult SetEnabled(GerrisEngine engine, Workspace workspace, DebugBreakpointArgs args, bool enabled)
+    private static CallToolResult SetEnabled(GerrisEngine engine, Workspace workspace, BreakpointLocationArgs args, bool enabled)
     {
-        var target = Target(workspace, args);
+        var target = Target(workspace, args.Path, args.Line);
         if (!target.IsSuccess)
         {
             return McpResults.Failure(target.Error);
@@ -149,9 +240,9 @@ internal static class DebugBreakpointTools
         return McpResults.From(changed.Map(breakpoint => Item(workspace, breakpoint)), DebugBreakpointJsonContext.Default.DebugBreakpointItem);
     }
 
-    private static CallToolResult SetConditions(GerrisEngine engine, Workspace workspace, DebugBreakpointArgs args)
+    private static CallToolResult SetConditions(GerrisEngine engine, Workspace workspace, BreakpointConditionArgs args)
     {
-        var target = Target(workspace, args);
+        var target = Target(workspace, args.Path, args.Line);
         if (!target.IsSuccess)
         {
             return McpResults.Failure(target.Error);
@@ -161,7 +252,7 @@ internal static class DebugBreakpointTools
         return McpResults.From(changed.Map(breakpoint => Item(workspace, breakpoint)), DebugBreakpointJsonContext.Default.DebugBreakpointItem);
     }
 
-    private static CallToolResult List(GerrisEngine engine, Workspace workspace, DebugBreakpointArgs args)
+    private static CallToolResult List(GerrisEngine engine, Workspace workspace, ListBreakpointsArgs args)
     {
         var found = WorkspaceBreakpoints(workspace, engine.Breakpoints!, args.Path);
         if (!found.IsSuccess)
@@ -179,7 +270,7 @@ internal static class DebugBreakpointTools
         return McpResults.Success(new DebugBreakpointPage(page.Value.Items, page.Value.NextCursor), DebugBreakpointJsonContext.Default.DebugBreakpointPage);
     }
 
-    private static CallToolResult Clear(GerrisEngine engine, Workspace workspace, DebugBreakpointArgs args)
+    private static CallToolResult Clear(GerrisEngine engine, Workspace workspace, ClearBreakpointsArgs args)
     {
         var found = WorkspaceBreakpoints(workspace, engine.Breakpoints!, args.Path);
         if (!found.IsSuccess)
@@ -202,7 +293,7 @@ internal static class DebugBreakpointTools
         return McpResults.Success(new DebugClearResult(removed), DebugBreakpointJsonContext.Default.DebugClearResult);
     }
 
-    private static CallToolResult Status(GerrisEngine engine, Workspace workspace, DebugBreakpointArgs args)
+    private static CallToolResult Status(GerrisEngine engine, Workspace workspace, BreakpointStatusArgs args)
     {
         var resolved = DebugStepTools.Resolve(engine, args.SessionId);
         if (!resolved.IsSuccess)
@@ -237,13 +328,8 @@ internal static class DebugBreakpointTools
         return McpResults.Success(new DebugBreakpointStatusPage(page.Value.Items, page.Value.NextCursor), DebugBreakpointJsonContext.Default.DebugBreakpointStatusPage);
     }
 
-    private static async ValueTask<CallToolResult> ExceptionsAsync(GerrisEngine engine, DebugBreakpointArgs args, CancellationToken cancellationToken)
+    private static async ValueTask<CallToolResult> ExceptionsAsync(GerrisEngine engine, ExceptionBreakpointsArgs args, CancellationToken cancellationToken)
     {
-        if (args.Filters is null)
-        {
-            return Invalid("set_exception_breakpoints needs filters; an empty list clears them.");
-        }
-
         var resolved = DebugStepTools.Resolve(engine, args.SessionId);
         if (!resolved.IsSuccess)
         {
@@ -277,16 +363,11 @@ internal static class DebugBreakpointTools
         return OperationResult.Success<IReadOnlyList<StoredBreakpoint>>(all.Where(breakpoint => workspace.Root.Contains(breakpoint.Path)).ToList());
     }
 
-    /// <summary>The absolute path and line a row addresses; <c>invalid_argument</c> when either is missing.</summary>
-    private static OperationResult<(string Path, int Line)> Target(Workspace workspace, DebugBreakpointArgs args)
+    /// <summary>The absolute path and line a location row addresses.</summary>
+    private static OperationResult<(string Path, int Line)> Target(Workspace workspace, string path, int line)
     {
-        if (args.Path is null || args.Line is null)
-        {
-            return OperationResult<(string Path, int Line)>.Failure(ErrorCodes.InvalidArgument, "This breakpoint row needs path and line.");
-        }
-
-        var absolute = AbsoluteOf(workspace, args.Path);
-        return absolute.IsSuccess ? OperationResult.Success((absolute.Value, args.Line.Value)) : OperationResult<(string Path, int Line)>.Failure(absolute.Error);
+        var absolute = AbsoluteOf(workspace, path);
+        return absolute.IsSuccess ? OperationResult.Success((absolute.Value, line)) : OperationResult<(string Path, int Line)>.Failure(absolute.Error);
     }
 
     private static OperationResult<string> AbsoluteOf(Workspace workspace, string path)
@@ -315,6 +396,4 @@ internal static class DebugBreakpointTools
         var resolved = workspace.Root.Resolve(absolute);
         return resolved.IsSuccess ? resolved.Value.Relative.Value : absolute;
     }
-
-    private static CallToolResult Invalid(string message) => McpResults.Failure(new OperationError(ErrorCodes.InvalidArgument, message));
 }
