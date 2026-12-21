@@ -12,6 +12,8 @@ public sealed class BuildLanguageTests
 {
     [TestMethod]
     [DataRow("src/App/App.csproj", "msbuild")]
+    [DataRow("src/App/App.fsproj", "msbuild")]
+    [DataRow("src/App/App.vbproj", "msbuild")]
     [DataRow("src/App/Directory.Build.props", "msbuild")]
     [DataRow("Directory.Build.targets", "msbuild")]
     [DataRow("Directory.Packages.props", "msbuild")]
@@ -62,13 +64,26 @@ public sealed class BuildLanguageTests
     }
 
     [TestMethod]
-    public void Select_SlnFile_IsPlainTextBecauseNoGrammarIsBundled()
+    public void Tokenize_SolutionContent_ColorsKeywordsGuidsStringsAndComments()
     {
-        var selection = Select("solution");
+        var lines = new[]
+        {
+            "Microsoft Visual Studio Solution File, Format Version 12.00",
+            "Project(\"{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}\") = \"App\", \"App\\App.csproj\", \"{1B2C3D4E-0000-4000-8000-0123456789AB}\"",
+            "EndProject",
+            "# solution notes",
+        };
 
-        Assert.AreEqual(HighlightEngine.Plain, selection.Engine);
-        Assert.IsNull(selection.Reason);
-        Assert.IsEmpty(Lines(selection, "Microsoft Visual Studio Solution File, Format Version 12.00")[0]);
+        var spans = Lines(Select("solution"), lines);
+
+        Assert.AreEqual(HighlightEngine.TextMate, Select("solution").Engine);
+        AssertColored(lines[0], spans[0], "Microsoft Visual Studio Solution File, Format Version 12.00", HighlightCategory.Keyword);
+        AssertColored(lines[1], spans[1], "Project", HighlightCategory.Keyword);
+        AssertColored(lines[1], spans[1], "=", HighlightCategory.Operator);
+        AssertColored(lines[1], spans[1], "\"App\"", HighlightCategory.String);
+        AssertColored(lines[1], spans[1], "{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}", HighlightCategory.Constant);
+        AssertColored(lines[2], spans[2], "EndProject", HighlightCategory.Keyword);
+        AssertColored(lines[3], spans[3], "# solution notes", HighlightCategory.Comment);
     }
 
     [TestMethod]

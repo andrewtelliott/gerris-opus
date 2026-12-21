@@ -40,13 +40,15 @@ public sealed class TextMateLanguageTests
     }
 
     [TestMethod]
-    public void Tokenize_ScssLineComment_ColorsTheComment()
+    [DataRow("scss")]
+    [DataRow("less")]
+    public void Tokenize_StylesheetLineComment_ColorsTheComment(string languageId)
     {
-        var lines = new[] { "  color: red; // note" };
+        var lines = new[] { ".card {", "  color: red; // note", "}" };
 
-        var spans = Lines(Select("scss"), lines);
+        var spans = Lines(Select(languageId), lines);
 
-        AssertColored(lines[0], spans[0], "// note", HighlightCategory.Comment);
+        AssertColored(lines[1], spans[1], "// note", HighlightCategory.Comment);
     }
 
     [TestMethod]

@@ -92,7 +92,7 @@ public sealed class FallbackHighlighter(GrammarStore grammars)
     private static readonly TimeSpan LineTimeLimit = TimeSpan.FromMilliseconds(500);
 
     private readonly Lock _gate = new();
-    private RegistryOptions? _bundled;
+    private GerrisTextMateGrammars? _bundled;
     private TextMateRegistry? _registry;
 
     /// <summary>Selects the engine for a language id; an id the registry does not know is plain text with a reason.</summary>
@@ -205,12 +205,12 @@ public sealed class FallbackHighlighter(GrammarStore grammars)
                 if (_registry is null)
                 {
                     // The theme is required by the interpreter and otherwise unused: categories come from scopes.
-                    var bundled = new RegistryOptions(ThemeName.Light);
+                    var bundled = new GerrisTextMateGrammars();
                     _registry = new TextMateRegistry(bundled);
                     _bundled = bundled;
                 }
 
-                var scope = _bundled!.GetScopeByLanguageId(languageId);
+                var scope = _bundled!.ScopeFor(languageId);
                 if (scope is null)
                 {
                     return null;

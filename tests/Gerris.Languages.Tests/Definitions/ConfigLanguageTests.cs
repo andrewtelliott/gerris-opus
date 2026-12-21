@@ -17,6 +17,8 @@ public sealed class ConfigLanguageTests
     [DataRow(".env", "dotenv")]
     [DataRow(".env.local", "dotenv")]
     [DataRow("apps/web/.env.production", "dotenv")]
+    [DataRow("apps/web/.env.staging", "dotenv")]
+    [DataRow(".env.sample", "dotenv")]
     [DataRow("Cargo.toml", "toml")]
     [DataRow("Makefile", "makefile")]
     [DataRow("build/GNUmakefile", "makefile")]
@@ -73,13 +75,20 @@ public sealed class ConfigLanguageTests
     }
 
     [TestMethod]
-    public void Select_Toml_IsPlainTextBecauseNoGrammarIsBundled()
+    public void Tokenize_TomlFile_ColorsCommentTableKeyValueAndDate()
     {
-        var selection = Select("toml");
+        var lines = new[] { "# local settings", "[package]", "name = \"app\"", "port = 8080", "debug = true", "when = 1979-05-27" };
 
-        Assert.AreEqual(HighlightEngine.Plain, selection.Engine);
-        Assert.IsNull(selection.Reason);
-        Assert.IsEmpty(Lines(selection, "[package]", "name = \"app\"")[0]);
+        var spans = Lines(Select("toml"), lines);
+
+        Assert.AreEqual(HighlightEngine.TextMate, Select("toml").Engine);
+        AssertColored(lines[0], spans[0], "# local settings", HighlightCategory.Comment);
+        AssertColored(lines[1], spans[1], "package", HighlightCategory.Heading);
+        AssertColored(lines[2], spans[2], "name", HighlightCategory.Variable);
+        AssertColored(lines[2], spans[2], "\"app\"", HighlightCategory.String);
+        AssertColored(lines[3], spans[3], "8080", HighlightCategory.Number);
+        AssertColored(lines[4], spans[4], "true", HighlightCategory.Constant);
+        AssertColored(lines[5], spans[5], "1979-05-27", HighlightCategory.Constant);
     }
 
     [TestMethod]

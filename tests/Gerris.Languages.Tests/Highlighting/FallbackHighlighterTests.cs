@@ -46,13 +46,13 @@ public sealed class FallbackHighlighterTests
 
         textMate.Sort(StringComparer.Ordinal);
         CollectionAssert.AreEqual(
-            new[] { "dockerfile", "dotenv", "gitignore", "ini", "less", "makefile", "markdown", "msbuild", "powershell", "scss", "slnx", "sql", "xml", "xslt", "yaml" },
+            new[] { "dockerfile", "dotenv", "gitignore", "ini", "less", "makefile", "markdown", "msbuild", "powershell", "scss", "slnx", "solution", "sql", "toml", "xml", "xslt", "yaml" },
             textMate);
         Assert.IsEmpty(store.Loaded, "Selecting an engine must not keep any Tree-sitter grammar loaded.");
     }
 
     /// <summary>Shipped languages with neither a Tree-sitter grammar nor a TextMate grammar in TextMateSharp.Grammars 2.0.3.</summary>
-    private static readonly string[] NoBundledGrammar = ["plaintext", "sass", "solution", "toml", "vue"];
+    private static readonly string[] NoBundledGrammar = ["plaintext", "sass", "vue"];
 
     [TestMethod]
     public void TokenizeLine_LanguageWithoutTreeSitterGrammar_YieldsKeywordStringAndCommentSpans()
