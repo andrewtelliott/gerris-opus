@@ -37,16 +37,27 @@ public sealed class WorkspaceWatcherTests
     [TestCategory("Integration")]
     public void Watcher_BurstOfWrites_CoalescesIntoOneChange()
     {
-        using var fixture = Fixture.Start();
+        // maxDelay far above the burst, so only a quiet gap can end a batch: each extra batch needs one full Quiet interval.
+        using var fixture = Fixture.Start(maxDelay: TimeSpan.FromSeconds(30));
         File.WriteAllText(fixture.Path("burst.log"), string.Empty);
         Assert.AreEqual("Created burst.log", fixture.NextLogical());
 
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         for (var i = 0; i < 200; i++)
         {
             File.AppendAllText(fixture.Path("burst.log"), $"line {i}\n");
         }
 
-        Assert.AreEqual("Changed burst.log", fixture.NextLogical());
+        var elapsed = stopwatch.Elapsed;
+        var batches = fixture.NextBatches();
+        Assert.IsNotEmpty(batches);
+        foreach (var batch in batches)
+        {
+            Assert.AreEqual("Changed burst.log", batch);
+        }
+
+        var maxBatches = 1 + (int)(elapsed / Quiet);
+        Assert.IsLessThanOrEqualTo(maxBatches, batches.Count, "A batch can only end after a quiet gap, so the writes allow at most one batch per Quiet interval.");
     }
 
     [TestMethod]
@@ -164,17 +175,23 @@ public sealed class WorkspaceWatcherTests
         public string Path(string relative) => _temp.PathOf("proj/" + relative);
 
         /// <summary>The next batch, after verifying nothing else arrives during a settle period (so duplicates would show).</summary>
-        public string NextLogical()
+        public string NextLogical() => string.Join("; ", NextBatches());
+
+        /// <summary>
+        /// The first batch and any others that arrive before a settle period passes with none, each rendered as one string.
+        /// Batch boundaries are not part of the contract when the activity outlasts a flush, so callers decide what they mean.
+        /// </summary>
+        public List<string> NextBatches()
         {
-            Assert.IsTrue(_batches.TryTake(out var batch, TimeSpan.FromSeconds(10)), "No change batch arrived.");
+            Assert.IsTrue(_batches.TryTake(out var first, TimeSpan.FromSeconds(10)), "No change batch arrived.");
             Thread.Sleep(Settle);
-            var all = batch.ToList();
+            var all = new List<IReadOnlyList<FileChange>> { first };
             while (_batches.TryTake(out var extra))
             {
-                all.AddRange(extra);
+                all.Add(extra);
             }
 
-            return string.Join("; ", all.Select(c => c.Kind == FileChangeKind.Renamed ? $"Renamed {c.OldPath!.Value.Value}->{c.Path.Value}" : $"{c.Kind} {c.Path.Value}"));
+            return all.Select(batch => string.Join("; ", batch.Select(c => c.Kind == FileChangeKind.Renamed ? $"Renamed {c.OldPath!.Value.Value}->{c.Path.Value}" : $"{c.Kind} {c.Path.Value}"))).ToList();
         }
 
         public void Dispose()

@@ -1,0 +1,7 @@
+{
+  "id": "scss",
+  "name": "SCSS",
+  "extensions": [".scss"],
+  "comments": { "line": "//", "block": { "start": "/*", "end": "*/" } },
+  "indentation": { "increaseAfter": ["{"], "decreaseBefore": ["}"] }
+}
