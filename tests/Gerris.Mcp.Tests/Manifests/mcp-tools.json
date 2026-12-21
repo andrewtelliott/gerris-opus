@@ -476,7 +476,7 @@
     {
       "name": "close_terminal",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-275",
       "description": "Close a terminal and terminate its processes.",
       "scopes": [
@@ -485,7 +485,32 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "terminalId": {
+            "type": "string",
+            "description": "Id returned by create_terminal."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "terminalId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "terminalId"
+      ],
+      "result": {
+        "properties": []
+      }
     },
     {
       "name": "close_workspace",
@@ -874,7 +899,7 @@
     {
       "name": "create_terminal",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-275",
       "description": "Start a terminal running a shell.",
       "scopes": [
@@ -883,7 +908,61 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Directory relative to the workspace root; omit for the root."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "terminalId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "title",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "exitCode",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "columns",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "rows",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "debug_test",
@@ -3576,7 +3655,7 @@
     {
       "name": "get_terminal_status",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-275",
       "description": "Report a terminal\u0027s state, size and exit code.",
       "scopes": [
@@ -3585,7 +3664,63 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "terminalId": {
+            "type": "string",
+            "description": "Id returned by create_terminal."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "terminalId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "terminalId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "terminalId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "title",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "exitCode",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "columns",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "rows",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_test_output",
@@ -4020,7 +4155,7 @@
     {
       "name": "interrupt_terminal",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-275",
       "description": "Send an interrupt to a terminal\u0027s foreground process.",
       "scopes": [
@@ -4028,7 +4163,32 @@
       ],
       "hints": [
         "Destructive"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "terminalId": {
+            "type": "string",
+            "description": "Id returned by create_terminal."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "terminalId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "terminalId"
+      ],
+      "result": {
+        "properties": []
+      }
     },
     {
       "name": "list_branches",
@@ -4479,7 +4639,7 @@
     {
       "name": "list_terminals",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-275",
       "description": "List terminals.",
       "scopes": [
@@ -4488,7 +4648,41 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of a previous page; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_test_configurations",
@@ -5172,7 +5366,7 @@
     {
       "name": "read_terminal_output",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-275",
       "description": "Read a terminal\u0027s bounded scrollback, paged.",
       "scopes": [
@@ -5182,7 +5376,62 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "terminalId": {
+            "type": "string",
+            "description": "Id returned by create_terminal."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor from a previous read; omit for the oldest retained output."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "terminalId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "terminalId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "text",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "missedLines",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "truncated",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "redo_edit",
@@ -6569,7 +6818,7 @@
     {
       "name": "write_terminal",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-275",
       "description": "Send input to a terminal.",
       "scopes": [
@@ -6578,7 +6827,38 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "terminalId": {
+            "type": "string",
+            "description": "Id returned by create_terminal."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text to send exactly as given, at most 64 KiB of UTF-8; no newline is added."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "terminalId",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "terminalId",
+        "text"
+      ],
+      "result": {
+        "properties": []
+      }
     }
   ]
 }
