@@ -1,0 +1,6 @@
+{
+  "id": "vue",
+  "name": "Vue",
+  "extensions": [".vue"],
+  "comments": { "block": { "start": "<!--", "end": "-->" } }
+}
