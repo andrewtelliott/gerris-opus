@@ -1800,7 +1800,7 @@
     {
       "name": "get_call_stack",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-266",
       "description": "Return the call stack of a stopped thread, paged.",
       "scopes": [
@@ -1809,7 +1809,51 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_capabilities",
@@ -3582,7 +3626,7 @@
     {
       "name": "get_scopes",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-266",
       "description": "Return the variable scopes of a stack frame.",
       "scopes": [
@@ -3591,7 +3635,51 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_service_diagnostics",
@@ -3730,7 +3818,7 @@
     {
       "name": "get_stack_frame",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-266",
       "description": "Return one stack frame.",
       "scopes": [
@@ -3739,7 +3827,81 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "threadId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "frameId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "stopGeneration",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "line",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "column",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "presentationHint",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_supported_languages",

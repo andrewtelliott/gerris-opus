@@ -298,13 +298,22 @@ internal static class DebugBreakpointTools
     private static DebugBreakpointItem Item(Workspace workspace, StoredBreakpoint breakpoint) =>
         new(RelativeOf(workspace, breakpoint.Path), breakpoint.Line, breakpoint.Enabled, breakpoint.Condition, breakpoint.HitCondition, breakpoint.LogMessage);
 
-    /// <summary>The path relative to the workspace root (<c>/</c>-separated); an absolute path outside it is returned unchanged.</summary>
-    private static string RelativeOf(Workspace workspace, string absolute)
+    /// <summary>
+    /// The path relative to the workspace root (<c>/</c>-separated); an absolute path outside it is returned unchanged.
+    /// A path spelled through a link to the root (macOS <c>/var</c> for <c>/private/var</c>) is followed to its canonical form.
+    /// </summary>
+    internal static string RelativeOf(Workspace workspace, string absolute)
     {
         var separator = workspace.Root.Rules.Style == PathStyle.Windows ? '\\' : '/';
         var root = workspace.Root.Path.Value;
         var prefix = root.EndsWith(separator) ? root : root + separator;
-        return absolute.StartsWith(prefix, StringComparison.Ordinal) ? absolute[prefix.Length..].Replace(separator, '/') : absolute;
+        if (absolute.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return absolute[prefix.Length..].Replace(separator, '/');
+        }
+
+        var resolved = workspace.Root.Resolve(absolute);
+        return resolved.IsSuccess ? resolved.Value.Relative.Value : absolute;
     }
 
     private static CallToolResult Invalid(string message) => McpResults.Failure(new OperationError(ErrorCodes.InvalidArgument, message));
