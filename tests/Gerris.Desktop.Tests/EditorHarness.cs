@@ -10,15 +10,15 @@ namespace Gerris.Desktop.Tests;
 /// <summary>A focused <see cref="CodeEditor"/> in a shown headless window, editing a core document. Create and use inside <see cref="UiSession.Run"/>.</summary>
 internal sealed class EditorHarness
 {
-    public EditorHarness(string text, NewlineKind newline = NewlineKind.Lf)
-        : this(new Document(TextBuffer.FromText(text), new DocumentFormat(TextEncodingKind.Utf8, newline)))
+    public EditorHarness(string text, NewlineKind newline = NewlineKind.Lf, EditorHighlighting? highlighting = null)
+        : this(new Document(TextBuffer.FromText(text), new DocumentFormat(TextEncodingKind.Utf8, newline)), highlighting)
     {
     }
 
-    public EditorHarness(Document document)
+    public EditorHarness(Document document, EditorHighlighting? highlighting = null)
     {
         Document = document;
-        Editor = new CodeEditor(Clipboard);
+        Editor = new CodeEditor(Clipboard, highlighting);
         Window = new Window { Width = 800, Height = 600, Content = Editor };
         Window.Show();
         UiSession.Pump();

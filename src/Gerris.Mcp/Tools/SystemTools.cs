@@ -19,12 +19,12 @@ internal static class SystemTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("get_editor_status", NoArguments, McpToolAdapters.Sync(GetEditorStatus)),
-        new("get_capabilities", NoArguments, McpToolAdapters.Sync(GetCapabilities)),
-        new("get_memory_usage", NoArguments, McpToolAdapters.Sync(GetMemoryUsage)),
-        new("get_active_services", NoArguments, McpToolAdapters.Sync(GetActiveServices)),
-        new("get_events", EventsArguments, McpToolAdapters.Sync(GetEvents)),
-        new("get_service_diagnostics", PageArguments, McpToolAdapters.Sync(GetServiceDiagnostics)),
+        new("get_editor_status", NoArguments, McpToolAdapters.Sync(GetEditorStatus), SystemToolsJson.Default.EditorStatus),
+        new("get_capabilities", NoArguments, McpToolAdapters.Sync(GetCapabilities), SystemToolsJson.Default.Capabilities),
+        new("get_memory_usage", NoArguments, McpToolAdapters.Sync(GetMemoryUsage), SystemToolsJson.Default.MemoryUsage),
+        new("get_active_services", NoArguments, McpToolAdapters.Sync(GetActiveServices), SystemToolsJson.Default.ServiceList),
+        new("get_events", EventsArguments, McpToolAdapters.Sync(GetEvents), SystemToolsJson.Default.EventBatch),
+        new("get_service_diagnostics", PageArguments, McpToolAdapters.Sync(GetServiceDiagnostics), SystemToolsJson.Default.DiagnosticPage),
     ];
 
     private static CallToolResult GetEditorStatus(McpToolCall call) =>
@@ -99,15 +99,17 @@ internal sealed record DiagnosticItem(string Source, string Property, string Mes
 internal sealed record DiagnosticPage(IReadOnlyList<DiagnosticItem> Items, string? NextCursor);
 
 /// <summary>Arguments of the paged diagnostics tool.</summary>
-internal sealed record DiagnosticsArgs(string? Cursor);
+internal sealed record DiagnosticsArgs(string? Cursor = null);
 
 /// <summary>Arguments of <c>get_events</c>: the cursor to read after and the batch size.</summary>
-internal sealed record EventsArgs(long? AfterSequence, int? MaxCount);
+internal sealed record EventsArgs(long? AfterSequence = null, int? MaxCount = null);
 
 /// <summary>Source-generated JSON contract for the system tools (NativeAOT-safe; unknown members are errors).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(EditorStatus))]
 [JsonSerializable(typeof(Capabilities))]
 [JsonSerializable(typeof(MemoryUsage))]

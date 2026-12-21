@@ -12,8 +12,8 @@ internal static class FileCreationTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("create_file", CreateFileArguments, McpToolAdapters.Sync(CreateFile)),
-        new("create_directory", CreateDirectoryArguments, McpToolAdapters.Sync(CreateDirectory)),
+        new("create_file", CreateFileArguments, McpToolAdapters.Sync(CreateFile), FileCreationToolsJson.Default.FileEntryInfo),
+        new("create_directory", CreateDirectoryArguments, McpToolAdapters.Sync(CreateDirectory), FileCreationToolsJson.Default.FileEntryInfo),
     ];
 
     private static CallToolResult CreateFile(McpToolCall call) =>

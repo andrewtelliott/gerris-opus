@@ -12,7 +12,10 @@ using Avalonia.Media.Immutable;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
+using Gerris.Core.Documents;
 using Gerris.Core.Settings;
+using Gerris.Core.Text;
+using System.Diagnostics;
 using Gerris.Desktop.Appearance;
 using Document = Gerris.Core.Documents.Document;
 
@@ -68,14 +71,23 @@ internal sealed class CodeEditor : Decorator
     };
 
     private readonly ITextClipboard _clipboard;
+    private readonly EditorHighlighting? _highlighting;
 
     /// <summary>True while the selection is being copied between the session and the view, in either direction.</summary>
     private bool _syncingSelection;
 
+    /// <summary>The highlights of the shown document; null while no document is shown or no highlighting services were given.</summary>
+    private DocumentHighlighter? _highlighter;
+
+    /// <summary>The version and visible range of the last highlight request, so a repeated layout pass asks nothing again.</summary>
+    private (long Version, TextRange Visible)? _lastRequest;
+
     /// <param name="clipboard">The clipboard for cut, copy and paste; the platform clipboard of the editor's window when null.</param>
-    public CodeEditor(ITextClipboard? clipboard = null)
+    /// <param name="highlighting">The parser and highlighters shown documents are colored with; without them the text is plain.</param>
+    public CodeEditor(ITextClipboard? clipboard = null, EditorHighlighting? highlighting = null)
     {
         _clipboard = clipboard ?? new PlatformTextClipboard(this);
+        _highlighting = highlighting;
         var area = _editor.TextArea;
         area.Template = TextAreaTemplate;
         area.ReadOnlySectionProvider = CoreOwnedText.Instance;
@@ -98,6 +110,7 @@ internal sealed class CodeEditor : Decorator
         Colorizer = new SyntaxColorizer(SyntaxPalette.Create(isDark: false), NoSpans);
         area.TextView.LineTransformers.Add(Colorizer);
         _editor.TextChanged += (_, _) => Colorizer.Invalidate();
+        area.TextView.VisualLinesChanged += (_, _) => Highlight(null);
 
         area.TextEntering += OnTextEntering;
         area.Caret.PositionChanged += (_, _) => AdoptViewSelection();
@@ -133,6 +146,7 @@ internal sealed class CodeEditor : Decorator
         Session = new EditorSession(document, _clipboard);
         Session.SelectionChanged += ShowSelection;
         _editor.Document = Session.Mirror.Text;
+        OpenHighlighting(Session);
         ShowSelection();
     }
 
@@ -156,8 +170,122 @@ internal sealed class CodeEditor : Decorator
 
         Session = null;
         session.SelectionChanged -= ShowSelection;
+        CloseHighlighting(session);
         session.Dispose();
         _editor.Document = new TextDocument();
+    }
+
+    /// <summary>The highlights of the shown document, for tests; null when none are shown or no services were given.</summary>
+    internal DocumentHighlighter? Highlights => _highlighter;
+
+    private void OpenHighlighting(EditorSession session)
+    {
+        if (_highlighting is not { } services)
+        {
+            return;
+        }
+
+        var highlighter = new DocumentHighlighter(ct => services.Lease(session.Document, ct), services.Parser, services.TreeSitter, services.Fallback);
+        _highlighter = highlighter;
+        Colorizer.SetSpans(line => highlighter.SpansOf(line.LineNumber - 1));
+        highlighter.Changed += OnHighlightsChanged;
+        session.Mirror.Replayed += OnReplayed;
+        session.LanguageChanged += OnLanguageChanged;
+        OnLanguageChanged();
+    }
+
+    private void CloseHighlighting(EditorSession session)
+    {
+        if (_highlighter is not { } highlighter)
+        {
+            return;
+        }
+
+        session.Mirror.Replayed -= OnReplayed;
+        session.LanguageChanged -= OnLanguageChanged;
+        highlighter.Changed -= OnHighlightsChanged;
+        highlighter.Dispose();
+        _highlighter = null;
+        _lastRequest = null;
+        Colorizer.SetSpans(NoSpans);
+    }
+
+    private void OnLanguageChanged() => Background(ChangeLanguageAsync);
+
+    private async Task ChangeLanguageAsync()
+    {
+        if (_highlighter is not { } highlighter || Session is not { } session)
+        {
+            return;
+        }
+
+        await highlighter.SetLanguageAsync(session.Language);
+        _lastRequest = null;
+        await HighlightAsync(null);
+    }
+
+    /// <summary>
+    /// Runs highlighting work that no caller awaits. An exception is traced rather than left to escape: an async void
+    /// handler would take the process down. A cancelled update (the document closed while it ran) is expected and dropped.
+    /// </summary>
+    private static async void Background(Func<Task> work)
+    {
+        try
+        {
+            await work();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception e)
+        {
+            Trace.TraceError($"Syntax highlighting failed: {e}");
+        }
+    }
+
+    private void OnReplayed(DocumentChange change) => Highlight(change);
+
+    private void OnHighlightsChanged()
+    {
+        Colorizer.Invalidate();
+        TextArea.TextView.Redraw();
+    }
+
+    /// <summary>
+    /// Asks the highlighter for the visible range at the mirror's version. A view change without a document change
+    /// (scrolling, a repeated layout pass) asks again only when the visible range moved. Nothing is asked while a
+    /// replay is writing the mirror; the replay asks after it.
+    /// </summary>
+    private void Highlight(DocumentChange? change) => Background(() => HighlightAsync(change));
+
+    private async Task HighlightAsync(DocumentChange? change)
+    {
+        if (_highlighter is not { } highlighter || Session is not { } session || session.Mirror.IsReplaying || VisibleRange() is not { } visible)
+        {
+            return;
+        }
+
+        var version = session.Mirror.Version;
+        if (change is null && _lastRequest == (version.Value, visible))
+        {
+            return;
+        }
+
+        _lastRequest = (version.Value, visible);
+        await highlighter.UpdateAsync(version, session.Mirror.Snapshot, change, visible);
+    }
+
+    /// <summary>The offsets from the first visible line's start to the last visible line's end; null while the layout is invalid (a later layout pass asks again).</summary>
+    private TextRange? VisibleRange()
+    {
+        var view = TextArea.TextView;
+        if (!view.VisualLinesValid)
+        {
+            return null;
+        }
+
+        var lines = view.VisualLines;
+        return lines.Count == 0 ? null : TextRange.FromBounds(lines[0].FirstDocumentLine.Offset, lines[^1].LastDocumentLine.EndOffset);
     }
 
     /// <summary>

@@ -26,8 +26,8 @@ internal static class DocumentReadTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("read_document_range", RangeSchema, McpToolAdapters.Sync(ReadRange)),
-        new("get_document_version", VersionSchema, McpToolAdapters.Sync(GetVersion)),
+        new("read_document_range", RangeSchema, McpToolAdapters.Sync(ReadRange), DocumentToolsJsonContext.Default.DocumentRangeResult),
+        new("get_document_version", VersionSchema, McpToolAdapters.Sync(GetVersion), DocumentToolsJsonContext.Default.DocumentVersionResult),
     ];
 
     private static CallToolResult ReadRange(McpToolCall call) =>

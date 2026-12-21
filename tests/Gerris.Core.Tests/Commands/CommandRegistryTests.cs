@@ -192,7 +192,31 @@ public sealed class CommandRegistryTests
         Assert.IsTrue(result.IsSuccess);
     }
 
-    private static CommandDescriptor Descriptor(string id) => new(id, "Save", "File");
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("   ")]
+    public void Register_NonUiCommandWithoutScope_IsRejectedAsInvalidArgument(string? scope)
+    {
+        var registry = new CommandRegistry();
+
+        var registered = registry.Register(Descriptor("gerris.file.save") with { RequiredScopes = scope is null ? [] : [scope] }, (_, _, _) => Ok("ran"));
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, registered.Error?.Code);
+        Assert.IsEmpty(registry.List());
+    }
+
+    [TestMethod]
+    public void Register_UiOnlyCommandWithoutScope_IsAccepted()
+    {
+        var registry = new CommandRegistry();
+
+        var registered = registry.Register(new CommandDescriptor("gerris.ui.only", "Only", "View", UiOnly: true), (_, _, _) => Ok("ran"));
+
+        Assert.IsTrue(registered.IsSuccess, registered.Error?.ToString());
+    }
+
+    private static CommandDescriptor Descriptor(string id) => new(id, "Save", "File", "Read");
 
     private static ValueTask<OperationResult<JsonElement?>> Ok(string value) =>
         ValueTask.FromResult(OperationResult.Success<JsonElement?>(JsonSerializer.SerializeToElement(value, TestJsonStrings.Default.String)));

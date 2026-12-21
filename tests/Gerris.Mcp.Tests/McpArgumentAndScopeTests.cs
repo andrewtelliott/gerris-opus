@@ -77,7 +77,9 @@ public sealed class McpArgumentAndScopeTests
                     ("wrongType", true, wrong),
                 };
 
-                foreach (var (name, present, value) in variants)
+                // A property without a declared type (the value of set_setting) takes any JSON value: it only has to be there.
+                var anyValue = !properties.GetProperty(target).EnumerateObject().Any();
+                foreach (var (name, present, value) in anyValue ? variants[..1] : variants)
                 {
                     var args = new Dictionary<string, object?>();
                     foreach (var other in required.Where(other => other != target))

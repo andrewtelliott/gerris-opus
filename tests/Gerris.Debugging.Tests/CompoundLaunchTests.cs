@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using Gerris.Core.Paths;
 using Gerris.Core.Results;
+using Gerris.Debugging.Breakpoints;
 using Gerris.Platform.Processes;
 using Gerris.TestKit;
 using static Gerris.Debugging.Tests.ManagerTesting;
@@ -48,6 +50,32 @@ public sealed class CompoundLaunchTests
         CollectionAssert.AreEqual(new[] { "debug-1 Backend Running", "debug-2 Frontend Running" }, manager.Describe());
         CollectionAssert.AreEqual(new[] { "Backend", "Frontend" }, host.Started);
         Assert.IsEmpty(host.Released);
+    }
+
+    [TestMethod]
+    public async Task StartCompoundAsync_BreakpointAddedAfterStart_ReachesEveryMembersAdapter()
+    {
+        await using var host = new FakeAdapterHost();
+        var backendAdapter = host.Add("Backend");
+        var frontendAdapter = host.Add("Frontend");
+        var store = new BreakpointStore(PathRules.Linux);
+        var parsed = CompoundDebugConfiguration.Parse("""{"name":"Full stack","configurations":["Backend","Frontend"]}""");
+        Assert.IsTrue(parsed.IsSuccess, parsed.ToString());
+
+        var launching = host.Manager.StartCompoundAsync(parsed.Value, [Config("Backend"), Config("Frontend")], store);
+        await backendAdapter.PlayStartAsync(await backendAdapter.ReceiveAsync("initialize"));
+        await frontendAdapter.PlayStartAsync(await frontendAdapter.ReceiveAsync("initialize"));
+        var launched = await launching.WaitAsync(Patience);
+        Assert.IsTrue(launched.IsSuccess, launched.ToString());
+
+        store.Add("/work/main.c", 7);
+        var backendSet = await backendAdapter.ReceiveAsync("setBreakpoints");
+        var frontendSet = await frontendAdapter.ReceiveAsync("setBreakpoints");
+        await backendAdapter.RespondAsync(backendSet, """{"breakpoints":[{"id":1,"verified":true,"line":7}]}""");
+        await frontendAdapter.RespondAsync(frontendSet, """{"breakpoints":[{"id":2,"verified":true,"line":7}]}""");
+
+        Assert.AreEqual("""{"source":{"path":"/work/main.c"},"breakpoints":[{"line":7}]}""", backendSet.Arguments.GetRawText());
+        Assert.AreEqual("""{"source":{"path":"/work/main.c"},"breakpoints":[{"line":7}]}""", frontendSet.Arguments.GetRawText());
     }
 
     [TestMethod]
@@ -159,7 +187,7 @@ public sealed class CompoundLaunchTests
         var manager = host.Manager;
         using var cancellation = new CancellationTokenSource();
 
-        var launching = manager.StartCompoundAsync(Compound("A", "B"), [Config("A"), Config("B")], null, cancellation.Token);
+        var launching = manager.StartCompoundAsync(Compound("A", "B"), [Config("A"), Config("B")], (IReadOnlyList<SourceBreakpoints>?)null, cancellation.Token);
         await a.PlayStartAsync();
         await b.ReceiveAsync("initialize");
         await cancellation.CancelAsync();

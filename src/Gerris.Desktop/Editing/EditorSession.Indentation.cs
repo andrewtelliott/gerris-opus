@@ -9,7 +9,23 @@ internal sealed partial class EditorSession
     /// The language whose editing settings the commands use. Null (nothing detected yet, or a document without a
     /// path) means <see cref="IndentationSettings.Default"/> and <see cref="CommentSettings.None"/>.
     /// </summary>
-    public LanguageDefinition? Language { get; set; }
+    public LanguageDefinition? Language
+    {
+        get => _language;
+        set
+        {
+            if (_language != value)
+            {
+                _language = value;
+                LanguageChanged?.Invoke();
+            }
+        }
+    }
+
+    private LanguageDefinition? _language;
+
+    /// <summary>Raised when <see cref="Language"/> is set to a different language. UI thread only.</summary>
+    public event Action? LanguageChanged;
 
     /// <summary>
     /// Tab: indents the lines of a selection that spans lines, otherwise replaces the selection with one

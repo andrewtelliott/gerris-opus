@@ -123,9 +123,10 @@ public static class TestRunner
     /// is set it selects only the test with that name. Other runners run their declared arguments unchanged.
     /// </summary>
     /// <param name="filter">The exact test name as listed by <see cref="DiscoverAsync"/> (data rows include their arguments), or null for every test.</param>
+    /// <param name="fullyQualified">When true, <paramref name="filter"/> is matched as a substring of the fully qualified name (<c>FullyQualifiedName~</c>), for <c>Class.Method</c> names the listing does not carry.</param>
     /// <returns><c>unsupported</c> when a filter is requested for a non-MSTest profile; otherwise the execution service's errors.</returns>
     public static OperationResult<TestRun> StartRun(
-        ExecutionService service, TestRunnerProfile profile, string resultsDirectory, string? filter, bool noBuild)
+        ExecutionService service, TestRunnerProfile profile, string resultsDirectory, string? filter, bool noBuild, bool fullyQualified = false)
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(profile);
@@ -142,7 +143,7 @@ public static class TestRunner
             arguments.AddRange(["--logger", "console;verbosity=normal", "--logger", "trx;LogFileName=" + TrxFileName, "--results-directory", resultsDirectory]);
             if (filter is not null)
             {
-                arguments.AddRange(["--filter", "Name=" + EscapeFilterValue(filter)]);
+                arguments.AddRange(["--filter", (fullyQualified ? "FullyQualifiedName~" : "Name=") + EscapeFilterValue(filter)]);
             }
 
             if (noBuild)

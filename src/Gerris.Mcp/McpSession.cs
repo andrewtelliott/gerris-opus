@@ -4,6 +4,8 @@ using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Engine;
+using Gerris.Tools.Execution;
+using Gerris.Tools.Testing;
 
 namespace Gerris.Mcp;
 
@@ -46,6 +48,11 @@ public sealed class McpSession : IDisposable
     private readonly string _authorizedKey;
     private readonly Lock _gate = new();
     private readonly McpTransactions _transactions = new();
+    private readonly McpOperations _operations = new(TimeProvider.System, TimeSpan.FromMinutes(10));
+
+    /// <summary>The background operations this session started (G-278); disposed by <see cref="Dispose"/>.</summary>
+    internal McpOperations Operations => _operations;
+
     // Ids only: a remembered id names a workspace that may be closed, so it must not keep that workspace alive.
     private readonly HashSet<string> _issued = new(StringComparer.Ordinal);
     private readonly Queue<string> _issueOrder = new();
@@ -70,6 +77,12 @@ public sealed class McpSession : IDisposable
         _authorizedKey = engine.PathRules.Key(root.Value.Path);
     }
 
+    /// <summary>Test runs this session started, by session-owned id (G-272). Runs of other sessions are not observable here; a run's results directory is released when it leaves this registry or the session ends.</summary>
+    internal McpOwnedRuns<OwnedTestRun> TestRuns { get; } = new(run => run.Run.IsFinished, run => run.Release());
+
+    /// <summary>Test listings this session discovered (G-272), by session-owned id: <c>discover_tests</c> pages them without discovering again.</summary>
+    internal McpOwnedRuns<IReadOnlyList<string>> Discoveries { get; } = new(_ => true);
+
     /// <summary>The profile this session was opened with.</summary>
     public McpProfile Profile { get; }
 
@@ -81,6 +94,10 @@ public sealed class McpSession : IDisposable
 
     /// <summary>The edit transactions this session has open (G-277); released by <see cref="Dispose"/>.</summary>
     internal McpTransactions Transactions => _transactions;
+
+    /// <summary>The runs (builds, test runs, processes) this session started; released and stopped by <see cref="Dispose"/>.</summary>
+    internal McpOwnedRuns<ExecutionTools.OwnedExecution> Runs { get; } =
+        new(run => run.Operation.Snapshot().State != ExecutionState.Running);
 
     /// <summary>Owner key this session starts <see cref="McpOperations"/> work under; <see cref="Close"/> cancels it.</summary>
     public string Owner { get; } = Mint();
@@ -96,8 +113,21 @@ public sealed class McpSession : IDisposable
         Dispose();
     }
 
-    /// <summary>Rolls back and releases every transaction the session still holds.</summary>
-    public void Dispose() => _transactions.Dispose();
+    /// <summary>
+    /// Rolls back and releases every transaction the session still holds, stops every build or program it still has
+    /// going, and stops its test runs and removes their results directories.
+    /// </summary>
+    public void Dispose()
+    {
+        _transactions.Dispose();
+        _operations.Dispose();
+        foreach (var run in Runs.RemoveAll(this))
+        {
+            run.Stop();
+        }
+
+        TestRuns.ReleaseOwnedBy(this);
+    }
 
     /// <summary>Describes the current workspace and issues (or reissues) its id to this session.</summary>
     /// <returns><c>invalid_state</c> when no workspace is open; <c>permission_denied</c> when its root is not authorized.</returns>

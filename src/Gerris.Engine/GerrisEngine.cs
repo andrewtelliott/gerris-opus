@@ -83,7 +83,9 @@ public sealed class GerrisEngine : IDisposable
 
         Workspaces = new WorkspaceService();
         Workspaces.CurrentChanged += OnWorkspaceChanged;
-        Languages = LanguageRegistry.Load(LanguageRegistry.BuiltInDirectory);
+        Languages = options.DataDirectory is null
+            ? LanguageRegistry.Load(LanguageRegistry.BuiltInDirectory)
+            : LanguageRegistry.Load(LanguageRegistry.BuiltInDirectory, LanguageRegistry.UserDirectoryIn(options.DataDirectory));
         Terminals = new TerminalService(defaultWorkingDirectory: () => Workspaces.Current?.Root.Path.Value);
         Syntax = new SyntaxService(Languages, PathOfOpenDocument);
         Debugging = new DebugSessionManager(StartDebugAdapterAsync);
@@ -91,6 +93,10 @@ public sealed class GerrisEngine : IDisposable
             () => Workspaces.Current,
             new DebugAdapterCatalog(_debugAdapters.Keys.Select(type => new DebugAdapterDefinition(type, type, [], []))));
         LanguageServers = new LanguageServerHost();
+        // Read once at construction: a changed languageServer.idleTimeoutMinutes applies from the next engine start.
+        var idleMinutes = Settings?.Load().Settings.LanguageServerIdleTimeoutMinutes ?? EditorSettings.DefaultLanguageServerIdleTimeoutMinutes;
+        LanguageSessions = new LanguageSessions(Languages, LanguageServers, Trust, idleMinutes == 0 ? null : TimeSpan.FromMinutes(idleMinutes), Time);
+        LanguageSessions.Faulted += error => Events.Publish(new EngineEvent("language_session_failed", error.Message));
         Git = new GitCli();
         DebugCommands.Register(
             Commands,
@@ -151,6 +157,12 @@ public sealed class GerrisEngine : IDisposable
     /// <summary>Language server processes, shared by every workspace; nothing starts until a server is acquired.</summary>
     public LanguageServerHost LanguageServers { get; }
 
+    /// <summary>
+    /// Language-server sessions shared by UI and MCP: one per workspace root and language, closed with the workspace and
+    /// refused for an untrusted root. Built on <see cref="LanguageServers"/>.
+    /// </summary>
+    public LanguageSessions LanguageSessions { get; }
+
     /// <summary>Git command runner; no git process runs until one is requested.</summary>
     public GitCli Git { get; }
 
@@ -177,6 +189,7 @@ public sealed class GerrisEngine : IDisposable
         {
             Terminals.Dispose();
             Debugging.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            LanguageSessions.DisposeAsync().AsTask().GetAwaiter().GetResult();
             LanguageServers.Dispose();
             Syntax.Dispose();
             Workspaces.Close(DirtyClosePolicy.Discard);
@@ -247,17 +260,26 @@ public sealed class GerrisEngine : IDisposable
         _openRoot = workspace.Root;
         Execution = workspace.Own(new ExecutionService(workspace.Root, IsTrusted));
         Breakpoints = new BreakpointStore(PathRules);
-        workspace.Documents.Closed += closed => Syntax.Release(closed.Document);
+        workspace.Documents.Closed += closed =>
+        {
+            Syntax.Release(closed.Document);
+            LanguageSessions.DocumentClosed(workspace.Root, closed.Location.Absolute);
+        };
     }
 
     /// <summary>
-    /// Ends the closed workspace's language servers and the debug sessions the engine can list, then returns. Waits at
-    /// most <see cref="WorkspaceCloseTimeout"/>; a process still stopping then keeps stopping in the background.
+    /// Ends the closed workspace's language servers and every debug session, including those still starting, then
+    /// returns. Waits at most <see cref="WorkspaceCloseTimeout"/>; a process still stopping then keeps stopping in the
+    /// background.
     /// </summary>
     private void EndWorkspaceProcesses(WorkspaceRoot root)
     {
-        var pending = new List<Task> { LanguageServers.CloseWorkspaceAsync(root) };
-        pending.AddRange(Debugging.List().Select(session => Debugging.TerminateAsync(session.Id)));
+        var pending = new List<Task>
+        {
+            LanguageSessions.CloseWorkspaceAsync(root),
+            LanguageServers.CloseWorkspaceAsync(root),
+            Debugging.TerminateAllAsync(),
+        };
         Task.WhenAny(Task.WhenAll(pending), Task.Delay(WorkspaceCloseTimeout)).GetAwaiter().GetResult();
     }
 

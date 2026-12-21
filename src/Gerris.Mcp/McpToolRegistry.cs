@@ -13,7 +13,8 @@ namespace Gerris.Mcp;
 /// <param name="Name">Must be a <see cref="McpEntryKind.Tool"/> entry of <see cref="McpToolCatalog"/>; its description, scopes and hints come from there.</param>
 /// <param name="InputSchema">The tool's JSON Schema as an object literal, written out explicitly (no reflection-generated schema).</param>
 /// <param name="Handler">Runs one call; the arguments are already known to be a JSON object.</param>
-public sealed record McpToolRegistration(string Name, string InputSchema, McpToolHandler Handler);
+/// <param name="ResultContract">The JSON type of the handler's successful result. The regression manifest records its properties; a tool without one fails the manifest test.</param>
+public sealed record McpToolRegistration(string Name, string InputSchema, McpToolHandler Handler, JsonTypeInfo? ResultContract = null);
 
 /// <summary>
 /// Runs one tool call. The token is the SDK request's token: when the client cancels, it is cancelled, and a handler
@@ -110,11 +111,11 @@ public sealed class McpToolRegistry
 {
     private static readonly JsonElement EmptyObject = JsonElement.Parse("{}"u8);
 
-    private readonly List<(McpToolInfo Info, Tool Tool, McpToolHandler Handler)> _tools;
+    private readonly List<(McpToolInfo Info, Tool Tool, McpToolHandler Handler, JsonTypeInfo? ResultContract)> _tools;
     private readonly Dictionary<string, int> _index;
     private readonly SecretRedactor? _redactor;
 
-    private McpToolRegistry(List<(McpToolInfo, Tool, McpToolHandler)> tools, SecretRedactor? redactor)
+    private McpToolRegistry(List<(McpToolInfo, Tool, McpToolHandler, JsonTypeInfo?)> tools, SecretRedactor? redactor)
     {
         _tools = tools;
         _redactor = redactor;
@@ -131,7 +132,7 @@ public sealed class McpToolRegistry
     public static McpToolRegistry Create(IEnumerable<McpToolRegistration> registrations, SecretRedactor? redactor = null)
     {
         ArgumentNullException.ThrowIfNull(registrations);
-        var tools = new List<(McpToolInfo, Tool, McpToolHandler)>();
+        var tools = new List<(McpToolInfo, Tool, McpToolHandler, JsonTypeInfo?)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var registration in registrations)
         {
@@ -153,7 +154,7 @@ public sealed class McpToolRegistry
                 InputSchema = JsonElement.Parse(registration.InputSchema),
                 Annotations = info.ToAnnotations(),
             };
-            tools.Add((info, tool, registration.Handler));
+            tools.Add((info, tool, registration.Handler, registration.ResultContract));
         }
 
         return new McpToolRegistry(tools, redactor);
@@ -164,7 +165,7 @@ public sealed class McpToolRegistry
     {
         ArgumentNullException.ThrowIfNull(session);
         var listed = new List<Tool>(_tools.Count);
-        foreach (var (info, tool, _) in _tools)
+        foreach (var (info, tool, _, _) in _tools)
         {
             if (McpToolCatalog.IsAllowed(info.Name, session.Scopes))
             {
@@ -173,6 +174,15 @@ public sealed class McpToolRegistry
         }
 
         return listed;
+    }
+
+    /// <summary>Each registered tool's name and declared result contract, in registration order; a null contract means none was declared.</summary>
+    internal IEnumerable<(string Name, JsonTypeInfo? ResultContract)> ResultContracts()
+    {
+        foreach (var (info, _, _, contract) in _tools)
+        {
+            yield return (info.Name, contract);
+        }
     }
 
     /// <summary>
@@ -190,6 +200,37 @@ public sealed class McpToolRegistry
     {
         var result = await Invoke(session, name, arguments, cancellationToken).ConfigureAwait(false);
         return _redactor is null ? result : Redact(result, _redactor);
+    }
+
+    /// <summary>
+    /// Answers <c>resources/read</c> through the same redaction exit as <see cref="Call"/>: text contents and the message of
+    /// a refusal are masked (lengths kept). Blob contents are base64 and are returned unchanged.
+    /// </summary>
+    /// <exception cref="McpProtocolException">The resource is refused; its message is masked when a redactor is set.</exception>
+    public ReadResourceResult ReadResource(McpSession session, string uri)
+    {
+        ReadResourceResult result;
+        try
+        {
+            result = McpResources.Read(session, uri);
+        }
+        catch (McpProtocolException error) when (_redactor is not null)
+        {
+            throw new McpProtocolException(_redactor.Mask(error.Message) ?? string.Empty, error.ErrorCode);
+        }
+
+        if (_redactor is not null)
+        {
+            foreach (var content in result.Contents)
+            {
+                if (content is TextResourceContents text)
+                {
+                    text.Text = _redactor.Mask(text.Text) ?? string.Empty;
+                }
+            }
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -272,7 +313,7 @@ public sealed class McpToolRegistry
             throw McpResults.UnknownTool(name);
         }
 
-        var (info, _, handler) = _tools[position];
+        var (info, _, handler, _) = _tools[position];
         if (!McpToolCatalog.IsAllowed(name, session.Scopes))
         {
             return McpResults.Failure(new OperationError(

@@ -11,5 +11,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Gerris.Mcp.Tests" />
     <InternalsVisibleTo Include="Gerris.Desktop.Tests" />
+    <!-- G-292: the race suite reaches internal gates (syntax completion, LSP reply handling) without test-only seams. -->
+    <InternalsVisibleTo Include="Gerris.Architecture.Tests" />
   </ItemGroup>
 </Project>
