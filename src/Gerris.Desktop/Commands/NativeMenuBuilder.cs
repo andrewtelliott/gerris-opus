@@ -30,11 +30,14 @@ internal static class NativeMenuBuilder
         var file = new List<string>
         {
             ShellWindow.OpenFileCommand,
+            ShellWindow.OpenFolderCommand,
+            ShellWindow.NewFileCommand,
             ShellWindow.QuickOpenCommand,
             ShellWindow.SaveFileCommand,
             ShellWindow.SaveFileAsCommand,
             ShellWindow.SaveAllCommand,
             ShellWindow.CloseTabCommand,
+            ShellWindow.CloseFolderCommand,
             GitPanel.TrustFolderCommand,
         };
         if (!macOS)
@@ -45,7 +48,7 @@ internal static class NativeMenuBuilder
         var menus = new List<(string Menu, string[] Commands)>
         {
             ("File", file.ToArray()),
-            ("Edit", Array.ConvertAll(EditCommands.Commands, command => command.Id)),
+            ("Edit", [.. Array.ConvertAll(EditCommands.Commands, command => command.Id), ShellWindow.FindCommand, ShellWindow.ReplaceCommand]),
             ("View",
             [
                 ShellWindow.ToggleExplorerCommand,

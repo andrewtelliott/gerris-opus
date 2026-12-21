@@ -50,6 +50,11 @@ internal sealed class ShellWindow : Window
     public const string SaveFileAsCommand = "gerris.file.save-as";
     public const string SaveAllCommand = "gerris.file.save-all";
     public const string CloseTabCommand = "gerris.file.close-tab";
+    public const string OpenFolderCommand = "gerris.file.open-folder";
+    public const string CloseFolderCommand = "gerris.file.close-folder";
+    public const string NewFileCommand = "gerris.file.new-file";
+    public const string FindCommand = "gerris.edit.find";
+    public const string ReplaceCommand = "gerris.edit.replace";
     public const string NewTerminalCommand = "gerris.terminal.new";
     public const string QuitCommand = "gerris.app.quit";
 
@@ -66,6 +71,8 @@ internal sealed class ShellWindow : Window
     private readonly ShortcutMap _shortcuts;
     private readonly EditCommands _edit;
     private readonly BuiltMenu _menu;
+    private readonly WorkspaceCommands _folders;
+    private readonly Button _openFolderButton = new() { Content = "Open Folder", Margin = new Thickness(12, 4) };
     private readonly TextBlock _workspaceLabel = new() { Margin = new Thickness(12, 4), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ColumnDefinition _explorerColumn = new(260, GridUnitType.Pixel) { MinWidth = ExplorerMinWidth };
     private readonly RowDefinition _bottomRow = new(200, GridUnitType.Pixel) { MinHeight = BottomPanelMinHeight };
@@ -100,9 +107,11 @@ internal sealed class ShellWindow : Window
         QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
         _dialogs = dialogs ?? new WindowShellDialogs(this);
         Files = new FileCommands(engine, Tabs, Editor, _dialogs);
+        _folders = new WorkspaceCommands(engine, Tabs, Files, _dialogs);
         Tabs.ConfirmClose = Files.ConfirmCloseAsync;
         Explorer = new ExplorerTree(engine, Tabs, Editor);
-        ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel));
+        ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel, _openFolderButton));
+        _openFolderButton.Click += (_, _) => RunCommand(OpenFolderCommand);
         DockPanel.SetDock(Tabs, Dock.Top);
         EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
         var bottom = new BottomTabs { Name = "BottomPanel" };
@@ -177,6 +186,11 @@ internal sealed class ShellWindow : Window
         RegisterFileCommand(SaveFileAsCommand, "Save File As...", Files.SaveAsAsync);
         RegisterFileCommand(SaveAllCommand, "Save All", SaveAllAsync);
         RegisterFileCommand(CloseTabCommand, "Close Tab", CloseActiveTabAsync);
+        RegisterFileCommand(OpenFolderCommand, "Open Folder...", _folders.OpenFolderAsync);
+        RegisterFileCommand(CloseFolderCommand, "Close Folder", _folders.CloseFolderAsync);
+        RegisterFileCommand(NewFileCommand, "New File", _folders.NewFileAsync);
+        RegisterUiCommand(FindCommand, "Find", "Edit", () => Succeed(() => ShowSearch(replace: false)));
+        RegisterUiCommand(ReplaceCommand, "Replace", "Edit", () => Succeed(() => ShowSearch(replace: true)));
         RegisterUiCommand(NewTerminalCommand, "New Terminal", "Terminal", () => AsUnit(engine.Terminals.Create()));
         foreach (var (id, title) in EditCommands.Commands)
         {
@@ -270,6 +284,27 @@ internal sealed class ShellWindow : Window
 
         BottomPanel.AddTab("search", "SEARCH", Search);
         Search.FocusQuery();
+    }
+
+    /// <summary>
+    /// Opens the SEARCH panel in document scope with the selected text as the query. Find focuses the query; Replace
+    /// focuses the replacement box. The panel is the only search: this does not run one.
+    /// </summary>
+    private void ShowSearch(bool replace)
+    {
+        if (!BottomPanel.IsVisible)
+        {
+            ToggleBottomPanel();
+        }
+
+        BottomPanel.AddTab("search", "SEARCH", Search);
+        Search.Scope.SelectedIndex = (int)SearchScope.Document;
+        if (Editor.Session is { Selection.IsEmpty: false } session)
+        {
+            Search.Query.Text = session.Mirror.Snapshot.GetText(session.Selection.Range);
+        }
+
+        (replace ? Search.Replacement : Search.Query).Focus();
     }
 
     /// <summary>Collapses the bottom panel, or reopens it at the height it had.</summary>
@@ -411,6 +446,7 @@ internal sealed class ShellWindow : Window
     {
         SaveFileCommand or SaveFileAsCommand or CloseTabCommand => Tabs.Active is not null,
         SaveAllCommand => Tabs.Tabs.Any(tab => tab.IsDirty),
+        CloseFolderCommand or NewFileCommand => _engine.Workspaces.Current is not null,
         _ => _edit.IsEnabled(commandId),
     };
 
@@ -508,17 +544,20 @@ internal sealed class ShellWindow : Window
         var name = root is null ? null : Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
         Title = name is null ? "Gerris" : $"{name} — Gerris";
         _workspaceLabel.Text = name ?? "No folder open";
+        _openFolderButton.IsVisible = root is null;
         ToolTip.SetTip(_workspaceLabel, root);
     }
 
     /// <summary>The explorer's body: the tree fills it and the workspace name sits last, under the header.</summary>
-    private static Grid ExplorerBody(Control tree, Control label)
+    private static Grid ExplorerBody(Control tree, Control label, Control openFolder)
     {
-        var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto") };
         grid.Children.Add(tree);
+        grid.Children.Add(openFolder);
         grid.Children.Add(label);
         Grid.SetRow(tree, 0);
         Grid.SetRow(label, 1);
+        Grid.SetRow(openFolder, 2);
         return grid;
     }
 
