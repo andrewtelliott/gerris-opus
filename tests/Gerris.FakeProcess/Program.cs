@@ -14,6 +14,7 @@ using System.Text.Json;
 //   wait                 block until stdin reaches EOF
 //   sleep-forever        block until killed
 //   exit:<code>          exit immediately with <code>
+//   lsp:<label>          serve framed LSP on stdin/stdout (see LspMode.cs); completion returns one item <label>
 // Special form: "argv" as the first argument prints the remaining arguments as a JSON array.
 var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
 var stderr = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
@@ -93,6 +94,9 @@ foreach (var operation in args)
             break;
         case "exit":
             return int.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+        case "lsp":
+            Gerris.FakeProcess.LspMode.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), value);
+            return 0;
         default:
             stderr.WriteLine($"unknown operation '{operation}'");
             return 64;
