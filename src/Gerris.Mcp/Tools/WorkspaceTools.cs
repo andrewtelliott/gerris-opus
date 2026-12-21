@@ -70,7 +70,9 @@ internal sealed record CloseWorkspaceArgs
 /// <summary>Source-generated JSON contract for the lifecycle tools (NativeAOT-safe; same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(OpenWorkspaceArgs))]
 [JsonSerializable(typeof(CloseWorkspaceArgs))]
 internal sealed partial class WorkspaceToolsJson : JsonSerializerContext;

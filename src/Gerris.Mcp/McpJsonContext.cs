@@ -59,7 +59,9 @@ internal sealed record DocumentVersionResult(string Path, long Version);
 // Disallow: an argument the schema does not name is an invalid_argument, not silently ignored.
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(WorkspaceDescription))]
 [JsonSerializable(typeof(ReadDocumentArgs))]
 [JsonSerializable(typeof(ApplyEditsArgs))]
