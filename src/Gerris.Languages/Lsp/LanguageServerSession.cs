@@ -46,6 +46,9 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private readonly LspDiagnosticsStore _diagnostics = new();
     private Running? _running;
     private OperationError? _failure;
+    private (ServerConnection Connection, OperationError Error)? _closed;
+    private readonly TimeProvider _time;
+    private DateTimeOffset _lastActivity;
     private bool _disposed;
 
     /// <summary>Starts the server named by <paramref name="adapter"/> through <paramref name="host"/> for <paramref name="workspace"/>.</summary>
@@ -53,8 +56,9 @@ public sealed class LanguageServerSession : IAsyncDisposable
     /// <param name="languageId">The LSP <c>languageId</c> sent with each <c>didOpen</c>.</param>
     /// <param name="adapter">The server's command and initialization options.</param>
     /// <param name="workspace">The workspace the server serves, and whether it is trusted.</param>
-    public LanguageServerSession(LanguageServerHost host, string languageId, LanguageServerAdapter adapter, ProviderWorkspace workspace)
-        : this(workspace.Root, languageId, adapter.InitializationOptions, HostStart(host, adapter, workspace))
+    /// <param name="time">The clock for idle timing; null uses the system clock.</param>
+    public LanguageServerSession(LanguageServerHost host, string languageId, LanguageServerAdapter adapter, ProviderWorkspace workspace, TimeProvider? time = null)
+        : this(workspace.Root, languageId, adapter.InitializationOptions, HostStart(host, adapter, workspace), time)
     {
     }
 
@@ -62,7 +66,8 @@ public sealed class LanguageServerSession : IAsyncDisposable
         WorkspaceRoot root,
         string languageId,
         JsonElement initializationOptions,
-        Func<CancellationToken, Task<OperationResult<ServerConnection>>> start)
+        Func<CancellationToken, Task<OperationResult<ServerConnection>>> start,
+        TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentException.ThrowIfNullOrEmpty(languageId);
@@ -71,6 +76,8 @@ public sealed class LanguageServerSession : IAsyncDisposable
         _languageId = languageId;
         _initializationOptions = initializationOptions;
         _start = start;
+        _time = time ?? TimeProvider.System;
+        _lastActivity = _time.GetUtcNow();
     }
 
     /// <summary>True while a server is running and initialized.</summary>
@@ -214,6 +221,56 @@ public sealed class LanguageServerSession : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Shuts the server down when it has been idle for at least <paramref name="idle"/>: no request in flight, no unsaved
+    /// change pending. The check and the shutdown run under the session's turn, so no request can start between them.
+    /// Returns false when the server is not running, is busy, or has not been idle long enough. The next
+    /// <see cref="ReadyAsync"/> starts it again and reopens every tracked document with its current text. An idle shutdown is
+    /// not a failure and leaves <see cref="Failure"/> alone.
+    /// </summary>
+    public async Task<bool> TryIdleShutdownAsync(TimeSpan idle)
+    {
+        if (!_turn.Wait(0))
+        {
+            return false;
+        }
+
+        try
+        {
+            Running running;
+            List<Tracked> documents;
+            lock (_gate)
+            {
+                if (_disposed || _running is not { } current || _time.GetUtcNow() - _lastActivity < idle || current.Client.PendingRequests > 0)
+                {
+                    return false;
+                }
+
+                if (_documents.Values.Any(tracked => tracked.Sync.PendingChanges > 0))
+                {
+                    return false;
+                }
+
+                running = current;
+                _running = null;
+                documents = _documents.Values.ToList();
+            }
+
+            foreach (var tracked in documents)
+            {
+                tracked.Sync.Detach();
+            }
+
+            await running.Client.ShutdownAsync(ShutdownTimeout).ConfigureAwait(false);
+            await Teardown(running).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _turn.Release();
+        }
+    }
+
     /// <summary>The diagnostics the server last published for the document at <paramref name="path"/>; empty when none.</summary>
     internal IReadOnlyList<LspDiagnostic> DiagnosticsFor(AbsolutePath path) =>
         _diagnostics.For(new LspDocumentUri(LspFileUri.ToUri(path), path));
@@ -283,8 +340,8 @@ public sealed class LanguageServerSession : IAsyncDisposable
 
         var connection = connected.Value;
         var client = new LspClient(
-            connection.Input,
-            connection.Output,
+            connection.FromServer,
+            connection.ToServer,
             notification => OnNotification(connection, notification),
             error => OnClosed(connection, error));
         var initialized = await client.InitializeAsync(_root, null, cancellationToken, _initializationOptions).ConfigureAwait(false);
@@ -296,12 +353,27 @@ public sealed class LanguageServerSession : IAsyncDisposable
         }
 
         var running = new Running(connection, client);
-        List<Tracked> documents;
+        List<Tracked> documents = [];
+        OperationError? closedError = null;
         lock (_gate)
         {
-            _running = running;
-            _failure = null;
-            documents = _documents.Values.ToList();
+            // The server may have exited between initialization and here. Its close found nothing running, so check it now.
+            if (_closed is { } closed && closed.Connection == connection)
+            {
+                closedError = closed.Error;
+            }
+            else
+            {
+                _running = running;
+                _failure = null;
+                documents = _documents.Values.ToList();
+            }
+        }
+
+        if (closedError is not null)
+        {
+            await Teardown(running).ConfigureAwait(false);
+            return Record<Running>(closedError);
         }
 
         var reopened = new List<(Tracked Tracked, LspDocumentSync Sync)>(documents.Count);
@@ -344,6 +416,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
         List<Tracked> tracked = [];
         lock (_gate)
         {
+            _closed = (connection, error);
             if (_running?.Connection == connection)
             {
                 _running = null;
@@ -431,6 +504,11 @@ public sealed class LanguageServerSession : IAsyncDisposable
             return OperationResult<Unit>.Failure(ErrorCodes.Cancelled, "Waiting for the language server session was cancelled.");
         }
 
+        lock (_gate)
+        {
+            _lastActivity = _time.GetUtcNow();
+        }
+
         return OperationResult.Success(Unit.Value);
     }
 
@@ -449,15 +527,15 @@ public sealed class LanguageServerSession : IAsyncDisposable
             }
 
             var process = lease.Value.Process;
-            return OperationResult.Success(new ServerConnection(process.StandardInput, process.StandardOutput, lease.Value.Dispose));
+            return OperationResult.Success(new ServerConnection(process.StandardOutput, process.StandardInput, lease.Value.Dispose));
         };
     }
 
     /// <summary>The streams of one started server, and how to give the server back to its host.</summary>
-    /// <param name="Input">Written to by the client (the server's standard input).</param>
-    /// <param name="Output">Read by the client (the server's standard output).</param>
+    /// <param name="FromServer">Read by the client: the server's standard output.</param>
+    /// <param name="ToServer">Written by the client: the server's standard input.</param>
     /// <param name="Release">Gives the server back; may be called more than once.</param>
-    internal sealed record ServerConnection(Stream Input, Stream Output, Action Release);
+    internal sealed record ServerConnection(Stream FromServer, Stream ToServer, Action Release);
 
     /// <summary>The server that is running: its connection and the client over it.</summary>
     private sealed record Running(ServerConnection Connection, LspClient Client);

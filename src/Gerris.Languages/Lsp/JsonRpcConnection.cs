@@ -89,6 +89,18 @@ internal sealed class JsonRpcConnection : IAsyncDisposable
     }
 
     /// <summary>Starts the read loop. Call once.</summary>
+    /// <summary>Requests sent or queued and not yet answered, failed or cancelled.</summary>
+    internal int PendingRequests
+    {
+        get
+        {
+            lock (_pending)
+            {
+                return _pending.Count;
+            }
+        }
+    }
+
     public void Start() => _readLoop = Task.Run(ReadLoopAsync);
 
     /// <summary>
