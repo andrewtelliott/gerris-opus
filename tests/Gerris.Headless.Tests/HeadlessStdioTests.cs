@@ -200,6 +200,122 @@ public sealed class HeadlessStdioTests
         }
     }
 
+    [TestMethod]
+    public async Task Stdio_StdinEofWithStartedLanguageServer_ExitsZeroAndStopsIt()
+    {
+        using var temp = TempWorkspace.Create();
+        var project = PrepareTrustedLanguageProject(temp);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost("--workspace", project, "--data-dir", temp.PathOf("data"), "--stdio");
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(host.StandardInput.BaseStream, host.StandardOutput.BaseStream),
+                null,
+                null,
+                cts.Token);
+            var server = await StartLanguageServerAsync(client, host.Id, cts.Token);
+
+            host.StandardInput.Close();
+
+            await host.WaitForExitAsync(cts.Token);
+            Assert.AreEqual(0, host.ExitCode);
+            Assert.IsFalse(IsAlive(server), Describe(server));
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    [TestMethod]
+    public async Task Stdio_TerminateSignalWithStartedLanguageServer_ExitsZeroAndStopsIt()
+    {
+        using var temp = TempWorkspace.Create();
+        var project = PrepareTrustedLanguageProject(temp);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost("--workspace", project, "--data-dir", temp.PathOf("data"), "--stdio");
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(host.StandardInput.BaseStream, host.StandardOutput.BaseStream),
+                null,
+                null,
+                cts.Token);
+            var server = await StartLanguageServerAsync(client, host.Id, cts.Token);
+
+            using var kill = Process.Start(new ProcessStartInfo("kill") { ArgumentList = { "-TERM", host.Id.ToString() } })!;
+            await kill.WaitForExitAsync(cts.Token);
+
+            await host.WaitForExitAsync(cts.Token);
+            Assert.AreEqual(0, host.ExitCode);
+            Assert.IsFalse(IsAlive(server), Describe(server));
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    [TestMethod]
+    public async Task Stdio_TransportErrorWithStartedLanguageServer_ExitsNonZeroAndStopsIt()
+    {
+        using var temp = TempWorkspace.Create();
+        var project = PrepareTrustedLanguageProject(temp);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost("--workspace", project, "--data-dir", temp.PathOf("data"), "--stdio");
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(host.StandardInput.BaseStream, host.StandardOutput.BaseStream),
+                null,
+                null,
+                cts.Token);
+            var server = await StartLanguageServerAsync(client, host.Id, cts.Token);
+
+            // Closing the read end makes the host's next response fail to write: a transport error, not a clean EOF.
+            host.StandardOutput.BaseStream.Close();
+            await host.StandardInput.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"tools/list\"}".AsMemory(), cts.Token);
+            await host.StandardInput.FlushAsync(cts.Token);
+
+            await host.WaitForExitAsync(cts.Token);
+            Assert.AreNotEqual(0, host.ExitCode);
+            Assert.IsFalse(IsAlive(server), Describe(server));
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    /// <summary>Writes a user language whose server is the FakeProcess LSP mode, and grants trust to the project.</summary>
+    private static string PrepareTrustedLanguageProject(TempWorkspace temp)
+    {
+        var project = temp.CreateDirectory("proj");
+        temp.WriteText("proj/a.demo", "let x");
+        var server = System.Text.Json.JsonSerializer.Serialize(FakeProcess.ExecutablePath);
+        temp.WriteText(
+            "data/languages/demo.json",
+            "{ \"id\": \"demo\", \"name\": \"Demo\", \"extensions\": [\".demo\"], \"languageServer\": { \"command\": " + server + ", \"args\": [\"lsp:demoItem\"] } }");
+
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DataDirectory: temp.PathOf("data")));
+        engine.Trust!.Grant(engine.Workspaces.Open(project).Value.Root);
+        return project;
+    }
+
+    /// <summary>Requests completions, which starts the language server, and returns the server's process id.</summary>
+    private static async Task<int> StartLanguageServerAsync(McpClient client, int host, CancellationToken cancellationToken)
+    {
+        var workspace = await client.CallToolAsync("get_workspace", null, cancellationToken: cancellationToken);
+        var workspaceId = Structured(workspace).GetProperty("workspaceId").GetString()!;
+        var completions = await client.CallToolAsync(
+            "get_completions",
+            new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = "a.demo", ["position"] = 0 },
+            cancellationToken: cancellationToken);
+        Assert.IsFalse(completions.IsError == true, string.Concat(completions.Content.OfType<TextContentBlock>().Select(block => block.Text)));
+        return await AwaitChildAsync(host, cancellationToken);
+    }
+
     /// <summary>
     /// Writes a run configuration that runs a FakeProcess which blocks until killed, and grants the workspace trust in
     /// the data directory the host will read. Returns the workspace path.

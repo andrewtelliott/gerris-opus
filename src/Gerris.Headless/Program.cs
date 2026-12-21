@@ -118,6 +118,7 @@ public static class Program
 
         using var operations = new McpOperations(TimeProvider.System, CompletedOperationRetention);
         var registry = McpToolTable.CreateRegistry(redactor);
+        var exitCode = 0;
         try
         {
             if (token is null)
@@ -140,6 +141,11 @@ public static class Program
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
         }
+        catch (IOException error)
+        {
+            Console.Error.WriteLine(redactor.Redact($"gerris-headless: transport failed: {error.Message}"));
+            exitCode = 1;
+        }
         finally
         {
             if (tokenPath is not null)
@@ -148,7 +154,21 @@ public static class Program
             }
         }
 
-        return 0;
+        // The engine is disposed after this method returns (stopping the language servers and runs it owns); bound that work.
+        _shutdownWatchdog = new Timer(_ => ExitAfterShutdownDeadline(), null, ShutdownDeadline, Timeout.InfiniteTimeSpan);
+        return exitCode;
+    }
+
+    /// <summary>How long engine shutdown may take after the serve loop ends before the process exits anyway.</summary>
+    private static readonly TimeSpan ShutdownDeadline = TimeSpan.FromSeconds(10);
+
+    /// <summary>Keeps the shutdown watchdog alive until the process exits.</summary>
+    private static Timer? _shutdownWatchdog;
+
+    private static void ExitAfterShutdownDeadline()
+    {
+        Console.Error.WriteLine("gerris-headless: shutdown did not finish within the deadline; exiting");
+        Environment.Exit(1);
     }
 
     private static async Task ServeStdioAsync(Gerris.Mcp.McpSession session, McpToolRegistry registry, CancellationToken cancellationToken)
