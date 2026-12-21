@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -9,6 +10,7 @@ using Avalonia.Threading;
 using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
+using Gerris.Desktop.Commands;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Explorer;
 using Gerris.Engine;
@@ -25,6 +27,7 @@ internal sealed class ShellWindow : Window
 {
     public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
+    public const string CommandPaletteCommand = "gerris.view.command-palette";
 
     /// <summary>The sizes dragging a sash cannot go below.</summary>
     public const double ExplorerMinWidth = 160;
@@ -35,6 +38,7 @@ internal sealed class ShellWindow : Window
     private const double SashThickness = 6;
 
     private readonly GerrisEngine _engine;
+    private readonly ShortcutMap _shortcuts;
     private readonly TextBlock _workspaceLabel = new() { Margin = new Thickness(12, 4), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ColumnDefinition _explorerColumn = new(260, GridUnitType.Pixel) { MinWidth = ExplorerMinWidth };
     private readonly RowDefinition _bottomRow = new(200, GridUnitType.Pixel) { MinHeight = BottomPanelMinHeight };
@@ -47,6 +51,12 @@ internal sealed class ShellWindow : Window
     {
         ArgumentNullException.ThrowIfNull(engine);
         _engine = engine;
+        _shortcuts = ShortcutMap.Defaults(Application.Current!.PlatformSettings!.HotkeyConfiguration.CommandModifiers);
+        foreach (var conflict in _shortcuts.Conflicts)
+        {
+            Trace.TraceWarning(conflict);
+        }
+
         Width = 1200;
         Height = 800;
 
@@ -93,10 +103,14 @@ internal sealed class ShellWindow : Window
         Place(layout, BottomSash, column: 1, row: 1);
         Content = layout;
 
+        Palette = new CommandPalette(engine, _shortcuts, Editor);
+        LogicalChildren.Add(Palette);
+
         // Tunnelled from the window: the shortcuts work wherever the focus is, the editor included.
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
         RegisterViewCommand(ToggleExplorerCommand, "Toggle Explorer", ToggleExplorer);
         RegisterViewCommand(ToggleBottomPanelCommand, "Toggle Panel", ToggleBottomPanel);
+        RegisterViewCommand(CommandPaletteCommand, "Show Command Palette", Palette.Toggle);
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
         ShowWorkspace();
@@ -121,6 +135,9 @@ internal sealed class ShellWindow : Window
 
     /// <summary>Dragged (or moved with the arrow keys) to resize the bottom panel.</summary>
     public GridSplitter BottomSash { get; }
+
+    /// <summary>The command palette, opened by Command+Shift+P (Control+Shift+P elsewhere).</summary>
+    public CommandPalette Palette { get; }
 
     /// <summary>Collapses the explorer pane, or reopens it at the width it had.</summary>
     public void ToggleExplorer()
@@ -179,27 +196,29 @@ internal sealed class ShellWindow : Window
         sash.IsVisible = show;
     }
 
-    /// <summary>Ctrl+B and Ctrl+J (Command on macOS) toggle the explorer pane and the bottom panel.</summary>
+    /// <summary>Runs the command bound to the gesture (see <see cref="ShortcutMap"/>); unbound keys go on to the editor.</summary>
     private void OnShortcut(object? sender, KeyEventArgs e)
     {
-        if (Application.Current?.PlatformSettings is not { } platform || e.KeyModifiers != platform.HotkeyConfiguration.CommandModifiers)
+        if (_shortcuts.CommandFor(e.Key, e.KeyModifiers) is not { } commandId)
         {
             return;
         }
 
-        switch (e.Key)
-        {
-            case Key.B:
-                ToggleExplorer();
-                break;
-            case Key.J:
-                ToggleBottomPanel();
-                break;
-            default:
-                return;
-        }
-
         e.Handled = true;
+        RunShortcut(commandId);
+    }
+
+    /// <summary>
+    /// Runs a shortcut's command. View commands run synchronously on the UI thread, so the layout has changed when the
+    /// key event returns. A failed command opens the palette with its error.
+    /// </summary>
+    private async void RunShortcut(string commandId)
+    {
+        var result = await _engine.Commands.InvokeAsync(commandId, null, CommandContext.Desktop, CancellationToken.None);
+        if (!result.IsSuccess)
+        {
+            Palette.ShowFailure(result.Error!);
+        }
     }
 
     /// <summary>
