@@ -373,8 +373,8 @@ internal sealed class EditorTabs : Decorator
 
         tab.Refresh();
         _strip.SelectedItem = tab.Header;
-        _editor.Open(tab.Document);
-        _editor.Session!.Language = _engine.Languages.Detect(tab.Open.Location.Relative.Value);
+        _editor.Open(tab.Document, tab.Open.Mode);
+        _editor.Session!.Language = tab.Open.Mode.AllowsExpensiveFeatures() ? _engine.Languages.Detect(tab.Open.Location.Relative.Value) : null;
         _editor.Session!.Select(tab.Selection);
         ActiveChanged?.Invoke();
     }

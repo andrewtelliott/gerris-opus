@@ -98,6 +98,9 @@ internal sealed class EditorFolding
     /// <summary>Installed for the text area's current document; AvaloniaEdit binds a folding manager to one document.</summary>
     private FoldingManager? _manager;
 
+    /// <summary>False for large files: no regions are computed and none are shown. Set when the document opens.</summary>
+    public bool Enabled { get; set; } = true;
+
     public EditorFolding(TextArea area)
     {
         _area = area;
@@ -116,7 +119,7 @@ internal sealed class EditorFolding
     public void Update()
     {
         _refresh.Stop();
-        if (_manager is not { } manager)
+        if (!Enabled || _manager is not { } manager)
         {
             return;
         }

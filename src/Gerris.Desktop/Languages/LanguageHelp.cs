@@ -26,6 +26,9 @@ internal sealed class LanguageHelp : IDisposable
 {
     public const string UntrustedMessage = "Language help is off: this folder is not trusted, so its language server does not start.";
 
+    /// <summary>Shown when the active document was opened in large-file mode.</summary>
+    public const string LargeFileMessage = "Large file: colouring, folding and language help are off";
+
     private readonly GerrisEngine _engine;
     private readonly EditorTabs _tabs;
     private readonly CodeEditor _editor;
@@ -167,7 +170,13 @@ internal sealed class LanguageHelp : IDisposable
     });
 
     /// <summary>Shows the status line when the active document's language has a server but its folder is not trusted.</summary>
-    internal void Refresh() => StatusLine.IsVisible = Untrusted();
+    internal void Refresh()
+    {
+        var largeFile = _tabs.Active is { } tab && !tab.Open.Mode.AllowsExpensiveFeatures();
+        _message.Text = largeFile ? LargeFileMessage : UntrustedMessage;
+        TrustButton.IsVisible = !largeFile;
+        StatusLine.IsVisible = largeFile || Untrusted();
+    }
 
     private bool Untrusted()
     {
