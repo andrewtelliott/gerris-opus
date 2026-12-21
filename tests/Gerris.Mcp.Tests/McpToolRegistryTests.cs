@@ -39,9 +39,25 @@ public sealed class McpToolRegistryTests
         using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
         var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.ReadOnly));
 
-        var names = McpToolTable.CreateRegistry().ListTools(session).Select(tool => tool.Name).ToArray();
+        var names = McpToolTable.CreateRegistry().ListTools(session).Select(tool => tool.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray();
 
-        CollectionAssert.AreEqual(new[] { "get_workspace", "read_document" }, names);
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                "get_child_nodes",
+                "get_comments",
+                "get_enclosing_node",
+                "get_parent_node",
+                "get_supported_languages",
+                "get_syntax_errors",
+                "get_syntax_node",
+                "get_syntax_tokens",
+                "get_syntax_tree",
+                "get_workspace",
+                "query_syntax_tree",
+                "read_document",
+            },
+            names);
     }
 
     [TestMethod]
