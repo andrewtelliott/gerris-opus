@@ -53,7 +53,9 @@ internal sealed record DebugCapabilityPage(IReadOnlyList<string> Items, string? 
 /// <summary>The source-generated JSON contract of the debug inspection group (NativeAOT-safe).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(DebugListArgs))]
 [JsonSerializable(typeof(DebugSessionArgs))]
 [JsonSerializable(typeof(DebugConfigurationItem))]
@@ -71,20 +73,20 @@ internal sealed partial class DebugInspectJsonContext : JsonSerializerContext;
 internal static class DebugInspectTools
 {
     private const string ListSchema = """
-        {"type":"object","properties":{"workspaceId":{"type":"string"},"cursor":{"type":"string"}},"required":["workspaceId"]}
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"cursor":{"type":"string"}},"required":["workspaceId"],"additionalProperties":false}
         """;
 
     private const string SessionSchema = """
-        {"type":"object","properties":{"workspaceId":{"type":"string"},"sessionId":{"type":"string"},"cursor":{"type":"string"}},"required":["workspaceId","sessionId"]}
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"sessionId":{"type":"string"},"cursor":{"type":"string"}},"required":["workspaceId","sessionId"],"additionalProperties":false}
         """;
 
     /// <summary>The rows this group registers.</summary>
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("list_debug_configurations", ListSchema, McpToolAdapters.Sync(ListConfigurations)),
-        new("get_debugger_capabilities", SessionSchema, McpToolAdapters.Sync(GetCapabilities)),
-        new("list_debug_sessions", ListSchema, McpToolAdapters.Sync(ListSessions)),
-        new("get_debug_status", SessionSchema, McpToolAdapters.Sync(GetStatus)),
+        new("list_debug_configurations", ListSchema, McpToolAdapters.Sync(ListConfigurations), DebugInspectJsonContext.Default.DebugConfigurationPage),
+        new("get_debugger_capabilities", SessionSchema, McpToolAdapters.Sync(GetCapabilities), DebugInspectJsonContext.Default.DebugCapabilityPage),
+        new("list_debug_sessions", ListSchema, McpToolAdapters.Sync(ListSessions), DebugInspectJsonContext.Default.DebugSessionPage),
+        new("get_debug_status", SessionSchema, McpToolAdapters.Sync(GetStatus), DebugInspectJsonContext.Default.DebugSessionItem),
     ];
 
     private static CallToolResult ListConfigurations(McpToolCall call) =>

@@ -1,3 +1,5 @@
+using Gerris.Core.Security;
+
 namespace Gerris.Mcp;
 
 /// <summary>
@@ -6,7 +8,32 @@ namespace Gerris.Mcp;
 /// </summary>
 public static class McpToolTable
 {
-    /// <summary>Builds the registry of every implemented tool.</summary>
-    public static McpToolRegistry CreateRegistry() =>
-        McpToolRegistry.Create([.. WorkspaceTools.Registrations, .. DocumentTools.Registrations, .. DebugInspectTools.Registrations, .. DebugSessionTools.Registrations]);
+    /// <summary>Builds the registry of every implemented tool; <paramref name="redactor"/> is applied to every result (G-290).</summary>
+    public static McpToolRegistry CreateRegistry(SecretRedactor? redactor = null) =>
+        McpToolRegistry.Create(
+        [
+            .. WorkspaceTools.Registrations,
+            .. TreeTools.Registrations,
+            .. FileCreationTools.Registrations,
+            .. FileMutationTools.Registrations,
+            .. DocumentTools.Registrations,
+            .. DocumentLifecycleTools.Registrations,
+            .. DocumentReadTools.Registrations,
+            .. DocumentEditTools.Registrations,
+            .. DocumentPersistenceTools.Registrations,
+            .. DocumentDiffTools.Registrations,
+            .. SearchTools.Registrations,
+            .. ReplaceTools.Registrations,
+            .. TransactionTools.Registrations,
+            .. GitTools.Registrations,
+            .. SyntaxTools.Registrations,
+            .. ConfigurationTools.Registrations,
+            .. SystemTools.Registrations,
+            .. ProjectTools.Registrations,
+            .. BuildTools.Registrations,
+            .. RunTools.Registrations,
+            .. TestTools.Registrations,
+            .. DebugInspectTools.Registrations,
+            .. DebugSessionTools.Registrations,
+        ], redactor);
 }

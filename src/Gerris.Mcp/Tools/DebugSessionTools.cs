@@ -31,7 +31,9 @@ internal sealed record DebugSessionEnded(string SessionId);
 /// <summary>The source-generated JSON contract of the debug lifecycle group (NativeAOT-safe).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(DebugLaunchArgs))]
 [JsonSerializable(typeof(DebugSessionIdArgs))]
 [JsonSerializable(typeof(DebugSessionsStarted))]
@@ -47,20 +49,20 @@ internal sealed partial class DebugSessionJsonContext : JsonSerializerContext;
 internal static class DebugSessionTools
 {
     private const string LaunchSchema = """
-        {"type":"object","properties":{"workspaceId":{"type":"string"},"configurationName":{"type":"string"}},"required":["workspaceId","configurationName"]}
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"configurationName":{"type":"string"}},"required":["workspaceId","configurationName"],"additionalProperties":false}
         """;
 
     private const string SessionSchema = """
-        {"type":"object","properties":{"workspaceId":{"type":"string"},"sessionId":{"type":"string"}},"required":["workspaceId","sessionId"]}
+        {"type":"object","properties":{"workspaceId":{"type":"string"},"sessionId":{"type":"string"}},"required":["workspaceId","sessionId"],"additionalProperties":false}
         """;
 
     /// <summary>The rows this group registers.</summary>
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("start_debugging", LaunchSchema, (call, ct) => call.WithWorkspaceAsync(DebugSessionJsonContext.Default.DebugLaunchArgs, (args, _, token) => StartAsync(call.Session.Engine, args, attach: false, token), ct)),
-        new("attach_debugger", LaunchSchema, (call, ct) => call.WithWorkspaceAsync(DebugSessionJsonContext.Default.DebugLaunchArgs, (args, _, token) => StartAsync(call.Session.Engine, args, attach: true, token), ct)),
-        new("stop_debugging", SessionSchema, (call, ct) => call.WithWorkspaceAsync(DebugSessionJsonContext.Default.DebugSessionIdArgs, (args, _, token) => StopAsync(call.Session.Engine, args, token), ct)),
-        new("restart_debugging", SessionSchema, (call, ct) => call.WithWorkspaceAsync(DebugSessionJsonContext.Default.DebugSessionIdArgs, (args, _, token) => RestartAsync(call.Session.Engine, args, token), ct)),
+        new("start_debugging", LaunchSchema, (call, ct) => call.WithWorkspaceAsync(DebugSessionJsonContext.Default.DebugLaunchArgs, (args, _, token) => StartAsync(call.Session.Engine, args, attach: false, token), ct), DebugSessionJsonContext.Default.DebugSessionsStarted),
+        new("attach_debugger", LaunchSchema, (call, ct) => call.WithWorkspaceAsync(DebugSessionJsonContext.Default.DebugLaunchArgs, (args, _, token) => StartAsync(call.Session.Engine, args, attach: true, token), ct), DebugSessionJsonContext.Default.DebugSessionsStarted),
+        new("stop_debugging", SessionSchema, (call, ct) => call.WithWorkspaceAsync(DebugSessionJsonContext.Default.DebugSessionIdArgs, (args, _, token) => StopAsync(call.Session.Engine, args, token), ct), DebugSessionJsonContext.Default.DebugSessionEnded),
+        new("restart_debugging", SessionSchema, (call, ct) => call.WithWorkspaceAsync(DebugSessionJsonContext.Default.DebugSessionIdArgs, (args, _, token) => RestartAsync(call.Session.Engine, args, token), ct), DebugSessionJsonContext.Default.DebugSessionItem),
     ];
 
     private static async ValueTask<CallToolResult> StartAsync(GerrisEngine engine, DebugLaunchArgs args, bool attach, CancellationToken cancellationToken)

@@ -17,7 +17,7 @@ public sealed class ShortcutMapTests
         Assert.AreEqual(ShellWindow.ToggleBottomPanelCommand, map.CommandFor(Key.J, KeyModifiers.Meta));
         Assert.AreEqual(ShellWindow.CommandPaletteCommand, map.CommandFor(Key.P, KeyModifiers.Meta | KeyModifiers.Shift));
         Assert.IsNull(map.CommandFor(Key.B, KeyModifiers.Control), "Control is not the command key on macOS");
-        Assert.IsNull(map.CommandFor(Key.P, KeyModifiers.Meta), "the palette needs Shift as well");
+        Assert.AreEqual(ShellWindow.QuickOpenCommand, map.CommandFor(Key.P, KeyModifiers.Meta), "Command+P opens the quick file picker");
         Assert.IsNull(map.CommandFor(Key.B, KeyModifiers.None), "a plain letter is never a shortcut");
     }
 

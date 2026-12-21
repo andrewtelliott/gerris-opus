@@ -13,8 +13,14 @@ using Gerris.Core.Workspaces;
 using Gerris.Desktop.Commands;
 using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
+using Gerris.Desktop.Explorer;
+using Gerris.Desktop.Navigation;
+using Gerris.Desktop.Search;
 using Gerris.Desktop.Session;
+using Gerris.Desktop.Terminals;
 using Gerris.Engine;
+using Gerris.Languages.Highlighting;
+using Gerris.Languages.Syntax;
 
 namespace Gerris.Desktop.Shell;
 
@@ -27,9 +33,14 @@ namespace Gerris.Desktop.Shell;
 /// </summary>
 internal sealed class ShellWindow : Window
 {
+    private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
     public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
+    public const string FindInFilesCommand = "gerris.view.find-in-files";
+    public const string NavigateBackCommand = "gerris.view.navigate-back";
+    public const string NavigateForwardCommand = "gerris.view.navigate-forward";
     public const string CommandPaletteCommand = "gerris.view.command-palette";
+    public const string QuickOpenCommand = "gerris.file.quick-open";
     public const string OpenFileCommand = "gerris.file.open";
     public const string SaveFileCommand = "gerris.file.save";
     public const string SaveFileAsCommand = "gerris.file.save-as";
@@ -70,13 +81,23 @@ internal sealed class ShellWindow : Window
         Width = 1200;
         Height = 800;
 
-        ExplorerPane = Region("ExplorerPane", "EXPLORER", _workspaceLabel);
+        Editor = new CodeEditor(highlighting: new EditorHighlighting(
+            engine.Syntax.LeaseAsync, new SyntaxParser(engine.Syntax.Grammars), engine.Syntax.Highlighter, new FallbackHighlighter(engine.Syntax.Grammars)));
         Tabs = new EditorTabs(engine, Editor);
+        Navigation = new NavigationController(engine, Tabs, Editor);
+        QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
         Files = new FileCommands(engine, Tabs, Editor, dialogs ?? new WindowShellDialogs(this));
         Tabs.ConfirmClose = Files.ConfirmCloseAsync;
+        Explorer = new ExplorerTree(engine, Tabs, Editor);
+        ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel));
         DockPanel.SetDock(Tabs, Dock.Top);
         EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
-        BottomPanel = Region("BottomPanel", "OUTPUT", new Panel());
+        var bottom = new BottomTabs { Name = "BottomPanel" };
+        Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
+        bottom.AddTab("search", "SEARCH", Search);
+        // Added last, so TERMINAL is the selected tab at start. Its shell is started only by its own New Terminal.
+        bottom.AddTab("terminal", "TERMINAL", new TerminalPanel(engine.Terminals, new PlatformTextClipboard(this)));
+        BottomPanel = bottom;
 
         // The sashes lie over the edge of the pane they resize, so the regions stay directly adjacent.
         ExplorerSash = new GridSplitter
@@ -112,6 +133,7 @@ internal sealed class ShellWindow : Window
         Place(layout, BottomPanel, column: 1, row: 1);
         Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 2);
         Place(layout, BottomSash, column: 1, row: 1);
+        layout.Children.Add(QuickOpen);
         Content = layout;
 
         Palette = new CommandPalette(engine, _shortcuts, Editor);
@@ -119,9 +141,13 @@ internal sealed class ShellWindow : Window
 
         // Tunnelled from the window: the shortcuts work wherever the focus is, the editor included.
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
-        RegisterViewCommand(ToggleExplorerCommand, "Toggle Explorer", ToggleExplorer);
-        RegisterViewCommand(ToggleBottomPanelCommand, "Toggle Panel", ToggleBottomPanel);
-        RegisterViewCommand(CommandPaletteCommand, "Show Command Palette", Palette.Toggle);
+        RegisterUiCommand(ToggleExplorerCommand, "Toggle Explorer", "View", () => Succeed(ToggleExplorer));
+        RegisterUiCommand(ToggleBottomPanelCommand, "Toggle Panel", "View", () => Succeed(ToggleBottomPanel));
+        RegisterUiCommand(FindInFilesCommand, "Find in Files", "View", () => Succeed(ShowFindInFiles));
+        RegisterUiCommand(NavigateBackCommand, "Navigate Back", "View", () => AsUnit(Navigation.Back()));
+        RegisterUiCommand(NavigateForwardCommand, "Navigate Forward", "View", () => AsUnit(Navigation.Forward()));
+        RegisterUiCommand(CommandPaletteCommand, "Show Command Palette", "View", () => Succeed(Palette.Toggle));
+        RegisterUiCommand(QuickOpenCommand, "Quick Open", "File", () => Succeed(QuickOpen.ShowPicker));
         RegisterFileCommand(OpenFileCommand, "Open File...", Files.OpenAsync);
         RegisterFileCommand(SaveFileCommand, "Save File", Files.SaveAsync);
         RegisterFileCommand(SaveFileAsCommand, "Save File As...", Files.SaveAsAsync);
@@ -137,12 +163,24 @@ internal sealed class ShellWindow : Window
     /// <summary>The tab strip above the editor; documents are opened into the editor through it.</summary>
     public EditorTabs Tabs { get; }
 
+    /// <summary>Records and restores the caret positions the back and forward commands move between.</summary>
+    public NavigationController Navigation { get; }
+
+    /// <summary>The quick file picker (Command+P).</summary>
+    public QuickOpenPopup QuickOpen { get; }
+
     /// <summary>Open, save, save-as and the close flows over <see cref="Tabs"/>.</summary>
     internal FileCommands Files { get; }
 
-    public CodeEditor Editor { get; } = new();
+    /// <summary>Gets the explorer tree of the open workspace.</summary>
+    public ExplorerTree Explorer { get; }
 
-    public Control BottomPanel { get; }
+    public CodeEditor Editor { get; }
+
+    public BottomTabs BottomPanel { get; }
+
+    /// <summary>The search tool in the bottom panel's SEARCH tab.</summary>
+    internal SearchPanel Search { get; }
 
     /// <summary>Dragged (or moved with the arrow keys) to resize the explorer pane.</summary>
     public GridSplitter ExplorerSash { get; }
@@ -165,6 +203,18 @@ internal sealed class ShellWindow : Window
         ShowPane(ExplorerPane, ExplorerSash, show);
         _explorerColumn.MinWidth = show ? ExplorerMinWidth : 0;
         _explorerColumn.Width = show ? _explorerWidth : new GridLength(0);
+    }
+
+    /// <summary>Shows the bottom panel with its SEARCH tab selected and focuses the query (Command+Shift+F).</summary>
+    private void ShowFindInFiles()
+    {
+        if (!BottomPanel.IsVisible)
+        {
+            ToggleBottomPanel();
+        }
+
+        BottomPanel.AddTab("search", "SEARCH", Search);
+        Search.FocusQuery();
     }
 
     /// <summary>Collapses the bottom panel, or reopens it at the height it had.</summary>
@@ -230,7 +280,7 @@ internal sealed class ShellWindow : Window
 
         // Posted, not called: closing from inside the window's own Closing handler would re-enter it.
         _closeConfirmed = true;
-        Dispatcher.UIThread.Post(() => Close());
+        _dispatcher.Post(() => Close());
     }
 
     protected override void OnClosed(EventArgs e)
@@ -238,6 +288,7 @@ internal sealed class ShellWindow : Window
         // The window is already closing, so a failed session write cannot be asked about; the previous file stays.
         _session?.Save(_closingState ?? ShellSession.Capture(_engine, Tabs, Editor));
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        Explorer.Detach();
         Tabs.Detach();
         Editor.CloseDocument();
         base.OnClosed(e);
@@ -292,20 +343,24 @@ internal sealed class ShellWindow : Window
     /// Registers a view command in the engine's one command registry (shortcut mapping and the palette find it
     /// there). It is UI-only, so MCP never sees it, and it always runs on the UI thread.
     /// </summary>
-    private void RegisterViewCommand(string id, string title, Action run) =>
-        _engine.Commands.Register(new CommandDescriptor(id, title, "View", UiOnly: true), (_, _, _) =>
+    private void RegisterUiCommand(string id, string title, string category, Func<OperationResult<Unit>> run) =>
+        _engine.Commands.Register(new CommandDescriptor(id, title, category, UiOnly: true), async (_, _, _) =>
         {
-            if (Dispatcher.UIThread.CheckAccess())
-            {
-                run();
-            }
-            else
-            {
-                Dispatcher.UIThread.Post(run);
-            }
-
-            return ValueTask.FromResult(OperationResult.Success<JsonElement?>(null));
+            // The result goes back to whoever invoked the command, failures included.
+            var result = _dispatcher.CheckAccess() ? run() : await _dispatcher.InvokeAsync(run);
+            return result.IsSuccess
+                ? OperationResult.Success<JsonElement?>(null)
+                : OperationResult<JsonElement?>.Failure(result.Error);
         });
+
+    private static OperationResult<Unit> Succeed(Action run)
+    {
+        run();
+        return OperationResult.Success();
+    }
+
+    private static OperationResult<Unit> AsUnit<T>(OperationResult<T> result) =>
+        result.IsSuccess ? OperationResult.Success() : OperationResult<Unit>.Failure(result.Error);
 
     /// <summary>
     /// Registers a file command in the engine's registry. It is UI-only (it opens dialogs) and runs on the UI thread,
@@ -321,13 +376,13 @@ internal sealed class ShellWindow : Window
     /// <summary>Workspaces open and close on any thread (MCP included); the shell re-reads the engine on the UI thread.</summary>
     private void OnWorkspaceChanged(Workspace? workspace)
     {
-        if (Dispatcher.UIThread.CheckAccess())
+        if (_dispatcher.CheckAccess())
         {
             ShowWorkspace();
         }
         else
         {
-            Dispatcher.UIThread.Post(ShowWorkspace);
+            _dispatcher.Post(ShowWorkspace);
         }
     }
 
@@ -340,11 +395,21 @@ internal sealed class ShellWindow : Window
         ToolTip.SetTip(_workspaceLabel, root);
     }
 
+    /// <summary>The explorer's body: the tree fills it and the workspace name sits last, under the header.</summary>
+    private static Grid ExplorerBody(Control tree, Control label)
+    {
+        var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        grid.Children.Add(tree);
+        grid.Children.Add(label);
+        Grid.SetRow(tree, 0);
+        Grid.SetRow(label, 1);
+        return grid;
+    }
+
     private static DockPanel Region(string name, string title, Control body)
     {
         var header = new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(12, 8, 12, 4) };
         DockPanel.SetDock(header, Dock.Top);
-        body.VerticalAlignment = VerticalAlignment.Top;
         return new DockPanel { Name = name, Children = { header, body } };
     }
 

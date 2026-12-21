@@ -7,4 +7,8 @@
     <!-- Official MCP C# SDK (Apache-2.0); version pinned in Directory.Packages.props (G-011). -->
     <PackageReference Include="ModelContextProtocol" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- G-292: the race suite reaches internal gates (syntax completion, LSP reply handling) without test-only seams. -->
+    <InternalsVisibleTo Include="Gerris.Architecture.Tests" />
+  </ItemGroup>
 </Project>

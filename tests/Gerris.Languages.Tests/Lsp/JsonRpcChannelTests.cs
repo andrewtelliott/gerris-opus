@@ -297,6 +297,20 @@ public sealed class JsonRpcChannelTests
     }
 
     [TestMethod]
+    public async Task ReadAsync_NestingBeyondTheDepthLimit_IsAParseErrorAndTheNextMessageStillDecodes()
+    {
+        var nested = """{"jsonrpc":"2.0","method":"m","params":""" + new string('[', 5000) + new string(']', 5000) + "}";
+        using var channel = new JsonRpcChannel(new MemoryStream(await FramesAsync(nested, """{"jsonrpc":"2.0","method":"next"}""")), Stream.Null);
+
+        var rejected = await channel.ReadAsync();
+        var next = await channel.ReadAsync();
+
+        Assert.AreEqual(JsonRpcReadStatus.Invalid, rejected.Status, Describe(rejected));
+        Assert.AreEqual(JsonRpcDecodeFailureKind.ParseError, rejected.Invalid!.Kind, rejected.Invalid.Message);
+        Assert.AreEqual("notification next <none>", Describe(next));
+    }
+
+    [TestMethod]
     public async Task ReadAsync_StreamEndsInsideAFrame_FailsInsteadOfReportingEndOfStream()
     {
         var wire = (await FramesAsync(Payloads[1])).Concat("Content-Length: 50\r\n\r\n{\"jsonrpc\":"u8.ToArray()).ToArray();
