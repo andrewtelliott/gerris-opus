@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Gerris.Desktop.Editing;
 using Gerris.Desktop.Languages;
 using Gerris.Desktop.Shell;
 using Gerris.Engine;
@@ -205,6 +206,110 @@ public sealed class LanguageHelpTests
             Assert.IsFalse(shell.Language.StatusLine.IsVisible);
             shell.Close();
         });
+    }
+
+    [TestMethod]
+    [TestCategory("UI")]
+    public void DiagnosticsPublished_ActiveDocument_ListsTheRow()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.demo", "diagnostic-target");
+        WriteUserLanguage(temp, server: true);
+        UiSession.RunAsync(async () =>
+        {
+            using var engine = Create(temp);
+            Assert.IsTrue(engine.Trust!.Grant(engine.Workspaces.Current!.Root).IsSuccess);
+            var shell = new ShellWindow(engine, new FakeShellDialogs());
+            shell.Show();
+            UiSession.Pump();
+            Assert.IsTrue(shell.Tabs.Open("a.demo").IsSuccess);
+            shell.Editor.TextArea.Focus();
+            var published = NextDiagnosticsChange(engine);
+
+            shell.KeyTextInput("x");
+            UiSession.Pump();
+            await published.Task.WaitAsync(Timeout);
+            await shell.Language.LastRequest.WaitAsync(Timeout);
+            UiSession.Pump();
+
+            var rows = shell.Language.Ui.Diagnostics.Visible;
+            Assert.AreEqual(1, rows.Count, "the server's one diagnostic is listed");
+            Assert.AreEqual("broken", rows[0].Message);
+            shell.Close();
+        });
+    }
+
+    [TestMethod]
+    [TestCategory("UI")]
+    public void DiagnosticsRow_Selected_NavigatesToItsRange()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.demo", "diagnostic-target");
+        WriteUserLanguage(temp, server: true);
+        UiSession.RunAsync(async () =>
+        {
+            using var engine = Create(temp);
+            Assert.IsTrue(engine.Trust!.Grant(engine.Workspaces.Current!.Root).IsSuccess);
+            var shell = new ShellWindow(engine, new FakeShellDialogs());
+            shell.Show();
+            UiSession.Pump();
+            Assert.IsTrue(shell.Tabs.Open("a.demo").IsSuccess);
+            shell.Editor.TextArea.Focus();
+            var published = NextDiagnosticsChange(engine);
+            shell.KeyTextInput("x");
+            UiSession.Pump();
+            await published.Task.WaitAsync(Timeout);
+            await shell.Language.LastRequest.WaitAsync(Timeout);
+            UiSession.Pump();
+
+            shell.Language.Ui.Diagnostics.List.SelectedIndex = 0;
+            UiSession.Pump();
+
+            Assert.AreEqual(new TextSelection(0, 3), shell.Editor.Session!.Selection, "selecting the row selects the diagnostic's range");
+            shell.Close();
+        });
+    }
+
+    [TestMethod]
+    [TestCategory("UI")]
+    public void DiagnosticsRow_TrustRevokedStopsServer_RowIsRemoved()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.demo", "diagnostic-target");
+        WriteUserLanguage(temp, server: true);
+        UiSession.RunAsync(async () =>
+        {
+            using var engine = Create(temp);
+            Assert.IsTrue(engine.Trust!.Grant(engine.Workspaces.Current!.Root).IsSuccess);
+            var shell = new ShellWindow(engine, new FakeShellDialogs());
+            shell.Show();
+            UiSession.Pump();
+            Assert.IsTrue(shell.Tabs.Open("a.demo").IsSuccess);
+            shell.Editor.TextArea.Focus();
+            var published = NextDiagnosticsChange(engine);
+            shell.KeyTextInput("x");
+            UiSession.Pump();
+            await published.Task.WaitAsync(Timeout);
+            await shell.Language.LastRequest.WaitAsync(Timeout);
+            UiSession.Pump();
+            Assert.AreEqual(1, shell.Language.Ui.Diagnostics.Visible.Count, "the row is listed before the server stops");
+
+            var cleared = NextDiagnosticsChange(engine);
+            Assert.IsTrue(engine.Trust.Revoke(engine.Workspaces.Current!.Root).IsSuccess);
+            await cleared.Task.WaitAsync(Timeout);
+            UiSession.Pump();
+
+            Assert.AreEqual(0, shell.Language.Ui.Diagnostics.Visible.Count, "the stopped server's diagnostics are removed");
+            shell.Close();
+        });
+    }
+
+    // Completes on the next diagnostics change of any document; subscribed after the shell so the shell's refresh runs first.
+    private static TaskCompletionSource NextDiagnosticsChange(GerrisEngine engine)
+    {
+        var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.LanguageSessions.DiagnosticsChanged += (_, _) => signal.TrySetResult();
+        return signal;
     }
 
     /// <summary>A desktop engine whose workspace (<c>proj</c>) is open and whose data directory holds the user language.</summary>

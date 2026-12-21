@@ -71,6 +71,13 @@ public sealed class LanguageSessions : IAsyncDisposable
     public event Action<Exception>? Faulted;
 
     /// <summary>
+    /// Raised when a session's published diagnostics change for <paramref name="path"/> in <paramref name="root"/>: a publish, or
+    /// a clear on close, restart, an unrequested exit, or revoke. It runs on the thread that made the change, outside the
+    /// registry's lock. Read the result through <c>LanguageFeatures.DiagnosticEntriesOf</c>.
+    /// </summary>
+    public event Action<WorkspaceRoot, AbsolutePath>? DiagnosticsChanged;
+
+    /// <summary>
     /// The session that serves <paramref name="path"/> in <paramref name="root"/>, created on first use and returned
     /// unchanged afterwards. Fails with <c>permission_denied</c> when the root is not trusted, and with
     /// <c>provider_unavailable</c> (<c>reason = no_server</c>) when the language has no server.
@@ -105,6 +112,7 @@ public sealed class LanguageSessions : IAsyncDisposable
             {
                 // Trust was just checked, so the workspace is trusted for the resolver as well.
                 session = new LanguageServerSession(_host, language.Id, new LanguageServerAdapter(command, language.Origin), new ProviderWorkspace(root, IsTrusted: true), _time);
+                session.DiagnosticsChanged += path => DiagnosticsChanged?.Invoke(root, path);
                 _sessions.Add(key, session);
             }
 
