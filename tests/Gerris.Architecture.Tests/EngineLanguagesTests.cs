@@ -1,5 +1,6 @@
 using Gerris.Desktop;
 using Gerris.Headless;
+using Gerris.TestKit;
 
 namespace Gerris.Architecture.Tests;
 
@@ -10,7 +11,8 @@ public sealed class EngineLanguagesTests
     [TestMethod]
     public void CreateEngine_DesktopAndHeadless_UseTheShippedDefinitionsForEditingSettings()
     {
-        using var desktop = DesktopHost.CreateEngine();
+        using var temp = TempWorkspace.Create();
+        using var desktop = DesktopHost.CreateEngine(temp.PathOf("desktop"));
         using var headless = HeadlessHost.CreateEngine();
 
         foreach (var engine in new[] { desktop, headless })

@@ -55,6 +55,9 @@ public sealed record RecoverySkip(string Path, RecoverySkipReason Reason, string
 public sealed record RecoveryEntry(string Path, DocumentVersion Version, DocumentFormat Format, int TextLength, DateTimeOffset CapturedAt, FileStamp Disk, long Bytes)
 {
     internal string FileName { get; init; } = string.Empty;
+
+    /// <summary>Workspace-relative path at capture time; recovery resolves it against the current workspace root.</summary>
+    internal string RelativePath { get; init; } = string.Empty;
 }
 
 /// <param name="ChangedOnDisk">
@@ -83,6 +86,8 @@ public sealed record RecoveredDocument(OpenDocument Document, bool ChangedOnDisk
 public sealed class RecoveryJournal : IDisposable
 {
     private const string MarkerName = "session.marker";
+    private const UnixFileMode PrivateDirectoryMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    private const UnixFileMode PrivateFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const string EntryExtension = ".gerris-recovery";
     private const string TempExtension = ".tmp";
     private const uint Magic = 0x314A5247; // "GRJ1"
@@ -173,6 +178,7 @@ public sealed class RecoveryJournal : IDisposable
         try
         {
             Directory.CreateDirectory(full);
+            RestrictToOwner(full, PrivateDirectoryMode);
             var interrupted = File.Exists(markerPath);
             try
             {
@@ -316,7 +322,7 @@ public sealed class RecoveryJournal : IDisposable
             return OperationResult<RecoveredDocument>.Failure(text.Error);
         }
 
-        var opened = documents.Open(entry.Path);
+        var opened = documents.Open(entry.RelativePath);
         if (!opened.IsSuccess)
         {
             return opened.Error.Code == ErrorCodes.NotFound
@@ -344,6 +350,12 @@ public sealed class RecoveryJournal : IDisposable
         }
 
         document.Format = entry.Format;
+        if (changedOnDisk)
+        {
+            // The text is based on the disk state it was captured against: saving must conflict until the user decides.
+            open.DiskStamp = entry.Disk;
+        }
+
         Track(open);
         lock (_io)
         {
@@ -541,6 +553,7 @@ public sealed class RecoveryJournal : IDisposable
         {
             _marker.Dispose();
             Directory.CreateDirectory(_directory);
+            RestrictToOwner(_directory, PrivateDirectoryMode);
             _marker = OpenMarker(_markerPath);
             return null;
         }
@@ -588,6 +601,7 @@ public sealed class RecoveryJournal : IDisposable
         {
             writer.Write(Magic);
             writer.Write(path);
+            writer.Write(open.Location.Relative.Value);
             writer.Write(point.Version.Value);
             writer.Write((int)format.Encoding);
             writer.Write((int)format.Newline);
@@ -689,7 +703,24 @@ public sealed class RecoveryJournal : IDisposable
         new(ErrorCodes.NotFound, $"'{entry.Path}' is not a recoverable entry of this journal (already recovered or discarded?).");
 
     /// <summary>Exclusive for the journal's lifetime: a second journal (this process or another) cannot open it.</summary>
-    private static FileStream OpenMarker(string path) => new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    private static FileStream OpenMarker(string path)
+    {
+        var marker = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        RestrictToOwner(path, PrivateFileMode);
+        return marker;
+    }
+
+    /// <summary>
+    /// Unsaved text may be secret, so the directory and every file in it are readable and writable by the owner only.
+    /// Windows files take their access from the user profile, so there is nothing to set there.
+    /// </summary>
+    private static void RestrictToOwner(string path, UnixFileMode mode)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, mode);
+        }
+    }
 
     /// <summary>
     /// Takes stock of what earlier sessions left. Without a marker the last session ended cleanly, so any entry file
@@ -756,6 +787,7 @@ public sealed class RecoveryJournal : IDisposable
         }
 
         var path = reader.ReadString();
+        var relative = reader.ReadString();
         var version = reader.ReadInt64();
         var encoding = (TextEncodingKind)reader.ReadInt32();
         var newline = (NewlineKind)reader.ReadInt32();
@@ -763,7 +795,7 @@ public sealed class RecoveryJournal : IDisposable
         var captured = reader.ReadInt64();
         var diskLength = reader.ReadInt64();
         var diskWritten = reader.ReadInt64();
-        if (path.Length == 0 || version < 1 || !Enum.IsDefined(encoding) || !Enum.IsDefined(newline) || length < 0
+        if (path.Length == 0 || relative.Length == 0 || version < 1 || !Enum.IsDefined(encoding) || !Enum.IsDefined(newline) || length < 0
             || !IsTicks(captured) || !IsTicks(diskWritten) || stream.Length - stream.Position != (long)length * sizeof(char))
         {
             return null;
@@ -773,6 +805,7 @@ public sealed class RecoveryJournal : IDisposable
             new DateTimeOffset(captured, TimeSpan.Zero), new FileStamp(diskLength, new DateTime(diskWritten, DateTimeKind.Utc)), stream.Length)
         {
             FileName = Path.GetFileName(stream.Name),
+            RelativePath = relative,
         };
     }
 
@@ -786,6 +819,7 @@ public sealed class RecoveryJournal : IDisposable
         {
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
             {
+                RestrictToOwner(temp, PrivateFileMode);
                 header.WriteTo(stream);
                 foreach (var segment in text.EnumerateSegments(0, text.Length))
                 {

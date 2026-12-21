@@ -32,6 +32,34 @@ public sealed class TerminalServiceTests
     }
 
     [TestMethod]
+    public void Create_NotSelected_KeepsTheCurrentSelection()
+    {
+        var launcher = new FakeLauncher();
+        using var service = new TerminalService(launcher.Start);
+        var current = service.Create().Value;
+
+        var added = service.Create(select: false);
+
+        Assert.IsTrue(added.IsSuccess);
+        Assert.AreSame(current, service.Selected);
+        Assert.HasCount(2, service.List());
+        Assert.IsFalse(service.List().Single(info => info.Id == added.Value.Id).Selected);
+    }
+
+    [TestMethod]
+    public void Create_NotSelectedWithNothingSelected_LeavesNothingSelected()
+    {
+        var launcher = new FakeLauncher();
+        using var service = new TerminalService(launcher.Start);
+
+        var added = service.Create(select: false);
+
+        Assert.IsTrue(added.IsSuccess);
+        Assert.IsNull(service.Selected);
+        Assert.IsFalse(service.List().Single().Selected);
+    }
+
+    [TestMethod]
     public async Task Create_TwoSessions_HaveDistinctIdsAndIsolatedInputAndOutput()
     {
         var launcher = new FakeLauncher();

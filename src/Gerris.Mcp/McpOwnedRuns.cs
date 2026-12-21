@@ -122,6 +122,19 @@ public sealed class McpOwnedRuns<T>
         return OperationResult.Success();
     }
 
+    /// <summary>The entries <paramref name="owner"/> holds with their IDs, oldest first.</summary>
+    public IReadOnlyList<(string Id, T Value)> List(McpSession owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        lock (_gate)
+        {
+            return [.. _entries
+                .Where(pair => ReferenceEquals(pair.Value.Owner, owner))
+                .OrderBy(pair => pair.Value.Sequence)
+                .Select(pair => (pair.Key, pair.Value.Value))];
+        }
+    }
+
     /// <summary>Forgets and releases every entry <paramref name="owner"/> holds; called when the owning session ends.</summary>
     public void ReleaseOwnedBy(McpSession owner)
     {
