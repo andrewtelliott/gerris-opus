@@ -69,6 +69,13 @@ public sealed class DocumentRegistry
     /// </summary>
     public event Action<OpenDocument>? Opened;
 
+    /// <summary>
+    /// Raised once for each successful write of a document by <see cref="Save"/> or <see cref="SaveAs"/> (any client,
+    /// save-all included), on the saving thread, after the file was written and the document marked saved. The save point
+    /// is the text that reached the disk. The registry holds no lock here.
+    /// </summary>
+    public event Action<OpenDocument, SavePoint>? Saved;
+
     public IReadOnlyList<OpenDocument> OpenDocuments =>
         [.. _documents.Values.Where(l => l.IsValueCreated && l.Value.IsSuccess && !l.Value.Value.Document.IsClosed).Select(l => l.Value.Value).OrderBy(d => d.Id.Path)];
 
@@ -197,6 +204,7 @@ public sealed class DocumentRegistry
         {
             open.DiskStamp = saved.Value;
             open.Document.MarkSaved(savePoint);
+            Saved?.Invoke(open, savePoint);
         }
 
         return saved;
@@ -234,6 +242,7 @@ public sealed class DocumentRegistry
             return saved.IsSuccess ? OperationResult.Success(open) : OperationResult<OpenDocument>.Failure(saved.Error);
         }
 
+        SavePoint? savedPoint = null;
         var relocated = Relocate([(open, target.Value.Relative)], () =>
         {
             var path = target.Value.Absolute.Value;
@@ -247,9 +256,16 @@ public sealed class DocumentRegistry
 
             open.DiskStamp = written.Value;
             open.Document.MarkSaved(savePoint);
+            savedPoint = savePoint;
             return OperationResult.Success(Unit.Value);
         });
-        return relocated.IsSuccess ? OperationResult.Success(open) : OperationResult<OpenDocument>.Failure(relocated.Error);
+        if (!relocated.IsSuccess)
+        {
+            return OperationResult<OpenDocument>.Failure(relocated.Error);
+        }
+
+        Saved?.Invoke(open, savedPoint!);
+        return OperationResult.Success(open);
     }
 
     /// <summary>

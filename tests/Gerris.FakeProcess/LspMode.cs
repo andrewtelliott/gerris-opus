@@ -11,9 +11,22 @@ namespace Gerris.FakeProcess;
 /// <c>label</c>, every other request with a null result, and ends on the <c>exit</c> notification. Notifications
 /// other than <c>exit</c> are ignored.
 /// </summary>
+/// <remarks>
+/// The <c>lsp-record:&lt;logPath&gt;</c> operation is the same server that also asks for save notifications with text,
+/// registers a watcher for <c>**&#47;*.demo</c> once <c>initialized</c> arrives, and appends each notification it receives to
+/// <c>logPath</c> as <c>method TAB params</c>, one per line.
+/// </remarks>
 internal static class LspMode
 {
-    public static void Run(Stream input, Stream output, string label)
+    private const string PlainCapabilities = """{"capabilities":{"completionProvider":{}}}""";
+
+    private const string RecordingCapabilities =
+        """{"capabilities":{"completionProvider":{},"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":true}}}}""";
+
+    private const string WatcherRegistration =
+        """{"jsonrpc":"2.0","id":1000,"method":"client/registerCapability","params":{"registrations":[{"id":"demo-watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.demo"}]}}]}}""";
+
+    public static void Run(Stream input, Stream output, string label, string? logPath = null)
     {
         var encodedLabel = JsonEncodedText.Encode(label).ToString();
         while (ReadFrame(input) is { } payload)
@@ -21,6 +34,11 @@ internal static class LspMode
             using var document = JsonDocument.Parse(payload);
             var root = document.RootElement;
             var method = root.TryGetProperty("method", out var methodElement) ? methodElement.GetString() : null;
+            if (method is null)
+            {
+                continue;
+            }
+
             if (!root.TryGetProperty("id", out var id))
             {
                 if (method == "exit")
@@ -28,12 +46,21 @@ internal static class LspMode
                     return;
                 }
 
+                if (logPath is not null)
+                {
+                    File.AppendAllText(logPath, $"{method}\t{(root.TryGetProperty("params", out var parameters) ? parameters.GetRawText() : "null")}\n");
+                    if (method == "initialized")
+                    {
+                        WriteFrame(output, WatcherRegistration);
+                    }
+                }
+
                 continue;
             }
 
             var result = method switch
             {
-                "initialize" => """{"capabilities":{"completionProvider":{}}}""",
+                "initialize" => logPath is null ? PlainCapabilities : RecordingCapabilities,
                 "textDocument/completion" => $"{{\"isIncomplete\":false,\"items\":[{{\"label\":\"{encodedLabel}\"}}]}}",
                 _ => "null",
             };

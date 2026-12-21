@@ -290,6 +290,7 @@ public sealed class GerrisEngine : IDisposable
             Syntax.Release(closed.Document);
             LanguageSessions.DocumentClosed(workspace.Root, closed.Location.Absolute);
         };
+        workspace.Documents.Saved += (saved, savePoint) => LanguageSessions.DocumentSaved(workspace.Root, saved.Location.Absolute, savePoint);
         workspace.FilesChanged += batch => LanguageSessions.FilesChanged(workspace.Root, batch);
         if (Recovery is { } journal)
         {

@@ -260,6 +260,38 @@ public sealed class LanguageServerSession : IAsyncDisposable
     }
 
     /// <summary>
+    /// Sends <c>textDocument/didSave</c> for the open document at <paramref name="path"/> on a running server, with the text
+    /// of <paramref name="savePoint"/> when the server asked for it. A server that is not running, or a document it does
+    /// not track, has nothing to tell and succeeds.
+    /// </summary>
+    public async Task<OperationResult<Unit>> NotifySavedAsync(AbsolutePath path, SavePoint savePoint, CancellationToken cancellationToken = default)
+    {
+        var turn = await EnterAsync(cancellationToken).ConfigureAwait(false);
+        if (!turn.IsSuccess)
+        {
+            return OperationResult<Unit>.Failure(turn.Error);
+        }
+
+        try
+        {
+            Tracked? tracked;
+            lock (_gate)
+            {
+                if (_running is null || !_documents.TryGetValue(KeyOf(path), out tracked))
+                {
+                    return OperationResult.Success(Unit.Value);
+                }
+            }
+
+            return await tracked.Sync.NotifySavedAsync(savePoint, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _turn.Release();
+        }
+    }
+
+    /// <summary>
     /// Closes the document at <paramref name="path"/> and clears its diagnostics. Sends <c>didClose</c> when the server runs;
     /// when it does not, there is nothing to tell and the document is simply forgotten. Fails with <c>invalid_state</c> when
     /// the document is not open.
