@@ -73,7 +73,6 @@ public sealed class GitCli
         "-c", "status.submoduleSummary=false",
         "-c", "status.showStash=false",
         "-c", "core.fsmonitor=false",
-        "-c", "commit.gpgSign=false",
     ];
 
     private readonly string _executable;

@@ -2,12 +2,11 @@ using Gerris.Core.Results;
 
 namespace Gerris.Tools.Git;
 
-/// <summary>Status of a workspace, with paths relative to the workspace and at most <see cref="GitWorkspaceView.MaxStatusEntries"/> entries.</summary>
-/// <param name="Truncated">More entries exist than <see cref="Entries"/> carries.</param>
-public sealed record GitWorkspaceStatus(GitBranchStatus Branch, IReadOnlyList<GitStatusEntry> Entries, bool Truncated);
+/// <summary>Status of a workspace, with paths relative to the workspace and every entry in it.</summary>
+public sealed record GitWorkspaceStatus(GitBranchStatus Branch, IReadOnlyList<GitStatusEntry> Entries);
 
-/// <summary>Changed files of a workspace, relative to it, at most <see cref="GitWorkspaceView.MaxChangedFiles"/>.</summary>
-public sealed record GitWorkspaceChangedFiles(IReadOnlyList<GitChangedFile> Files, bool Truncated);
+/// <summary>Changed files of a workspace, relative to it.</summary>
+public sealed record GitWorkspaceChangedFiles(IReadOnlyList<GitChangedFile> Files);
 
 /// <summary>
 /// Git queries and mutations for a workspace that may sit below its repository's top level. Git names paths from the top
@@ -16,18 +15,11 @@ public sealed record GitWorkspaceChangedFiles(IReadOnlyList<GitChangedFile> File
 /// <remarks>
 /// Diffs and changed files take the workspace as their pathspec, so Git itself does not list files outside it. Patch text
 /// keeps repository-relative headers (see <see cref="GitDiff"/>); callers must not present it as workspace-relative.
+/// A listing or patch that Git output cannot carry in full fails with <see cref="ErrorCodes.LimitExceeded"/>: a cut listing
+/// would look complete.
 /// </remarks>
 public static class GitWorkspaceView
 {
-    /// <summary>Most status entries one result carries; more are reported through <see cref="GitWorkspaceStatus.Truncated"/>.</summary>
-    public const int MaxStatusEntries = 300;
-
-    /// <summary>Most changed files one result carries.</summary>
-    public const int MaxChangedFiles = 300;
-
-    /// <summary>Largest patch text, in UTF-16 code units, that one result carries.</summary>
-    public const int MaxPatchChars = 24 * 1024;
-
     /// <summary>Detail <c>reason</c> of an <see cref="ErrorCodes.InvalidState"/> failure: the index holds staged paths outside the workspace.</summary>
     public const string StagedOutsideReason = "staged_outside_workspace";
 
@@ -45,41 +37,40 @@ public static class GitWorkspaceView
         }
 
         var entries = new List<GitStatusEntry>();
-        var truncated = false;
         foreach (var entry in status.Value.Entries)
         {
             var path = ToWorkspace(entry.Path, prefix);
-            if (path is null)
+            if (path is not null)
             {
-                continue;
+                entries.Add(entry with { Path = path, OriginalPath = ToWorkspace(entry.OriginalPath, prefix) });
             }
-
-            if (entries.Count == MaxStatusEntries)
-            {
-                truncated = true;
-                break;
-            }
-
-            entries.Add(entry with { Path = path, OriginalPath = ToWorkspace(entry.OriginalPath, prefix) });
         }
 
-        return OperationResult.Success(new GitWorkspaceStatus(status.Value.Branch, entries, truncated));
+        return OperationResult.Success(new GitWorkspaceStatus(status.Value.Branch, entries));
     }
 
     /// <summary>
-    /// Patch of the workspace (<paramref name="paths"/> are workspace-relative pathspecs; the whole workspace when null),
-    /// bounded by <see cref="MaxPatchChars"/>.
+    /// Patch of the workspace (<paramref name="paths"/> are workspace-relative pathspecs; the whole workspace when null).
+    /// Fails with <see cref="ErrorCodes.LimitExceeded"/> when the patch exceeds Git output limits.
     /// </summary>
-    public static Task<OperationResult<GitPatch>> PatchAsync(
+    public static async Task<OperationResult<GitPatch>> PatchAsync(
         GitCli git,
         string workTree,
         GitDiffScope scope,
         string? revision,
         IReadOnlyList<string>? paths,
-        CancellationToken cancellationToken = default) =>
-        GitDiff.PatchAsync(git, workTree, scope, revision, paths ?? ["."], MaxPatchChars, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        var patch = await GitDiff.PatchAsync(git, workTree, scope, revision, paths ?? ["."], cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (!patch.IsSuccess)
+        {
+            return OperationResult<GitPatch>.Failure(patch.Error);
+        }
 
-    /// <summary>Changed files of the workspace with workspace-relative paths, at most <see cref="MaxChangedFiles"/>.</summary>
+        return patch.Value.Truncated ? OutputTooLarge<GitPatch>("The patch") : patch;
+    }
+
+    /// <summary>Changed files of the workspace with workspace-relative paths.</summary>
     public static async Task<OperationResult<GitWorkspaceChangedFiles>> ChangedFilesAsync(
         GitCli git,
         string workTree,
@@ -94,32 +85,28 @@ public static class GitWorkspaceView
             return OperationResult<GitWorkspaceChangedFiles>.Failure(changed.Error);
         }
 
+        if (changed.Value.Truncated)
+        {
+            return OutputTooLarge<GitWorkspaceChangedFiles>("The list of changed files");
+        }
+
         var files = new List<GitChangedFile>();
-        var truncated = changed.Value.Truncated;
         foreach (var file in changed.Value.Files)
         {
             var path = ToWorkspace(file.Path, prefix);
-            if (path is null)
+            if (path is not null)
             {
-                continue;
+                files.Add(file with { Path = path, OriginalPath = ToWorkspace(file.OriginalPath, prefix) });
             }
-
-            if (files.Count == MaxChangedFiles)
-            {
-                truncated = true;
-                break;
-            }
-
-            files.Add(file with { Path = path, OriginalPath = ToWorkspace(file.OriginalPath, prefix) });
         }
 
-        return OperationResult.Success(new GitWorkspaceChangedFiles(files, truncated));
+        return OperationResult.Success(new GitWorkspaceChangedFiles(files));
     }
 
     /// <summary>
     /// Creates a commit from the index. Refused with <see cref="ErrorCodes.InvalidState"/> (reason
-    /// <see cref="StagedOutsideReason"/>) when the index holds a staged path outside the workspace, because the commit would
-    /// include it.
+    /// <see cref="StagedOutsideReason"/>) when the index holds a staged path outside the workspace, either as the path or as
+    /// the source of a rename, because the commit would include it.
     /// </summary>
     public static async Task<OperationResult<string>> CommitAsync(
         GitCli git,
@@ -136,7 +123,7 @@ public static class GitWorkspaceView
 
         foreach (var entry in status.Value.Entries)
         {
-            if (entry.IsStaged && ToWorkspace(entry.Path, prefix) is null)
+            if (entry.IsStaged && (ToWorkspace(entry.Path, prefix) is null || (entry.OriginalPath is not null && ToWorkspace(entry.OriginalPath, prefix) is null)))
             {
                 return OperationResult<string>.Failure(
                     ErrorCodes.InvalidState,
@@ -166,6 +153,11 @@ public static class GitWorkspaceView
         return repositoryPath.StartsWith(prefix, StringComparison.Ordinal) ? repositoryPath[prefix.Length..] : null;
     }
 
+    private static OperationResult<T> OutputTooLarge<T>(string what) =>
+        OperationResult<T>.Failure(
+            ErrorCodes.LimitExceeded,
+            $"{what} is larger than {GitCli.DefaultMaxOutputChars} characters; narrow the request.");
+
     private static async Task<OperationResult<GitStatus>> ReadStatusAsync(GitCli git, string workTree, CancellationToken cancellationToken)
     {
         var output = await git.RunAsync(GitStatusParser.StatusArguments, workTree, cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -179,6 +171,8 @@ public static class GitWorkspaceView
             return OperationResult<GitStatus>.Failure(output.Value.ToError());
         }
 
-        return GitStatusParser.Parse(output.Value.StandardOutput);
+        return output.Value.OutputTruncated
+            ? OutputTooLarge<GitStatus>("The status")
+            : GitStatusParser.Parse(output.Value.StandardOutput);
     }
 }

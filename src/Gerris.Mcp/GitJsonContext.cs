@@ -8,12 +8,22 @@ internal sealed class GitWorkspaceArgs : IWorkspaceArguments
     public required string WorkspaceId { get; init; }
 }
 
+/// <summary>Arguments of <c>get_git_status</c> and <c>list_branches</c>: one page, continued with <see cref="Cursor"/>.</summary>
+internal sealed class GitPagedArgs : IWorkspaceArguments
+{
+    public required string WorkspaceId { get; init; }
+
+    public string? Cursor { get; init; }
+}
+
 /// <summary>Arguments of <c>get_git_diff</c> and <c>get_changed_files</c>: the index (<see cref="Staged"/>) or the working tree.</summary>
 internal sealed class GitScopeArgs : IWorkspaceArguments
 {
     public required string WorkspaceId { get; init; }
 
     public bool? Staged { get; init; }
+
+    public string? Cursor { get; init; }
 }
 
 /// <summary>Arguments of <c>get_file_diff</c>.</summary>
@@ -24,6 +34,8 @@ internal sealed class GitFileDiffArgs : IWorkspaceArguments
     public required string Path { get; init; }
 
     public bool? Staged { get; init; }
+
+    public string? Cursor { get; init; }
 }
 
 /// <summary>Arguments of <c>get_commit</c> and <c>get_commit_diff</c>: one revision that names one commit.</summary>
@@ -32,6 +44,8 @@ internal sealed class GitRevisionArgs : IWorkspaceArguments
     public required string WorkspaceId { get; init; }
 
     public required string Revision { get; init; }
+
+    public string? Cursor { get; init; }
 }
 
 /// <summary>Arguments of <c>get_commit_history</c>: the history of one revision (HEAD when absent), one page at a time.</summary>
@@ -73,24 +87,24 @@ internal sealed class GitCommitArgs : IWorkspaceArguments
 /// <summary>One status entry; <see cref="Index"/> and <see cref="Worktree"/> are the porcelain states by name.</summary>
 internal sealed record GitEntryResult(string Kind, string Index, string Worktree, string Path, string? OriginalPath);
 
-/// <summary>Result of <c>get_git_status</c>.</summary>
+/// <summary>Result of <c>get_git_status</c>: one page of entries; <see cref="NextCursor"/> continues it.</summary>
 internal sealed record GitStatusResult(
     string? Head,
     string? Oid,
     string? Upstream,
     int? Ahead,
     int? Behind,
-    GitEntryResult[] Entries,
-    bool Truncated);
+    IReadOnlyList<GitEntryResult> Entries,
+    string? NextCursor);
 
-/// <summary>Result of <c>get_git_diff</c>, <c>get_file_diff</c> and <c>get_commit_diff</c>: a bounded patch.</summary>
-internal sealed record GitPatchResult(string Text, bool Truncated);
+/// <summary>Result of <c>get_git_diff</c>, <c>get_file_diff</c> and <c>get_commit_diff</c>: one page of patch text.</summary>
+internal sealed record GitPatchResult(string Text, string? NextCursor);
 
 /// <summary>One changed file; <see cref="State"/> is the change kind by name.</summary>
 internal sealed record GitChangedFileResult(string State, string Path, string? OriginalPath, int? Similarity);
 
-/// <summary>Result of <c>get_changed_files</c>.</summary>
-internal sealed record GitChangedFilesResult(GitChangedFileResult[] Files, bool Truncated);
+/// <summary>Result of <c>get_changed_files</c>: one page of files.</summary>
+internal sealed record GitChangedFilesResult(IReadOnlyList<GitChangedFileResult> Files, string? NextCursor);
 
 /// <summary>Result of <c>get_current_branch</c>: <see cref="Branch"/> is null on a detached HEAD, <see cref="Oid"/> null before the first commit.</summary>
 internal sealed record GitHeadResult(string? Branch, string? Oid);
@@ -98,10 +112,10 @@ internal sealed record GitHeadResult(string? Branch, string? Oid);
 /// <summary>One local branch.</summary>
 internal sealed record GitBranchResult(string Name, string Oid, bool IsCurrent, string? Upstream, int? Ahead, int? Behind);
 
-/// <summary>Result of <c>list_branches</c>.</summary>
-internal sealed record GitBranchesResult(GitBranchResult[] Branches, bool Truncated);
+/// <summary>Result of <c>list_branches</c>: one page of local branches.</summary>
+internal sealed record GitBranchesResult(IReadOnlyList<GitBranchResult> Branches, string? NextCursor);
 
-/// <summary>Result of <c>get_commit</c>; <see cref="Message"/> is cut at a bound and <see cref="MessageTruncated"/> says so.</summary>
+/// <summary>Result of <c>get_commit</c>; <see cref="Message"/> is one page of the message and <see cref="NextCursor"/> continues it.</summary>
 internal sealed record GitCommitResult(
     string Hash,
     string[] Parents,
@@ -113,7 +127,7 @@ internal sealed record GitCommitResult(
     DateTimeOffset CommitterDate,
     string Subject,
     string Message,
-    bool MessageTruncated);
+    string? NextCursor);
 
 /// <summary>One commit of a history page.</summary>
 internal sealed record GitCommitSummary(string Hash, string[] Parents, string AuthorName, DateTimeOffset AuthorDate, string Subject);
@@ -129,6 +143,7 @@ internal sealed record GitHashResult(string Hash);
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(GitWorkspaceArgs))]
+[JsonSerializable(typeof(GitPagedArgs))]
 [JsonSerializable(typeof(GitScopeArgs))]
 [JsonSerializable(typeof(GitFileDiffArgs))]
 [JsonSerializable(typeof(GitRevisionArgs))]
@@ -136,10 +151,13 @@ internal sealed record GitHashResult(string Hash);
 [JsonSerializable(typeof(GitBranchArgs))]
 [JsonSerializable(typeof(GitPathsArgs))]
 [JsonSerializable(typeof(GitCommitArgs))]
+[JsonSerializable(typeof(GitEntryResult))]
 [JsonSerializable(typeof(GitStatusResult))]
 [JsonSerializable(typeof(GitPatchResult))]
+[JsonSerializable(typeof(GitChangedFileResult))]
 [JsonSerializable(typeof(GitChangedFilesResult))]
 [JsonSerializable(typeof(GitHeadResult))]
+[JsonSerializable(typeof(GitBranchResult))]
 [JsonSerializable(typeof(GitBranchesResult))]
 [JsonSerializable(typeof(GitCommitResult))]
 [JsonSerializable(typeof(GitHistoryResult))]

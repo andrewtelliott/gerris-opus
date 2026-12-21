@@ -1,3 +1,5 @@
+using System.IO;
+using System.Runtime.Versioning;
 using System.Text.Json;
 using Gerris.Core.Results;
 using Gerris.Engine;
@@ -16,6 +18,11 @@ namespace Gerris.Mcp.Tests;
 [TestClass]
 public sealed class McpGitToolsTests
 {
+    /// <summary>Entries and files that need more than one page of 64 KiB.</summary>
+    private const int ManyEntries = 1200;
+
+    /// <summary>Local branches beyond <c>main</c> that need more than one page.</summary>
+    private const int ManyBranches = 1200;
     private static readonly GitCli Git = new(environment: new Dictionary<string, string?>
     {
         ["GIT_CONFIG_GLOBAL"] = "/dev/null",
@@ -411,6 +418,271 @@ public sealed class McpGitToolsTests
         Assert.AreEqual(ErrorCodes.PermissionDenied, McpTestHost.CodeOf(result));
     }
 
+    [TestMethod]
+    public async Task GetGitStatus_ManyEntries_PagesThroughEveryEntry()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        AddUntrackedFiles(temp, ManyEntries);
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+
+        var pages = await CollectPagesAsync(client, "get_git_status", await WorkspaceIdAsync(client, cts.Token), cts.Token);
+
+        Assert.IsGreaterThan(1, pages.Count);
+        var paths = pages.SelectMany(p => p.GetProperty("entries").EnumerateArray()).Select(e => e.GetProperty("path").GetString()).ToArray();
+        Assert.AreEqual(ManyEntries, paths.Length);
+        Assert.AreEqual(ManyEntries, paths.Distinct().Count());
+    }
+
+    [TestMethod]
+    public async Task GetGitStatus_CursorFromBeforeAChange_ReturnsStaleVersion()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        AddUntrackedFiles(temp, ManyEntries);
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+        var id = await WorkspaceIdAsync(client, cts.Token);
+        var first = await client.CallToolAsync("get_git_status", Args(id), cancellationToken: cts.Token);
+        var cursor = Structured(first).GetProperty("nextCursor").GetString();
+        Assert.IsNotNull(cursor);
+        temp.WriteText("ws/late.txt", "late\n");
+
+        var stale = await client.CallToolAsync("get_git_status", Args(id, ("cursor", cursor)), cancellationToken: cts.Token);
+
+        Assert.AreEqual(ErrorCodes.StaleVersion, McpTestHost.CodeOf(stale));
+    }
+
+    [TestMethod]
+    public async Task GetGitDiff_LargePatch_PagesConcatenateToDirectDiff()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        temp.WriteText("ws/tracked.txt", string.Join('\n', Enumerable.Range(0, 20_000).Select(i => $"line {i}")) + "\n");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+
+        var pages = await CollectPagesAsync(client, "get_git_diff", await WorkspaceIdAsync(client, cts.Token), cts.Token);
+
+        Assert.IsGreaterThan(1, pages.Count);
+        var text = string.Concat(pages.Select(p => p.GetProperty("text").GetString()));
+        Assert.AreEqual(await GitOutputAsync(workspace, "diff", "--", "."), text);
+    }
+
+    [TestMethod]
+    public async Task GetChangedFiles_ManyStagedFiles_PagesThroughEveryFile()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        AddUntrackedFiles(temp, ManyEntries);
+        await GitAsync(temp.Root, "add", "-A", "--", "ws");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+
+        var pages = await CollectPagesAsync(client, "get_changed_files", await WorkspaceIdAsync(client, cts.Token), cts.Token, ("staged", true));
+
+        Assert.IsGreaterThan(1, pages.Count);
+        var paths = pages.SelectMany(p => p.GetProperty("files").EnumerateArray()).Select(f => f.GetProperty("path").GetString()).ToArray();
+        Assert.AreEqual(ManyEntries, paths.Length);
+        Assert.AreEqual(ManyEntries, paths.Distinct().Count());
+    }
+
+    [TestMethod]
+    public async Task ListBranches_ManyBranches_PagesThroughEveryBranch()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        var head = (await GitOutputAsync(temp.Root, "rev-parse", "HEAD")).Trim();
+        for (var i = 0; i < ManyBranches; i++)
+        {
+            temp.WriteText($".git/refs/heads/b{i:D4}", head + "\n");
+        }
+
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+
+        var pages = await CollectPagesAsync(client, "list_branches", await WorkspaceIdAsync(client, cts.Token), cts.Token);
+
+        Assert.IsGreaterThan(1, pages.Count);
+        var names = pages.SelectMany(p => p.GetProperty("branches").EnumerateArray()).Select(b => b.GetProperty("name").GetString()).ToArray();
+        Assert.AreEqual(ManyBranches + 1, names.Length);
+        Assert.AreEqual(ManyBranches + 1, names.Distinct().Count());
+    }
+
+    [TestMethod]
+    public async Task GetCommit_LongMessage_PagesConcatenateToFullMessage()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        var message = string.Join('\n', Enumerable.Range(0, 5_000).Select(i => $"line {i:D5} {new string('x', 20)}"));
+        temp.WriteText("message.txt", message + "\n");
+        await GitAsync(temp.Root, "commit", "--allow-empty", "-F", temp.PathOf("message.txt"));
+        var head = (await GitOutputAsync(temp.Root, "rev-parse", "HEAD")).Trim();
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+
+        var pages = await CollectPagesAsync(client, "get_commit", await WorkspaceIdAsync(client, cts.Token), cts.Token, ("revision", head));
+
+        Assert.IsGreaterThan(1, pages.Count);
+        var text = string.Concat(pages.Select(p => p.GetProperty("message").GetString()));
+        var expected = (await GitOutputAsync(temp.Root, "log", "-1", "--format=%B")).TrimEnd('\n');
+        Assert.AreEqual(expected, text.TrimEnd('\n'));
+    }
+
+    [TestMethod]
+    public async Task UnstageFiles_StagedFile_LeavesIndex()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        temp.WriteText("ws/tracked.txt", "two\n");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+        var id = await WorkspaceIdAsync(client, cts.Token);
+        AssertSucceeded(await client.CallToolAsync("stage_files", Args(id, ("paths", new[] { "tracked.txt" })), cancellationToken: cts.Token));
+
+        var unstaged = await client.CallToolAsync("unstage_files", Args(id, ("paths", new[] { "tracked.txt" })), cancellationToken: cts.Token);
+
+        AssertSucceeded(unstaged);
+        Assert.AreEqual(string.Empty, await GitOutputAsync(temp.Root, "diff", "--cached", "--name-only"));
+    }
+
+    [TestMethod]
+    public async Task GetGitStatus_MixedState_MatchesGitStatusService()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        temp.WriteText("ws/tracked.txt", "two\n");
+        temp.WriteText("ws/new.txt", "new\n");
+        temp.WriteText("ws/staged.txt", "s\n");
+        await GitAsync(temp.Root, "add", "--", "ws/staged.txt");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+
+        var repository = await GitRepository.DetectAsync(Git, workspace, cts.Token);
+        var direct = await GitWorkspaceView.StatusAsync(Git, workspace, repository.WorkspacePrefix, cts.Token);
+        Assert.IsTrue(direct.IsSuccess);
+        var expected = direct.Value.Entries.Select(e => $"{e.Path}|{e.Index}|{e.Worktree}").ToArray();
+        var pages = await CollectPagesAsync(client, "get_git_status", await WorkspaceIdAsync(client, cts.Token), cts.Token);
+        var actual = pages.SelectMany(p => p.GetProperty("entries").EnumerateArray())
+            .Select(e => $"{e.GetProperty("path").GetString()}|{e.GetProperty("index").GetString()}|{e.GetProperty("worktree").GetString()}")
+            .ToArray();
+
+        Assert.HasCount(3, expected);
+        CollectionAssert.AreEqual(expected, actual);
+    }
+
+    [TestMethod]
+    public async Task StagePaths_SymlinkInWorkspace_StagesTheLinkItself()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        File.CreateSymbolicLink(temp.PathOf("ws/link.txt"), "tracked.txt");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+
+        var result = await client.CallToolAsync(
+            "stage_files", Args(await WorkspaceIdAsync(client, cts.Token), ("paths", new[] { "link.txt" })), cancellationToken: cts.Token);
+
+        AssertSucceeded(result);
+        Assert.IsTrue((await GitOutputAsync(temp.Root, "ls-files", "-s", "--", "ws/link.txt")).StartsWith("120000 ", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task StagePaths_EmptyOrNullPath_ReturnsInvalidArgument()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+        var id = await WorkspaceIdAsync(client, cts.Token);
+
+        var empty = await client.CallToolAsync("stage_files", Args(id, ("paths", new[] { "" })), cancellationToken: cts.Token);
+        var nul = await client.CallToolAsync("stage_files", Args(id, ("paths", new string?[] { null })), cancellationToken: cts.Token);
+        var emptyDiff = await client.CallToolAsync("get_file_diff", Args(id, ("path", "")), cancellationToken: cts.Token);
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(empty));
+        Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(nul));
+        Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(emptyDiff));
+    }
+
+    [TestMethod]
+    public async Task CommitChanges_StagedRenameFromOutsideWorkspace_ReturnsInvalidStateAndCommitsNothing()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        await GitAsync(temp.Root, "mv", "outside.txt", "ws/moved.txt");
+        var head = (await GitOutputAsync(temp.Root, "rev-parse", "HEAD")).Trim();
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+
+        var result = await client.CallToolAsync(
+            "commit_changes", Args(await WorkspaceIdAsync(client, cts.Token), ("message", "move")), cancellationToken: cts.Token);
+
+        Assert.AreEqual(ErrorCodes.InvalidState, McpTestHost.CodeOf(result));
+        Assert.AreEqual(head, (await GitOutputAsync(temp.Root, "rev-parse", "HEAD")).Trim());
+    }
+
+    [TestMethod]
+    [SupportedOSPlatform("macos")]
+    [SupportedOSPlatform("linux")]
+    public async Task CommitChanges_FailingGpgSigner_FailsAndCommitsNothing()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        temp.WriteText("fake-gpg.sh", "#!/bin/sh\necho refused >&2\nexit 1\n");
+        var fakeGpg = temp.PathOf("fake-gpg.sh");
+        File.SetUnixFileMode(fakeGpg, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        await GitAsync(temp.Root, "config", "gpg.program", fakeGpg);
+        await GitAsync(temp.Root, "config", "commit.gpgsign", "true");
+        temp.WriteText("ws/tracked.txt", "two\n");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+        var id = await WorkspaceIdAsync(client, cts.Token);
+        AssertSucceeded(await client.CallToolAsync("stage_files", Args(id, ("paths", new[] { "tracked.txt" })), cancellationToken: cts.Token));
+        var head = (await GitOutputAsync(temp.Root, "rev-parse", "HEAD")).Trim();
+
+        var result = await client.CallToolAsync("commit_changes", Args(id, ("message", "signed")), cancellationToken: cts.Token);
+
+        Assert.IsTrue(result.IsError ?? false);
+        Assert.AreEqual(head, (await GitOutputAsync(temp.Root, "rev-parse", "HEAD")).Trim());
+    }
+
+    [TestMethod]
+    [SupportedOSPlatform("macos")]
+    [SupportedOSPlatform("linux")]
+    public async Task CommitChanges_ExecutablePreCommitHook_RunsBeforeCommit()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var temp = TempWorkspace.Create();
+        var workspace = await CreateRepositoryAsync(temp);
+        var marker = temp.PathOf("hook-ran.txt");
+        temp.WriteText(".git/hooks/pre-commit", $"#!/bin/sh\ntouch \"{marker}\"\n");
+        File.SetUnixFileMode(temp.PathOf(".git/hooks/pre-commit"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        temp.WriteText("ws/tracked.txt", "two\n");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        await using var client = await ConnectAsync(engine, workspace, McpProfile.Programmer, cts.Token);
+        var id = await WorkspaceIdAsync(client, cts.Token);
+        AssertSucceeded(await client.CallToolAsync("stage_files", Args(id, ("paths", new[] { "tracked.txt" })), cancellationToken: cts.Token));
+
+        var result = await client.CallToolAsync("commit_changes", Args(id, ("message", "hooked")), cancellationToken: cts.Token);
+
+        AssertSucceeded(result);
+        Assert.IsTrue(File.Exists(marker));
+    }
+
     /// <summary>Creates a repository at <c>temp.Root</c> whose first commit holds <c>outside.txt</c> at the root and <c>ws/tracked.txt</c>; returns the workspace directory <c>ws</c>.</summary>
     private static async Task<string> CreateRepositoryAsync(TempWorkspace temp)
     {
@@ -422,6 +694,33 @@ public sealed class McpGitToolsTests
         await GitAsync(temp.Root, "add", "-A");
         await GitAsync(temp.Root, "commit", "-m", "initial");
         return temp.PathOf("ws");
+    }
+
+    private static void AddUntrackedFiles(TempWorkspace temp, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            temp.WriteText($"ws/f{i:D4}.txt", "x\n");
+        }
+    }
+
+    /// <summary>Follows <c>nextCursor</c> until the tool stops returning one; returns every page's structured content.</summary>
+    private static async Task<List<JsonElement>> CollectPagesAsync(
+        McpClient client, string tool, string workspaceId, CancellationToken ct, params (string Key, object? Value)[] pairs)
+    {
+        var pages = new List<JsonElement>();
+        string? cursor = null;
+        do
+        {
+            var all = cursor is null ? pairs : [.. pairs, ("cursor", (object?)cursor)];
+            var result = await client.CallToolAsync(tool, Args(workspaceId, all), cancellationToken: ct);
+            AssertSucceeded(result);
+            var page = Structured(result).Clone();
+            pages.Add(page);
+            cursor = page.TryGetProperty("nextCursor", out var next) && next.ValueKind == JsonValueKind.String ? next.GetString() : null;
+        }
+        while (cursor is not null);
+        return pages;
     }
 
     private static async Task<McpClient> ConnectAsync(

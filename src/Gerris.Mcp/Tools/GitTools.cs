@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
@@ -9,15 +12,10 @@ namespace Gerris.Mcp;
 /// <summary>
 /// Git tool rows (G-273 read-only queries, G-274 mutations). Every tool runs git in the workspace root: paths are
 /// workspace-relative, and results and mutations never reach outside the workspace (see <see cref="GitWorkspaceView"/>).
+/// Listings, patches and the commit message are paged with <see cref="McpPaging"/>; a page's <c>nextCursor</c> continues it.
 /// </summary>
 internal static class GitTools
 {
-    /// <summary>Most branches one <c>list_branches</c> result carries.</summary>
-    internal const int MaxBranches = 200;
-
-    /// <summary>Largest commit message, in UTF-16 code units, one <c>get_commit</c> result carries.</summary>
-    internal const int MaxCommitMessageChars = 8 * 1024;
-
     /// <summary>Largest subject one history entry carries.</summary>
     internal const int MaxSubjectChars = 200;
 
@@ -38,10 +36,18 @@ internal static class GitTools
         },"required":["workspaceId"],"additionalProperties":false}
         """;
 
+    private const string PagedWorkspaceSchema = """
+        {"type":"object","properties":{
+          "workspaceId":{"type":"string","description":"Id from get_workspace."},
+          "cursor":{"type":"string","description":"nextCursor of the previous page; omit for the first page."}
+        },"required":["workspaceId"],"additionalProperties":false}
+        """;
+
     private const string ScopeSchema = """
         {"type":"object","properties":{
           "workspaceId":{"type":"string","description":"Id from get_workspace."},
-          "staged":{"type":"boolean","description":"true for the index; false (default) for the working tree."}
+          "staged":{"type":"boolean","description":"true for the index; false (default) for the working tree."},
+          "cursor":{"type":"string","description":"nextCursor of the previous page; omit for the first page."}
         },"required":["workspaceId"],"additionalProperties":false}
         """;
 
@@ -49,14 +55,16 @@ internal static class GitTools
         {"type":"object","properties":{
           "workspaceId":{"type":"string","description":"Id from get_workspace."},
           "staged":{"type":"boolean","description":"true for the index; false (default) for the working tree."},
-          "path":{"type":"string","description":"Path of the file, relative to the workspace root."}
+          "path":{"type":"string","description":"Path of the file, relative to the workspace root."},
+          "cursor":{"type":"string","description":"nextCursor of the previous page; omit for the first page."}
         },"required":["workspaceId","path"],"additionalProperties":false}
         """;
 
     private const string RevisionSchema = """
         {"type":"object","properties":{
           "workspaceId":{"type":"string","description":"Id from get_workspace."},
-          "revision":{"type":"string","description":"Revision that names one commit."}
+          "revision":{"type":"string","description":"Revision that names one commit."},
+          "cursor":{"type":"string","description":"nextCursor of the previous page; omit for the first page."}
         },"required":["workspaceId","revision"],"additionalProperties":false}
         """;
 
@@ -92,12 +100,12 @@ internal static class GitTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("get_git_status", WorkspaceSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitWorkspaceArgs, GetGitStatus, ct)),
+        new("get_git_status", PagedWorkspaceSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPagedArgs, GetGitStatus, ct)),
         new("get_git_diff", ScopeSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitScopeArgs, GetGitDiff, ct)),
         new("get_file_diff", FileDiffSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitFileDiffArgs, GetFileDiff, ct)),
         new("get_changed_files", ScopeSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitScopeArgs, GetChangedFiles, ct)),
         new("get_current_branch", WorkspaceSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitWorkspaceArgs, GetCurrentBranch, ct)),
-        new("list_branches", WorkspaceSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitWorkspaceArgs, ListBranches, ct)),
+        new("list_branches", PagedWorkspaceSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitPagedArgs, ListBranches, ct)),
         new("get_commit", RevisionSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitRevisionArgs, GetCommit, ct)),
         new("get_commit_history", HistorySchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitHistoryArgs, GetCommitHistory, ct)),
         new("get_commit_diff", RevisionSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitRevisionArgs, GetCommitDiff, ct)),
@@ -108,7 +116,7 @@ internal static class GitTools
         new("commit_changes", CommitSchema, (call, ct) => call.WithWorkspaceAsync(GitJsonContext.Default.GitCommitArgs, CommitChanges, ct)),
     ];
 
-    private static async ValueTask<CallToolResult> GetGitStatus(GitWorkspaceArgs args, Workspace workspace, CancellationToken ct)
+    private static async ValueTask<CallToolResult> GetGitStatus(GitPagedArgs args, Workspace workspace, CancellationToken ct)
     {
         var repository = await RepositoryAsync(workspace, ct).ConfigureAwait(false);
         if (!repository.IsSuccess)
@@ -117,11 +125,25 @@ internal static class GitTools
         }
 
         var status = await GitWorkspaceView.StatusAsync(Git, Root(workspace), repository.Value.WorkspacePrefix, ct).ConfigureAwait(false);
-        return Respond(status, Status, GitJsonContext.Default.GitStatusResult);
+        if (!status.IsSuccess)
+        {
+            return McpResults.Failure(status.Error);
+        }
+
+        var branch = status.Value.Branch;
+        var entries = status.Value.Entries
+            .Select(e => new GitEntryResult(e.Kind.ToString(), e.Index.ToString(), e.Worktree.ToString(), e.Path, e.OriginalPath))
+            .ToArray();
+        return Paged(
+            entries,
+            args.Cursor,
+            GitJsonContext.Default.GitEntryResult,
+            (page, next) => new GitStatusResult(branch.Head, branch.Oid, branch.Upstream, branch.Ahead, branch.Behind, page, next),
+            GitJsonContext.Default.GitStatusResult);
     }
 
     private static async ValueTask<CallToolResult> GetGitDiff(GitScopeArgs args, Workspace workspace, CancellationToken ct) =>
-        await PatchAsync(workspace, args.Staged == true ? GitDiffScope.Staged : GitDiffScope.Unstaged, null, null, ct).ConfigureAwait(false);
+        await PatchAsync(workspace, args.Staged == true ? GitDiffScope.Staged : GitDiffScope.Unstaged, null, null, args.Cursor, ct).ConfigureAwait(false);
 
     private static async ValueTask<CallToolResult> GetFileDiff(GitFileDiffArgs args, Workspace workspace, CancellationToken ct)
     {
@@ -131,7 +153,7 @@ internal static class GitTools
             return McpResults.Failure(path.Error);
         }
 
-        return await PatchAsync(workspace, args.Staged == true ? GitDiffScope.Staged : GitDiffScope.Unstaged, null, [path.Value], ct).ConfigureAwait(false);
+        return await PatchAsync(workspace, args.Staged == true ? GitDiffScope.Staged : GitDiffScope.Unstaged, null, [path.Value], args.Cursor, ct).ConfigureAwait(false);
     }
 
     private static async ValueTask<CallToolResult> GetChangedFiles(GitScopeArgs args, Workspace workspace, CancellationToken ct)
@@ -144,7 +166,20 @@ internal static class GitTools
 
         var scope = args.Staged == true ? GitDiffScope.Staged : GitDiffScope.Unstaged;
         var files = await GitWorkspaceView.ChangedFilesAsync(Git, Root(workspace), repository.Value.WorkspacePrefix, scope, null, ct).ConfigureAwait(false);
-        return Respond(files, ChangedFiles, GitJsonContext.Default.GitChangedFilesResult);
+        if (!files.IsSuccess)
+        {
+            return McpResults.Failure(files.Error);
+        }
+
+        var items = files.Value.Files
+            .Select(f => new GitChangedFileResult(f.State.ToString(), f.Path, f.OriginalPath, f.Similarity))
+            .ToArray();
+        return Paged(
+            items,
+            args.Cursor,
+            GitJsonContext.Default.GitChangedFileResult,
+            (page, next) => new GitChangedFilesResult(page, next),
+            GitJsonContext.Default.GitChangedFilesResult);
     }
 
     private static async ValueTask<CallToolResult> GetCurrentBranch(GitWorkspaceArgs args, Workspace workspace, CancellationToken ct)
@@ -159,7 +194,7 @@ internal static class GitTools
         return Respond(head, h => new GitHeadResult(h.Branch, h.Oid), GitJsonContext.Default.GitHeadResult);
     }
 
-    private static async ValueTask<CallToolResult> ListBranches(GitWorkspaceArgs args, Workspace workspace, CancellationToken ct)
+    private static async ValueTask<CallToolResult> ListBranches(GitPagedArgs args, Workspace workspace, CancellationToken ct)
     {
         var repository = await RepositoryAsync(workspace, ct).ConfigureAwait(false);
         if (!repository.IsSuccess)
@@ -173,11 +208,16 @@ internal static class GitTools
             return McpResults.Failure(branches.Error);
         }
 
-        var local = branches.Value.Where(b => !b.IsRemote).ToArray();
-        var shown = local.Take(MaxBranches)
+        var local = branches.Value
+            .Where(b => !b.IsRemote)
             .Select(b => new GitBranchResult(b.Name, b.Oid, b.IsCurrent, b.Upstream, b.Ahead, b.Behind))
             .ToArray();
-        return McpResults.Success(new GitBranchesResult(shown, local.Length > MaxBranches), GitJsonContext.Default.GitBranchesResult);
+        return Paged(
+            local,
+            args.Cursor,
+            GitJsonContext.Default.GitBranchResult,
+            (page, next) => new GitBranchesResult(page, next),
+            GitJsonContext.Default.GitBranchesResult);
     }
 
     private static async ValueTask<CallToolResult> GetCommit(GitRevisionArgs args, Workspace workspace, CancellationToken ct)
@@ -200,7 +240,12 @@ internal static class GitTools
             return McpResults.Failure(new OperationError(ErrorCodes.NotFound, "No commit matches the revision."));
         }
 
-        var messageTruncated = commit.Message.Length > MaxCommitMessageChars;
+        var message = McpPaging.Text(commit.Message, TextVersion(commit.Message), args.Cursor);
+        if (!message.IsSuccess)
+        {
+            return McpResults.Failure(message.Error);
+        }
+
         var result = new GitCommitResult(
             commit.Hash,
             commit.Parents.ToArray(),
@@ -211,8 +256,8 @@ internal static class GitTools
             commit.Committer.Email,
             commit.Committer.Date,
             commit.Subject,
-            messageTruncated ? commit.Message[..MaxCommitMessageChars] : commit.Message,
-            messageTruncated);
+            message.Value.Text,
+            message.Value.NextCursor);
         return McpResults.Success(result, GitJsonContext.Default.GitCommitResult);
     }
 
@@ -241,7 +286,7 @@ internal static class GitTools
     }
 
     private static async ValueTask<CallToolResult> GetCommitDiff(GitRevisionArgs args, Workspace workspace, CancellationToken ct) =>
-        await PatchAsync(workspace, GitDiffScope.Commit, args.Revision, null, ct).ConfigureAwait(false);
+        await PatchAsync(workspace, GitDiffScope.Commit, args.Revision, null, args.Cursor, ct).ConfigureAwait(false);
 
     private static async ValueTask<CallToolResult> CreateBranch(GitBranchArgs args, Workspace workspace, CancellationToken ct)
     {
@@ -310,11 +355,13 @@ internal static class GitTools
         return McpResults.From(await change(paths, Root(workspace)).ConfigureAwait(false));
     }
 
+    /// <summary>One page of a patch; the cursor is versioned by the patch text, so a changed patch makes it stale.</summary>
     private static async ValueTask<CallToolResult> PatchAsync(
         Workspace workspace,
         GitDiffScope scope,
         string? revision,
         IReadOnlyList<string>? paths,
+        string? cursor,
         CancellationToken ct)
     {
         var repository = await RepositoryAsync(workspace, ct).ConfigureAwait(false);
@@ -324,7 +371,15 @@ internal static class GitTools
         }
 
         var patch = await GitWorkspaceView.PatchAsync(Git, Root(workspace), scope, revision, paths, ct).ConfigureAwait(false);
-        return Respond(patch, p => new GitPatchResult(p.Text, p.Truncated), GitJsonContext.Default.GitPatchResult);
+        if (!patch.IsSuccess)
+        {
+            return McpResults.Failure(patch.Error);
+        }
+
+        var page = McpPaging.Text(patch.Value.Text, TextVersion(patch.Value.Text), cursor);
+        return page.IsSuccess
+            ? McpResults.Success(new GitPatchResult(page.Value.Text, page.Value.NextCursor), GitJsonContext.Default.GitPatchResult)
+            : McpResults.Failure(page.Error);
     }
 
     private static async ValueTask<OperationResult<GitRepository>> RepositoryAsync(Workspace workspace, CancellationToken ct)
@@ -336,17 +391,23 @@ internal static class GitTools
     }
 
     /// <summary>
-    /// Maps a workspace-relative input to a git pathspec relative to the workspace root (git runs there). Pathspec magic
-    /// (a leading ':') is refused, because it could name paths outside the workspace.
+    /// Maps a workspace-relative input to a git pathspec relative to the workspace root (git runs there). The path names the
+    /// directory entry itself, so a link is staged as a link and never as its target. Empty paths and pathspec magic (a
+    /// leading ':') are refused: magic could name paths outside the workspace.
     /// </summary>
     private static OperationResult<string> WorkspacePath(Workspace workspace, string path)
     {
+        if (string.IsNullOrEmpty(path))
+        {
+            return OperationResult<string>.Failure(ErrorCodes.InvalidArgument, "A path must be a non-empty string.");
+        }
+
         if (path.StartsWith(':'))
         {
             return OperationResult<string>.Failure(ErrorCodes.InvalidArgument, "Pathspec magic is not accepted; name a plain workspace-relative path.");
         }
 
-        var resolved = workspace.Root.Resolve(path);
+        var resolved = workspace.Root.ResolveEntry(path);
         if (!resolved.IsSuccess)
         {
             return OperationResult<string>.Failure(resolved.Error);
@@ -358,23 +419,37 @@ internal static class GitTools
 
     private static string Root(Workspace workspace) => workspace.Root.Path.Value;
 
+    /// <summary>
+    /// Pages a listing: the version is the hash of the serialized items, so a cursor from before a change is stale.
+    /// </summary>
+    private static CallToolResult Paged<TItem, TResult>(
+        IReadOnlyList<TItem> items,
+        string? cursor,
+        JsonTypeInfo<TItem> itemType,
+        Func<IReadOnlyList<TItem>, string?, TResult> build,
+        JsonTypeInfo<TResult> resultType)
+    {
+        var page = McpPaging.Items(items, ItemsVersion(items, itemType), cursor, itemType);
+        return page.IsSuccess
+            ? McpResults.Success(build(page.Value.Items, page.Value.NextCursor), resultType)
+            : McpResults.Failure(page.Error);
+    }
+
+    private static string ItemsVersion<T>(IReadOnlyList<T> items, JsonTypeInfo<T> itemType)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var item in items)
+        {
+            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(item, itemType));
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    private static string TextVersion(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
     private static CallToolResult Respond<TIn, TOut>(OperationResult<TIn> result, Func<TIn, TOut> map, JsonTypeInfo<TOut> type) =>
         result.IsSuccess ? McpResults.Success(map(result.Value), type) : McpResults.Failure(result.Error);
-
-    private static GitStatusResult Status(GitWorkspaceStatus status) =>
-        new(
-            status.Branch.Head,
-            status.Branch.Oid,
-            status.Branch.Upstream,
-            status.Branch.Ahead,
-            status.Branch.Behind,
-            status.Entries.Select(e => new GitEntryResult(e.Kind.ToString(), e.Index.ToString(), e.Worktree.ToString(), e.Path, e.OriginalPath)).ToArray(),
-            status.Truncated);
-
-    private static GitChangedFilesResult ChangedFiles(GitWorkspaceChangedFiles files) =>
-        new(
-            files.Files.Select(f => new GitChangedFileResult(f.State.ToString(), f.Path, f.OriginalPath, f.Similarity)).ToArray(),
-            files.Truncated);
 
     private static GitHistoryResult History(GitHistoryPage page) =>
         new(
