@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Text;
 using Gerris.Core.Security;
+using Gerris.Engine;
 using Gerris.Headless;
 using Gerris.TestKit;
 using ModelContextProtocol.Client;
@@ -140,6 +142,70 @@ public sealed class HeadlessStdioTests
         }
     }
 
+    /// <summary>
+    /// G-321: a host killed with SIGKILL after an unsaved edit leaves the text in the journal; the next engine on the same
+    /// data directory is told the previous session was interrupted and recovers the text, with the disk file untouched.
+    /// </summary>
+    [TestMethod]
+    public async Task Stdio_KilledWithUnsavedEdit_NextEngineRecoversTheText()
+    {
+        const string edited = "edited by agent\n";
+        using var temp = TempWorkspace.Create();
+        File.WriteAllText(Path.Combine(temp.Root, "a.txt"), "on disk\n");
+        var data = temp.PathOf("data");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost("--workspace", temp.Root, "--profile", "programmer", "--data-dir", data, "--stdio");
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(host.StandardInput.BaseStream, host.StandardOutput.BaseStream),
+                null,
+                null,
+                cts.Token);
+
+            var workspaceId = Structured(await client.CallToolAsync("get_workspace", null, cancellationToken: cts.Token))
+                .GetProperty("workspaceId").GetString()!;
+            var opened = await client.CallToolAsync(
+                "open_document",
+                new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = "a.txt" },
+                cancellationToken: cts.Token);
+            var version = Structured(opened).GetProperty("version").GetInt64();
+            await client.CallToolAsync(
+                "replace_document",
+                new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = "a.txt", ["expectedVersion"] = version, ["text"] = edited },
+                cancellationToken: cts.Token);
+
+            // The journal writes after its quiet period, so the kill must wait until the edit is on disk.
+            await WaitForJournalAsync(data, Encoding.Unicode.GetBytes(edited), cts.Token);
+            host.Kill(entireProcessTree: true);
+            await host.WaitForExitAsync(cts.Token);
+        }
+        finally
+        {
+            Stop(host);
+        }
+
+        using var engine = HeadlessHost.CreateEngine(data);
+        Assert.IsTrue(engine.Workspaces.Open(temp.Root, watch: false).IsSuccess);
+        Assert.IsTrue(engine.Recovery!.PreviousSessionInterrupted);
+        var recovered = engine.Recovery.Recover(engine.Recovery.Recoverable.Single(), engine.Workspaces.Current!.Documents);
+        Assert.IsTrue(recovered.IsSuccess);
+        Assert.IsTrue(recovered.Value.Document.Document.IsDirty);
+        Assert.AreEqual(edited, recovered.Value.Document.Document.Current.Snapshot.GetText());
+        Assert.AreEqual("on disk\n", File.ReadAllText(Path.Combine(temp.Root, "a.txt")));
+    }
+
+    /// <summary>Polls the journal directory until a recovery entry holds <paramref name="text"/>; the token bounds the wait.</summary>
+    private static async Task WaitForJournalAsync(string dataDirectory, byte[] text, CancellationToken token)
+    {
+        var journal = Path.Combine(dataDirectory, "recovery");
+        while (!Directory.Exists(journal) ||
+               !Directory.EnumerateFiles(journal, "*.gerris-recovery", SearchOption.AllDirectories).Any(file => File.ReadAllBytes(file).AsSpan().IndexOf(text) >= 0))
+        {
+            await Task.Delay(50, token);
+        }
+    }
+
     private static IReadOnlyList<int> ChildProcessIds(int parent)
     {
         using var ps = Process.Start(new ProcessStartInfo("ps") { ArgumentList = { "-axo", "pid=,ppid=" }, RedirectStandardOutput = true })!;
@@ -151,6 +217,49 @@ public sealed class HeadlessStdioTests
             .Where(fields => fields.Length == 2 && int.Parse(fields[1]) == parent)
             .Select(fields => int.Parse(fields[0]))
             .ToArray();
+    }
+
+    [TestMethod]
+    public void Serve_WorkspaceOwnedByAnotherHost_ExitsOneNamingTheOwner()
+    {
+        using var temp = TempWorkspace.Create();
+        using var data = TempWorkspace.Create("headless-data");
+        using var held = WorkspaceOwnerLock.Acquire(data.Root, temp.Root, "desktop").Value;
+        using var host = StartHost("--workspace", temp.Root, "--stdio", "--data-dir", data.Root);
+
+        Assert.IsTrue(host.WaitForExit(60_000));
+        var stderr = host.StandardError.ReadToEnd();
+        Assert.AreEqual(1, host.ExitCode);
+        StringAssert.Contains(stderr, "already open in the desktop host");
+    }
+
+    [TestMethod]
+    public void Serve_SecondHeadlessProcessOnHeldWorkspace_ExitsOneNamingTheFirstProcess()
+    {
+        using var temp = TempWorkspace.Create();
+        using var data = TempWorkspace.Create("headless-data");
+        using var first = StartHost("--workspace", temp.Root, "--stdio", "--data-dir", data.Root);
+        var locks = Path.Combine(data.Root, "locks");
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        // The first process is ready once it has written its owner file; it keeps the lock while its stdin stays open.
+        while (!(Directory.Exists(locks) && Directory.GetFiles(locks, "*.owner").Length > 0))
+        {
+            Assert.IsTrue(DateTime.UtcNow < deadline, "The first host never took the workspace lock.");
+            Thread.Sleep(50);
+        }
+
+        try
+        {
+            using var second = StartHost("--workspace", temp.Root, "--stdio", "--data-dir", data.Root);
+
+            Assert.IsTrue(second.WaitForExit(60_000));
+            Assert.AreEqual(1, second.ExitCode);
+            StringAssert.Contains(second.StandardError.ReadToEnd(), $"already open in the headless host (process {first.Id})");
+        }
+        finally
+        {
+            Stop(first);
+        }
     }
 
     /// <summary>Starts the built host with the same runtime that runs the tests; stdout and stderr are the pipes.</summary>
@@ -172,7 +281,7 @@ public sealed class HeadlessStdioTests
         }
 
         info.ArgumentList.Add(typeof(Program).Assembly.Location);
-        foreach (var argument in arguments)
+        foreach (var argument in arguments.Contains("--data-dir") ? arguments : [.. arguments, "--data-dir", TempWorkspace.Create("headless-data").Root])
         {
             info.ArgumentList.Add(argument);
         }

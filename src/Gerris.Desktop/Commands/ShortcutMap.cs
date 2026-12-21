@@ -1,4 +1,5 @@
 using Avalonia.Input;
+using Gerris.Desktop.Languages;
 using Gerris.Desktop.Shell;
 
 namespace Gerris.Desktop.Commands;
@@ -28,6 +29,17 @@ internal sealed class ShortcutMap
         map.Bind(Key.P, command | KeyModifiers.Shift, ShellWindow.CommandPaletteCommand);
         map.Bind(Key.P, command, ShellWindow.QuickOpenCommand);
         map.Bind(Key.O, command, ShellWindow.OpenFileCommand);
+        map.Bind(Key.O, command | KeyModifiers.Shift, ShellWindow.OpenFolderCommand);
+        map.Bind(Key.N, command, ShellWindow.NewFileCommand);
+        map.Bind(Key.F, command, ShellWindow.FindCommand);
+        if (command == KeyModifiers.Meta)
+        {
+            map.Bind(Key.F, command | KeyModifiers.Alt, ShellWindow.ReplaceCommand);
+        }
+        else
+        {
+            map.Bind(Key.H, command, ShellWindow.ReplaceCommand);
+        }
         map.Bind(Key.S, command, ShellWindow.SaveFileCommand);
         map.Bind(Key.S, command | KeyModifiers.Shift, ShellWindow.SaveFileAsCommand);
         map.Bind(Key.Q, command, ShellWindow.QuitCommand);
@@ -45,6 +57,8 @@ internal sealed class ShortcutMap
         }
 
         map.Bind(Key.F, command | KeyModifiers.Shift, ShellWindow.FindInFilesCommand);
+        map.Bind(Key.F9, KeyModifiers.None, ShellWindow.ToggleBreakpointCommand);
+        map.Bind(Key.Space, KeyModifiers.Control, LanguageHelp.TriggerCompletionCommand);
         return map;
     }
 

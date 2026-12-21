@@ -11,23 +11,23 @@ namespace Gerris.Debugging.Tests;
 [TestClass]
 public sealed class WatchListTests
 {
-    private const EvaluationPermission Execute = EvaluationPermission.Execute;
+    private static EvaluationPermission Granted() => EvaluationPermission.Execute;
 
     [TestMethod]
     public async Task AddAndRemove_KeepIdsStableAndNeverReuseThem()
     {
         var adapter = new FakeDebugAdapter();
         await using var session = NewSession(adapter);
-        using var watches = new WatchList(session);
+        using var watches = new WatchList(session, Granted);
         var changes = new List<string>();
         watches.Changed += () => changes.Add(string.Join(",", watches.Watches.Select(watch => watch.Id)));
 
-        var first = watches.Add("count", Execute).Value;
-        var second = watches.Add("items.Length", Execute).Value;
-        var duplicate = watches.Add("count", Execute).Value;
+        var first = watches.Add("count").Value;
+        var second = watches.Add("items.Length").Value;
+        var duplicate = watches.Add("count").Value;
         var removed = watches.Remove(second.Id);
         var removedAgain = watches.Remove(second.Id);
-        var fourth = watches.Add("total", Execute).Value;
+        var fourth = watches.Add("total").Value;
 
         CollectionAssert.AreEqual(new[] { 1, 2, 3, 4 }, new[] { first.Id, second.Id, duplicate.Id, fourth.Id });
         CollectionAssert.AreEqual(
@@ -45,17 +45,18 @@ public sealed class WatchListTests
     {
         var adapter = new FakeDebugAdapter();
         await using var session = NewSession(adapter);
-        using var watches = new WatchList(session);
+        using var watches = new WatchList(session, Granted);
 
-        var readOnly = watches.Add("account.Close()", EvaluationPermission.ReadOnly);
-        var empty = watches.Add(" ", Execute);
+        using var readOnlyWatches = new WatchList(session, () => EvaluationPermission.ReadOnly);
+        var readOnly = readOnlyWatches.Add("account.Close()");
+        var empty = watches.Add(" ");
         var rejectedCount = watches.Watches.Count;
         for (var i = 0; i < WatchList.MaxWatches; i++)
         {
-            Assert.IsTrue(watches.Add($"values[{i}]", Execute).IsSuccess);
+            Assert.IsTrue(watches.Add($"values[{i}]").IsSuccess);
         }
 
-        var overflow = watches.Add("one_too_many", Execute);
+        var overflow = watches.Add("one_too_many");
 
         Assert.AreEqual(ErrorCodes.PermissionDenied, readOnly.Error!.Code);
         Assert.AreEqual(ErrorCodes.InvalidArgument, empty.Error!.Code);
@@ -72,10 +73,10 @@ public sealed class WatchListTests
         await session.HandshakeAsync(adapter);
         var frameId = 1000;
         using var watches = new WatchList(
-            session, _ => Task.FromResult(OperationResult.Success<StackFrameHandle?>(new StackFrameHandle(1, frameId, session.StopGeneration))));
-        watches.Add("count", Execute);
-        watches.Add("gone", Execute);
-        watches.Add("point", Execute);
+            session, Granted, _ => Task.FromResult(OperationResult.Success<StackFrameHandle?>(new StackFrameHandle(1, frameId, session.StopGeneration))));
+        watches.Add("count");
+        watches.Add("gone");
+        watches.Add("point");
 
         await adapter.StopAsync(session);
         var firstStop = session.StopGeneration;
@@ -124,12 +125,12 @@ public sealed class WatchListTests
         await using var session = NewSession(adapter, new DebugSessionOptions { Time = time });
         await session.HandshakeAsync(adapter);
         var frame = await BreakAsync(adapter, session);
-        using var watches = new WatchList(session, evaluationTimeout: TimeSpan.FromSeconds(5));
-        watches.Add("broken", Execute);
-        watches.Add("hangs()", Execute);
-        watches.Add("fine", Execute);
+        using var watches = new WatchList(session, Granted, evaluationTimeout: TimeSpan.FromSeconds(5));
+        watches.Add("broken");
+        watches.Add("hangs()");
+        watches.Add("fine");
 
-        var refreshing = watches.RefreshAsync(frame, Execute);
+        var refreshing = watches.RefreshAsync(frame);
         var requests = await ReceiveEvaluationsAsync(adapter, 3);
         await adapter.FailAsync(requests["broken"], null, """{"error":{"id":7,"format":"cannot evaluate '{expression}'","variables":{"expression":"broken"}}}""");
         await adapter.RespondAsync(requests["fine"], """{"result":"ok","variablesReference":0}""");
@@ -154,11 +155,11 @@ public sealed class WatchListTests
         await using var session = NewSession(adapter);
         await session.HandshakeAsync(adapter);
         var frame = await BreakAsync(adapter, session);
-        using var watches = new WatchList(session);
-        var leaving = watches.Add("leaving", Execute).Value;
-        var staying = watches.Add("staying", Execute).Value;
+        using var watches = new WatchList(session, Granted);
+        var leaving = watches.Add("leaving").Value;
+        var staying = watches.Add("staying").Value;
 
-        var refreshing = watches.RefreshAsync(frame, Execute);
+        var refreshing = watches.RefreshAsync(frame);
         var requests = await ReceiveEvaluationsAsync(adapter, 2);
         var removed = watches.Remove(leaving.Id);
         await adapter.RespondAsync(requests["leaving"], """{"result":"late","variablesReference":0}""");
@@ -178,10 +179,12 @@ public sealed class WatchListTests
         await using var session = NewSession(adapter);
         await session.HandshakeAsync(adapter);
         var frame = await BreakAsync(adapter, session);
-        using var watches = new WatchList(session);
-        watches.Add("account.Close()", Execute);
+        var permission = EvaluationPermission.Execute;
+        using var watches = new WatchList(session, () => permission);
+        watches.Add("account.Close()");
+        permission = EvaluationPermission.ReadOnly;
 
-        var denied = await watches.RefreshAsync(frame, EvaluationPermission.ReadOnly).WaitAsync(Patience);
+        var denied = await watches.RefreshAsync(frame).WaitAsync(Patience);
 
         Assert.AreEqual(ErrorCodes.PermissionDenied, denied.Error!.Code);
         Assert.IsNull(watches.Watches[0].Generation);
@@ -195,14 +198,14 @@ public sealed class WatchListTests
         await using var session = NewSession(adapter);
         await session.HandshakeAsync(adapter);
         var frame = await BreakAsync(adapter, session);
-        using var watches = new WatchList(session);
-        watches.Add("value", Execute);
-        var refreshing = watches.RefreshAsync(frame, Execute);
+        using var watches = new WatchList(session, Granted);
+        watches.Add("value");
+        var refreshing = watches.RefreshAsync(frame);
         await adapter.RespondAsync(await adapter.ReceiveAsync("evaluate"), """{"result":"1","variablesReference":0}""");
         await refreshing.WaitAsync(Patience);
         using var cancellation = new CancellationTokenSource();
 
-        var abandoned = watches.RefreshAsync(frame, Execute, cancellation.Token);
+        var abandoned = watches.RefreshAsync(frame, cancellation.Token);
         await adapter.ReceiveAsync("evaluate");
         await cancellation.CancelAsync();
         var afterwards = (await abandoned.WaitAsync(Patience)).Value;
@@ -218,8 +221,8 @@ public sealed class WatchListTests
         var adapter = new FakeDebugAdapter();
         await using var session = NewSession(adapter);
         await session.HandshakeAsync(adapter, """{"supportsCancelRequest":true}""");
-        using var watches = new WatchList(session);
-        watches.Add("slow()", Execute);
+        using var watches = new WatchList(session, Granted);
+        watches.Add("slow()");
 
         await adapter.StopAsync(session);
         var abandoned = await adapter.ReceiveAsync("evaluate");
@@ -248,10 +251,10 @@ public sealed class WatchListTests
         await session.HandshakeAsync(adapter);
         var noFrames = new OperationError(ErrorCodes.ProviderFailure, "The stopped thread has no stack frames.");
         var selectable = true;
-        using var watches = new WatchList(session, _ => Task.FromResult(selectable
+        using var watches = new WatchList(session, Granted, _ => Task.FromResult(selectable
             ? OperationResult.Success<StackFrameHandle?>(new StackFrameHandle(1, 1000, session.StopGeneration))
             : OperationResult<StackFrameHandle?>.Failure(noFrames)));
-        watches.Add("count", Execute);
+        watches.Add("count");
         await adapter.StopAsync(session);
         var firstStop = session.StopGeneration;
         await adapter.RespondAsync(await adapter.ReceiveAsync("evaluate"), """{"result":"1","variablesReference":0}""");
@@ -266,6 +269,51 @@ public sealed class WatchListTests
         Assert.AreSame(noFrames, refreshed[0].Error);
         Assert.AreEqual("1", refreshed[0].Value!.Result);
         Assert.AreEqual(firstStop, refreshed[0].Value!.Generation);
+    }
+
+    [TestMethod]
+    public async Task Stop_WhenTrustWasRevoked_ShowsTheRefusalAndSendsNoEvaluation()
+    {
+        var adapter = new FakeDebugAdapter();
+        await using var session = NewSession(adapter);
+        await session.HandshakeAsync(adapter);
+        var permission = EvaluationPermission.Execute;
+        using var watches = new WatchList(session, () => permission);
+        watches.Add("count");
+        permission = EvaluationPermission.ReadOnly;
+
+        await adapter.StopAsync(session);
+        var refused = await WhenAsync(watches, all => all.All(watch => watch.Error is not null));
+
+        Assert.AreEqual(ErrorCodes.PermissionDenied, refused[0].Error!.Code);
+        Assert.IsNull(refused[0].Value);
+        Assert.AreEqual(session.StopGeneration, refused[0].Generation);
+        Assert.IsFalse(adapter.ReceivedCommands.Contains("evaluate"));
+    }
+
+    [TestMethod]
+    public async Task SetFrame_EvaluatesEveryWatchInTheNewFrameOnce()
+    {
+        var adapter = new FakeDebugAdapter();
+        await using var session = NewSession(adapter);
+        await session.HandshakeAsync(adapter);
+        using var watches = new WatchList(
+            session, Granted, _ => Task.FromResult(OperationResult.Success<StackFrameHandle?>(new StackFrameHandle(1, 1000, session.StopGeneration))));
+        watches.Add("count");
+
+        await adapter.StopAsync(session);
+        var stop = session.StopGeneration;
+        var top = await ReceiveEvaluationsAsync(adapter, 1);
+        await adapter.RespondAsync(top["count"], """{"result":"1","variablesReference":0}""");
+        await WhenAsync(watches, all => all.All(watch => watch.Generation == stop));
+
+        watches.SetFrame(new StackFrameHandle(1, 2000, stop));
+        var caller = await ReceiveEvaluationsAsync(adapter, 1);
+        await adapter.RespondAsync(caller["count"], """{"result":"2","variablesReference":0}""");
+        var moved = await WhenAsync(watches, all => all[0].Value?.Result == "2");
+
+        Assert.AreEqual("""{"expression":"count","frameId":2000,"context":"watch"}""", caller["count"].Arguments.GetRawText());
+        Assert.AreEqual(stop, moved[0].Generation);
     }
 
     /// <summary>The next <paramref name="count"/> evaluate requests by expression; watches are evaluated concurrently.</summary>

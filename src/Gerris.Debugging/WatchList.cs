@@ -31,8 +31,8 @@ public sealed record Watch(int Id, string Expression)
 /// outcome, so one failing or hanging expression does not keep the others from updating. Leaving the stop cancels
 /// evaluations still under way. Thread-safe.
 /// <para>
-/// Watches run code in the debuggee on every stop, so adding one needs <see cref="EvaluationPermission.Execute"/>;
-/// reading them does not.
+/// Evaluating runs code in the debuggee, so each evaluation asks the permission callback first; without
+/// <see cref="EvaluationPermission.Execute"/> nothing is sent and each watch reports the refusal.
 /// </para>
 /// </summary>
 public sealed class WatchList : IDisposable
@@ -42,13 +42,16 @@ public sealed class WatchList : IDisposable
 
     private readonly object _gate = new();
     private readonly DebugSession _session;
+    private readonly Func<EvaluationPermission> _permission;
     private readonly Func<CancellationToken, Task<OperationResult<StackFrameHandle?>>>? _frameOnStop;
     private readonly TimeSpan? _evaluationTimeout;
     private Watch[] _watches = [];
     private CancellationTokenSource? _stopRefresh;
     private int _lastId;
+    private StackFrameHandle? _frame;
     private bool _disposed;
 
+    /// <param name="permission">Read before every evaluation round; without <see cref="EvaluationPermission.Execute"/> the round is refused and nothing is sent.</param>
     /// <param name="frameOnStop">
     /// Called once per stop that has watches to evaluate, off the session's event thread: the frame to evaluate
     /// them in (typically the top frame of the stopped thread), or null for the global scope. A failure becomes
@@ -57,11 +60,14 @@ public sealed class WatchList : IDisposable
     /// <param name="evaluationTimeout">How long each watch may take; null uses <see cref="DebugSessionOptions.RequestTimeout"/>.</param>
     public WatchList(
         DebugSession session,
+        Func<EvaluationPermission> permission,
         Func<CancellationToken, Task<OperationResult<StackFrameHandle?>>>? frameOnStop = null,
         TimeSpan? evaluationTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(permission);
         _session = session;
+        _permission = permission;
         _frameOnStop = frameOnStop;
         _evaluationTimeout = evaluationTimeout;
         session.StateChanged += OnStateChanged;
@@ -90,9 +96,9 @@ public sealed class WatchList : IDisposable
     /// <c>permission_denied</c> without execution permission, <c>invalid_argument</c>
     /// (<c>reason=empty_expression</c>) and <c>limit_exceeded</c> beyond <see cref="MaxWatches"/>.
     /// </summary>
-    public OperationResult<Watch> Add(string expression, EvaluationPermission permission)
+    public OperationResult<Watch> Add(string expression)
     {
-        if (DebugSession.RejectEvaluation(expression, permission) is { } rejection)
+        if (DebugSession.RejectEvaluation(expression, _permission()) is { } rejection)
         {
             return rejection;
         }
@@ -151,16 +157,58 @@ public sealed class WatchList : IDisposable
     /// </summary>
     public async Task<OperationResult<IReadOnlyList<Watch>>> RefreshAsync(
         StackFrameHandle? frame,
-        EvaluationPermission permission,
         CancellationToken cancellationToken = default)
     {
-        if (DebugSession.DenyExecution(permission) is { } denied)
+        if (DebugSession.DenyExecution(_permission()) is { } denied)
         {
             return denied;
         }
 
+        lock (_gate)
+        {
+            _frame = frame;
+        }
+
         await EvaluateAllAsync(frame, cancellationToken).ConfigureAwait(false);
         return OperationResult.Success(Watches);
+    }
+
+    /// <summary>
+    /// Moves the evaluations to another frame of the current stop: every watch is evaluated there once, and results
+    /// still under way for the previous frame are dropped. Setting the frame it already has does nothing.
+    /// </summary>
+    public void SetFrame(StackFrameHandle? frame)
+    {
+        // Read before taking the gate: the session's event thread takes the gate while holding its own lock.
+        var stopped = _session.State == DebugSessionState.Stopped;
+        CancellationTokenSource? obsolete;
+        CancellationTokenSource? started = null;
+        lock (_gate)
+        {
+            if (_disposed || Equals(frame, _frame))
+            {
+                return;
+            }
+
+            _frame = frame;
+            obsolete = _stopRefresh;
+            if (stopped && _watches.Length > 0)
+            {
+                started = new CancellationTokenSource();
+            }
+
+            _stopRefresh = started;
+        }
+
+        if (obsolete is not null)
+        {
+            _ = CancelAsync(obsolete);
+        }
+
+        if (started is { } refresh)
+        {
+            _ = Task.Run(() => EvaluateFrameAsync(refresh, frame));
+        }
     }
 
     /// <summary>Stops following the session and cancels the evaluations of the current stop. The watches stay readable.</summary>
@@ -244,9 +292,14 @@ public sealed class WatchList : IDisposable
                 var selected = await _frameOnStop(stopEnded).ConfigureAwait(false);
                 if (!selected.IsSuccess)
                 {
+                    lock (_gate)
+                    {
+                        _frame = null;
+                    }
+
                     foreach (var watch in Watches)
                     {
-                        Record(watch.Id, selected.Error, generation, stopEnded);
+                        Record(watch.Id, selected.Error, generation, null, stopEnded);
                     }
 
                     return;
@@ -255,24 +308,47 @@ public sealed class WatchList : IDisposable
                 frame = selected.Value;
             }
 
+            lock (_gate)
+            {
+                _frame = frame;
+            }
+
             await EvaluateAllAsync(frame, stopEnded).ConfigureAwait(false);
         }
         finally
         {
-            bool owned;
-            lock (_gate)
-            {
-                owned = _stopRefresh == stop;
-                if (owned)
-                {
-                    _stopRefresh = null;
-                }
-            }
+            Release(stop);
+        }
+    }
 
+    private async Task EvaluateFrameAsync(CancellationTokenSource stop, StackFrameHandle? frame)
+    {
+        try
+        {
+            await EvaluateAllAsync(frame, stop.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            Release(stop);
+        }
+    }
+
+    /// <summary>Ends a refresh's cancellation source unless a newer refresh has already replaced it.</summary>
+    private void Release(CancellationTokenSource stop)
+    {
+        bool owned;
+        lock (_gate)
+        {
+            owned = _stopRefresh == stop;
             if (owned)
             {
-                stop.Dispose();
+                _stopRefresh = null;
             }
+        }
+
+        if (owned)
+        {
+            stop.Dispose();
         }
     }
 
@@ -289,20 +365,31 @@ public sealed class WatchList : IDisposable
         }
 
         var generation = _session.StopGeneration;
+        var permission = _permission();
+        if (DebugSession.DenyExecution(permission) is { } denied)
+        {
+            foreach (var watch in watches)
+            {
+                Record(watch.Id, denied, generation, frame, cancellationToken);
+            }
+
+            return Task.CompletedTask;
+        }
+
         var evaluations = new Task[watches.Count];
         for (var i = 0; i < evaluations.Length; i++)
         {
-            evaluations[i] = EvaluateAsync(watches[i], frame, generation, cancellationToken);
+            evaluations[i] = EvaluateAsync(watches[i], frame, permission, generation, cancellationToken);
         }
 
         return Task.WhenAll(evaluations);
     }
 
-    private async Task EvaluateAsync(Watch watch, StackFrameHandle? frame, long generation, CancellationToken cancellationToken)
+    private async Task EvaluateAsync(Watch watch, StackFrameHandle? frame, EvaluationPermission permission, long generation, CancellationToken cancellationToken)
     {
         var result = await _session.EvaluateAsync(
-            watch.Expression, EvaluateContext.Watch, EvaluationPermission.Execute, frame, _evaluationTimeout, cancellationToken).ConfigureAwait(false);
-        Record(watch.Id, result, generation, cancellationToken);
+            watch.Expression, EvaluateContext.Watch, permission, frame, _evaluationTimeout, cancellationToken).ConfigureAwait(false);
+        Record(watch.Id, result, generation, frame, cancellationToken);
     }
 
     /// <summary>
@@ -311,8 +398,13 @@ public sealed class WatchList : IDisposable
     /// (<paramref name="cancellationToken"/>), its frame was no longer current (<c>stale_version</c>), the watch
     /// was removed meanwhile, or an evaluation at a later stop has already been recorded.
     /// </summary>
-    private void Record(int id, OperationResult<EvaluationResult> result, long generation, CancellationToken cancellationToken)
+    private void Record(int id, OperationResult<EvaluationResult> result, long generation, StackFrameHandle? frame, CancellationToken cancellationToken)
     {
+        if (generation != _session.StopGeneration)
+        {
+            return;
+        }
+
         if (!result.IsSuccess
             && (result.Error.Code == ErrorCodes.StaleVersion || (result.Error.Code == ErrorCodes.Cancelled && cancellationToken.IsCancellationRequested)))
         {
@@ -323,6 +415,11 @@ public sealed class WatchList : IDisposable
         {
             var index = IndexOf(id);
             if (index < 0)
+            {
+                return;
+            }
+
+            if (!Equals(frame, _frame))
             {
                 return;
             }

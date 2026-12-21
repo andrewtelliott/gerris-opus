@@ -132,7 +132,7 @@ internal static class DebugStepTools
     }
 
     /// <summary>The named session, or the session the UI shows when none is named.</summary>
-    private static OperationResult<ManagedDebugSession> Resolve(GerrisEngine engine, string? sessionId)
+    internal static OperationResult<ManagedDebugSession> Resolve(GerrisEngine engine, string? sessionId)
     {
         if (sessionId is not null)
         {

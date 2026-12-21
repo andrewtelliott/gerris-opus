@@ -5,6 +5,7 @@ using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Engine;
 using Gerris.Tools.Execution;
+using Gerris.Tools.Terminals;
 using Gerris.Tools.Testing;
 
 namespace Gerris.Mcp;
@@ -99,6 +100,10 @@ public sealed class McpSession : IDisposable
     internal McpOwnedRuns<ExecutionTools.OwnedExecution> Runs { get; } =
         new(run => run.Operation.Snapshot().State != ExecutionState.Running);
 
+    /// <summary>Terminals this session started (G-275), by session-owned id. Other terminals, including the user's, are not observable here; closing one ends its shell.</summary>
+    internal McpOwnedRuns<TerminalSession> OwnedTerminals { get; } =
+        new(session => session.State == TerminalState.Closed, session => session.Close());
+
     /// <summary>Owner key this session starts <see cref="McpOperations"/> work under; <see cref="Close"/> cancels it.</summary>
     public string Owner { get; } = Mint();
 
@@ -127,6 +132,7 @@ public sealed class McpSession : IDisposable
         }
 
         TestRuns.ReleaseOwnedBy(this);
+        OwnedTerminals.ReleaseOwnedBy(this);
     }
 
     /// <summary>Describes the current workspace and issues (or reissues) its id to this session.</summary>
