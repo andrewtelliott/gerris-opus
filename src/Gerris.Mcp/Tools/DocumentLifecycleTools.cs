@@ -111,6 +111,12 @@ internal static class DocumentLifecycleTools
         call.WithWorkspace(
             DocumentToolsJsonContext.Default.DocumentPathArgs,
             (args, workspace) => McpResults.From(
-                DocumentToolSupport.FindOpen(workspace, args.Path).Map(DocumentToolSupport.Describe),
-                DocumentToolsJsonContext.Default.DocumentState));
+                DocumentToolSupport.FindOpen(workspace, args.Path).Map(open => DescribeWithLanguage(open, call.Session.LanguageIdOf(open.Id.Path.Value))),
+                DocumentToolsJsonContext.Default.DocumentInfo));
+
+    private static DocumentInfo DescribeWithLanguage(OpenDocument open, string language)
+    {
+        var state = DocumentToolSupport.Describe(open);
+        return new DocumentInfo(state.Path, state.Version, state.Dirty, state.Mode, state.Encoding, state.LineEnding, language);
+    }
 }

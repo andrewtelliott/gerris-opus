@@ -52,13 +52,13 @@ internal static class DocumentDiffTools
 
         // Read the version before the diff: an edit that lands in between makes the next page stale, never mismatched.
         var version = open.Value.Document.Version.Value;
-        var lines = DocumentDiff.AgainstSaved(open.Value);
-        if (!lines.IsSuccess)
+        var changes = DocumentDiff.AgainstSaved(open.Value);
+        if (!changes.IsSuccess)
         {
-            return McpResults.Failure(lines.Error);
+            return McpResults.Failure(changes.Error);
         }
 
-        var entries = lines.Value.Select(ToEntry).ToList();
+        var entries = changes.Value.Lines.Select(ToEntry).ToList();
         var page = McpPaging.Items(
             entries,
             version.ToString(CultureInfo.InvariantCulture),
@@ -70,7 +70,7 @@ internal static class DocumentDiffTools
         }
 
         return McpResults.Success(
-            new DocumentDiffResult(open.Value.Id.Path.Value, version, entries.Count, page.Value.Items, page.Value.NextCursor),
+            new DocumentDiffResult(open.Value.Id.Path.Value, version, entries.Count, changes.Value.FinalNewlineChanged, page.Value.Items, page.Value.NextCursor),
             DocumentToolsJsonContext.Default.DocumentDiffResult);
     }
 

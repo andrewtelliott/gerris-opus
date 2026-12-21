@@ -94,6 +94,9 @@ internal sealed class DiffArgs : IWorkspaceArguments
 /// <summary>State of one open document.</summary>
 internal sealed record DocumentState(string Path, long Version, bool Dirty, string Mode, string Encoding, string LineEnding);
 
+/// <summary>State of one open document, with the id of the language its path is recognised as.</summary>
+internal sealed record DocumentInfo(string Path, long Version, bool Dirty, string Mode, string Encoding, string LineEnding, string Language);
+
 internal sealed record DocumentListResult(IReadOnlyList<DocumentState> Documents, string? NextCursor);
 
 internal sealed record DocumentPathResult(string Path);
@@ -108,7 +111,7 @@ internal sealed record SaveAllResult(int Saved, int FailedCount, IReadOnlyList<S
 /// <summary>One changed line; <see cref="Kind"/> is <c>added</c> or <c>removed</c>, <see cref="Text"/> is cut at <see cref="DocumentToolSupport.MaxDiffLineChars"/>.</summary>
 internal sealed record DiffEntry(string Kind, int Line, string Text, bool Truncated);
 
-internal sealed record DocumentDiffResult(string Path, long Version, int ChangedLines, IReadOnlyList<DiffEntry> Changes, string? NextCursor);
+internal sealed record DocumentDiffResult(string Path, long Version, int ChangedLines, bool FinalNewlineChanged, IReadOnlyList<DiffEntry> Changes, string? NextCursor);
 
 /// <summary>The source-generated JSON contracts of the document tool groups (same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
@@ -124,6 +127,7 @@ internal sealed record DocumentDiffResult(string Path, long Version, int Changed
 [JsonSerializable(typeof(ReloadDocumentArgs))]
 [JsonSerializable(typeof(DiffArgs))]
 [JsonSerializable(typeof(DocumentState))]
+[JsonSerializable(typeof(DocumentInfo))]
 [JsonSerializable(typeof(DocumentListResult))]
 [JsonSerializable(typeof(DocumentPathResult))]
 [JsonSerializable(typeof(DocumentRangeResult))]

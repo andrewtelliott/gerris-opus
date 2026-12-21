@@ -175,6 +175,24 @@ public sealed class McpDocumentLifecycleTests
     }
 
     [TestMethod]
+    public async Task GetDocumentInfo_OpenCSharpFile_ReturnsDetectedLanguage()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("a.cs", "class A {}\n");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        engine.Workspaces.Open(temp.Root, watch: false);
+        Assert.IsTrue(engine.Workspaces.Current!.Documents.Open("a.cs").IsSuccess);
+        var session = McpDocumentTestKit.SessionOf(engine, temp, McpProfile.ReadOnly);
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await McpDocumentTestKit.WorkspaceIdAsync(client, cts.Token);
+
+        var result = await client.CallToolAsync("get_document_info", McpDocumentTestKit.Args(workspaceId, ("path", "a.cs")), cancellationToken: cts.Token);
+
+        Assert.AreEqual("csharp", McpDocumentTestKit.Structured(result).GetProperty("language").GetString());
+    }
+
+    [TestMethod]
     public async Task GetDocumentInfo_NotOpen_ReturnsNotFoundToolError()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));

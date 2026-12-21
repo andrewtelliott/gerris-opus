@@ -17,21 +17,22 @@ public sealed record DiffLine(DiffKind Kind, int Line, string Text);
 
 /// <summary>
 /// Line diff of two texts. Only changed lines are returned, in document order. Common leading and trailing lines are
-/// trimmed first; the middle is compared with Myers' algorithm, which costs O((N+M)·D) for D edits. Work is bounded by
-/// <see cref="MaxEdits"/> and <see cref="MaxChars"/>, so an arbitrary pair of texts cannot make a request expensive.
+/// trimmed first. A pure insertion or deletion needs no search. Otherwise the middle is compared with Myers' algorithm,
+/// which costs O((N+M)·D) for D edits; when D exceeds <see cref="MaxEdits"/> the middle is reported as all removed
+/// lines followed by all added lines. That script is valid but not minimal. Applying it to the old text always yields
+/// the new text.
 /// </summary>
 public static class LineDiff
 {
     /// <summary>Largest combined length, in UTF-16 code units, of the two texts being compared.</summary>
     public const int MaxChars = 8 * 1024 * 1024;
 
-    /// <summary>Most changed lines (removed plus added) the diff may find before it gives up with <c>limit_exceeded</c>.</summary>
+    /// <summary>Most edits the search explores before it falls back to replacing the whole middle block.</summary>
     public const int MaxEdits = 512;
 
     /// <summary>
     /// The changed lines that turn <paramref name="before"/> into <paramref name="after"/>. Fails with
-    /// <c>limit_exceeded</c> when the texts are longer than <see cref="MaxChars"/> or differ in more than
-    /// <see cref="MaxEdits"/> lines.
+    /// <c>limit_exceeded</c> only when the texts are longer than <see cref="MaxChars"/> together.
     /// </summary>
     public static OperationResult<IReadOnlyList<DiffLine>> Compare(string before, string after)
     {
@@ -56,17 +57,20 @@ public static class LineDiff
             suffix++;
         }
 
+        var n = a.Count - prefix - suffix;
+        var m = b.Count - prefix - suffix;
         var changes = new List<DiffLine>();
-        if (!Myers(a, prefix, a.Count - prefix - suffix, b, prefix, b.Count - prefix - suffix, changes))
+        if (n == 0 || m == 0 || !Myers(a, prefix, n, b, prefix, m, changes))
         {
-            return OperationResult<IReadOnlyList<DiffLine>>.Failure(ErrorCodes.LimitExceeded, $"The texts differ in more than {MaxEdits} lines and cannot be diffed.");
+            AppendRun(a, prefix, n, DiffKind.Removed, changes);
+            AppendRun(b, prefix, m, DiffKind.Added, changes);
         }
 
         return OperationResult.Success<IReadOnlyList<DiffLine>>(changes);
     }
 
     // Finds the shortest edit script of a[aOff..aOff+n) against b[bOff..bOff+m) and appends its changes to `output`
-    // in reverse document order. Returns false when no script with at most MaxEdits edits exists.
+    // in document order. Returns false, appending nothing, when no script with at most MaxEdits edits exists.
     private static bool Myers(List<string> a, int aOff, int n, List<string> b, int bOff, int m, List<DiffLine> output)
     {
         var maxD = Math.Min(MaxEdits, n + m);
@@ -104,6 +108,7 @@ public static class LineDiff
             return false;
         }
 
+        var script = new List<DiffLine>(found);
         var px = n;
         var py = m;
         for (var d = found; d > 0; d--)
@@ -121,18 +126,28 @@ public static class LineDiff
 
             if (prevK == k + 1)
             {
-                output.Add(new DiffLine(DiffKind.Added, bOff + py, b[bOff + py - 1]));
+                script.Add(new DiffLine(DiffKind.Added, bOff + py, b[bOff + py - 1]));
                 py--;
             }
             else
             {
-                output.Add(new DiffLine(DiffKind.Removed, aOff + px, a[aOff + px - 1]));
+                script.Add(new DiffLine(DiffKind.Removed, aOff + px, a[aOff + px - 1]));
                 px--;
             }
         }
 
-        output.Reverse();
+        script.Reverse();
+        output.AddRange(script);
         return true;
+    }
+
+    // Appends lines[offset..offset+count) as changes of one kind, numbered within their own text.
+    private static void AppendRun(List<string> lines, int offset, int count, DiffKind kind, List<DiffLine> output)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            output.Add(new DiffLine(kind, offset + i + 1, lines[offset + i]));
+        }
     }
 
     // Lines without their terminators. A final terminator ends the last line rather than starting an empty one.
