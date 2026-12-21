@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.IO;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
@@ -138,8 +139,9 @@ public sealed class ExplorerTreeTests
     [TestMethod]
     public void Expand_LargeFolder_PagesAndLoadsMoreOnActivation()
     {
+        const int pageSize = 500;
         using var temp = TempWorkspace.Create();
-        for (var i = 0; i < ExplorerTree.PageSize + 1; i++)
+        for (var i = 0; i < pageSize + 1; i++)
         {
             temp.WriteText($"big/f{i:D4}.txt", "");
         }
@@ -148,15 +150,78 @@ public sealed class ExplorerTreeTests
         {
             tree.Activate(Row(tree, "big"));
             await tree.Settle();
-            Assert.HasCount(ExplorerTree.PageSize, tree.Rows.Where(row => row.Kind == RowKind.Entry && row.Depth == 1));
+            Assert.HasCount(pageSize, tree.Rows.Where(row => row.Kind == RowKind.Entry && row.Depth == 1));
             var more = tree.Rows.Single(row => row.Kind == RowKind.LoadMore);
             Assert.IsTrue(tree.List.ItemsPanelRoot!.Children.Count < tree.Rows.Count, "rows are virtualised, not all realised");
 
             tree.Activate(more);
             await tree.Settle();
-            Assert.HasCount(ExplorerTree.PageSize + 1, tree.Rows.Where(row => row.Kind == RowKind.Entry && row.Depth == 1));
+            Assert.HasCount(pageSize + 1, tree.Rows.Where(row => row.Kind == RowKind.Entry && row.Depth == 1));
             Assert.IsFalse(tree.Rows.Any(row => row.Kind == RowKind.LoadMore), "the last page has no load-more row");
         });
+    }
+
+    [TestMethod]
+    public void ApplyBatch_SiblingCreatedAndDeleted_KeepsSelectionAndChangesOnlyTheDifference()
+    {
+        using var temp = TempWorkspace.Create();
+        for (var i = 0; i < 40; i++)
+        {
+            temp.WriteText($"a/f{i:D2}.txt", "");
+        }
+
+        WithTree(temp, false, async (engine, shell, tree) =>
+        {
+            tree.Activate(Row(tree, "a"));
+            await tree.Settle();
+            var selected = Row(tree, "f20.txt");
+            tree.List.SelectedItem = selected;
+            var rules = engine.Workspaces.Current!.Root.Rules;
+            var changes = new List<NotifyCollectionChangedEventArgs>();
+            ((INotifyCollectionChanged)tree.Rows).CollectionChanged += (_, e) => changes.Add(e);
+
+            temp.WriteText("a/sibling.txt", "new");
+            tree.ApplyBatch([new FileChange(FileChangeKind.Created, WorkspacePath.Parse("a/sibling.txt", rules))]);
+            await tree.Settle();
+            Assert.AreSame(selected, tree.List.SelectedItem, "a created sibling keeps the selection");
+            Assert.HasCount(1, changes, "one inserted row is one collection change, not a rebuild of the folder");
+            Assert.AreEqual(NotifyCollectionChangedAction.Add, changes[0].Action);
+
+            changes.Clear();
+            File.Delete(temp.PathOf("a/sibling.txt"));
+            tree.ApplyBatch([new FileChange(FileChangeKind.Deleted, WorkspacePath.Parse("a/sibling.txt", rules))]);
+            await tree.Settle();
+            Assert.AreSame(selected, tree.List.SelectedItem, "a deleted sibling keeps the selection");
+            Assert.HasCount(1, changes, "one removed row is one collection change");
+            Assert.AreEqual(NotifyCollectionChangedAction.Remove, changes[0].Action);
+            Assert.HasCount(40, EntryNames(tree).Where(name => name != "a"));
+        });
+    }
+
+    [TestMethod]
+    public void ApplyBatch_FolderWithLoadedPages_RelistsEveryLoadedEntry()
+    {
+        using var temp = TempWorkspace.Create();
+        for (var i = 0; i < 5; i++)
+        {
+            temp.WriteText($"big/f{i}.txt", "");
+        }
+
+        WithTree(temp, false, async (engine, shell, tree) =>
+        {
+            tree.Activate(Row(tree, "big"));
+            await tree.Settle();
+            tree.Activate(tree.Rows.Single(row => row.Kind == RowKind.LoadMore));
+            await tree.Settle();
+            Assert.HasCount(4, tree.Rows.Where(row => row.Kind == RowKind.Entry && row.Depth == 1));
+
+            var rules = engine.Workspaces.Current!.Root.Rules;
+            temp.WriteText("big/zz.txt", "new");
+            tree.ApplyBatch([new FileChange(FileChangeKind.Created, WorkspacePath.Parse("big/zz.txt", rules))]);
+            await tree.Settle();
+            Assert.HasCount(4, tree.Rows.Where(row => row.Kind == RowKind.Entry && row.Depth == 1), "a refresh re-lists the four loaded entries, not only the first page");
+            Assert.IsTrue(tree.Rows.Any(row => row.Kind == RowKind.LoadMore), "the folder still has a next page");
+        }, pageSize: 2);
     }
 
     [TestMethod]
@@ -294,12 +359,13 @@ public sealed class ExplorerTreeTests
         ShellTesting.Settle(shell);
     }
 
-    private static void WithTree(TempWorkspace temp, bool watch, Func<GerrisEngine, ShellWindow, ExplorerTree, Task> body) =>
+    private static void WithTree(TempWorkspace temp, bool watch, Func<GerrisEngine, ShellWindow, ExplorerTree, Task> body, int pageSize = 500) =>
         UiSession.RunAsync(async () =>
         {
             var app = (App)Application.Current!;
             using var engine = app.Engine;
             var shell = ShellTesting.Launch(app);
+            shell.Explorer.PageSize = pageSize;
             engine.Workspaces.Open(temp.Root, watch: watch);
             await shell.Explorer.Settle();
             await body(engine, shell, shell.Explorer);

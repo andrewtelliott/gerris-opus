@@ -68,6 +68,9 @@ internal sealed class TreeNode(WorkspacePath path, bool isDirectory, int depth)
     /// <summary>Gets or sets the Loading or error line shown under the folder.</summary>
     public ExplorerRow? Status { get; set; }
 
+    /// <summary>Gets or sets the folder's "Load more…" row, created once and reused so refreshes do not replace it.</summary>
+    public ExplorerRow? MoreRow { get; set; }
+
     /// <summary>Gets or sets the message from the last failed open of this file.</summary>
     public string? OpenError { get; set; }
 

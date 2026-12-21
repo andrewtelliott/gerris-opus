@@ -24,8 +24,8 @@ namespace Gerris.Desktop.Explorer;
 /// </summary>
 internal sealed class ExplorerTree : DockPanel
 {
-    /// <summary>Entries read per page; a folder with more shows a "Load more…" row.</summary>
-    public const int PageSize = 500;
+    /// <summary>Entries read per page; a folder with more shows a "Load more…" row. Settable internally so tests can page small folders.</summary>
+    internal int PageSize { get; set; } = 500;
 
     private readonly GerrisEngine _engine;
     private readonly EditorTabs _tabs;
@@ -37,7 +37,8 @@ internal sealed class ExplorerTree : DockPanel
     private readonly ListBox _list;
     private Workspace? _workspace;
     private TreeNode? _root;
-    private WorkspaceWatcher? _watcher;
+    private Workspace? _watched;
+    private Action<IReadOnlyList<FileChange>>? _onBatch;
 
     /// <summary>Creates the explorer bound to the engine's current workspace.</summary>
     /// <param name="engine">The engine whose workspace is shown.</param>
@@ -215,28 +216,26 @@ internal sealed class ExplorerTree : DockPanel
 
     private void StartWatching(Workspace workspace)
     {
-        try
+        _watched = workspace;
+        _onBatch = batch => Dispatcher.UIThread.Post(() =>
         {
-            var watcher = new WorkspaceWatcher(workspace.Root);
-            watcher.Changed += batch => Dispatcher.UIThread.Post(() =>
+            if (ReferenceEquals(workspace, _workspace))
             {
-                if (ReferenceEquals(workspace, _workspace))
-                {
-                    ApplyBatch(batch);
-                }
-            });
-            _watcher = watcher;
-        }
-        catch (Exception e) when (e is IOException or ArgumentException or PlatformNotSupportedException)
-        {
-            SetNotice($"Changes on disk are not shown: {OperationError.FromException(e).Message}");
-        }
+                ApplyBatch(batch);
+            }
+        });
+        workspace.FilesChanged += _onBatch;
     }
 
     private void StopWatching()
     {
-        _watcher?.Dispose();
-        _watcher = null;
+        if (_watched is { } watched && _onBatch is { } handler)
+        {
+            watched.FilesChanged -= handler;
+        }
+
+        _watched = null;
+        _onBatch = null;
     }
 
     private void SetNotice(string? message)
@@ -264,18 +263,20 @@ internal sealed class ExplorerTree : DockPanel
         Replace(node);
     }
 
+    /// <summary>Re-lists a loaded folder as many entries as it had loaded, so extra pages are not lost.</summary>
     private void Refresh(TreeNode node)
     {
-        if (node.Children is not null)
+        if (node.Children is { } children)
         {
-            Start(node, null);
+            Start(node, null, children.Count);
         }
     }
 
     /// <summary>
-    /// Starts a listing of one folder page off the UI thread. Shows a Loading line when the folder has no children yet or the page is a continuation.
+    /// Starts a listing off the UI thread: one page from <paramref name="cursor"/>, or, when <paramref name="atLeast"/> is positive,
+    /// as many pages as needed to read at least that many entries. Shows a Loading line when the folder has no children yet or the page is a continuation.
     /// </summary>
-    private void Start(TreeNode node, string? cursor)
+    private void Start(TreeNode node, string? cursor, int atLeast = 0)
     {
         var workspace = _workspace!;
         var generation = ++node.Generation;
@@ -288,9 +289,31 @@ internal sealed class ExplorerTree : DockPanel
 
         var files = workspace.Files;
         var path = node.Key;
-        var listing = Task.Run(() => files.ListPage(path, PageSize, cursor));
+        var pageSize = PageSize;
+        var listing = Task.Run(() => ListPages(files, path, pageSize, cursor, atLeast));
         _pending.RemoveAll(t => t.IsCompleted);
         _pending.Add(ApplyListing(workspace, node, generation, cursor, listing));
+    }
+
+    /// <summary>Reads pages from <paramref name="cursor"/> until the folder ends or at least <paramref name="atLeast"/> entries are read.</summary>
+    private static OperationResult<FilePage> ListPages(WorkspaceFiles files, string path, int pageSize, string? cursor, int atLeast)
+    {
+        var entries = new List<FileEntry>();
+        var next = cursor;
+        do
+        {
+            var page = files.ListPage(path, pageSize, next);
+            if (!page.IsSuccess)
+            {
+                return page.Error;
+            }
+
+            entries.AddRange(page.Value.Entries);
+            next = page.Value.NextCursor;
+        }
+        while (next is not null && entries.Count < atLeast);
+
+        return OperationResult.Success(new FilePage(entries, next));
     }
 
     private async Task ApplyListing(Workspace workspace, TreeNode node, int generation, string? cursor, Task<OperationResult<FilePage>> listing)
@@ -440,7 +463,8 @@ internal sealed class ExplorerTree : DockPanel
     }
 
     /// <summary>
-    /// Replaces the rows under a node with the rows flattened from its current state.
+    /// Replaces the rows under a node with the rows flattened from its current state, touching only the difference:
+    /// rows still present keep their object and place (so selection and focus survive), stale rows are removed, new rows inserted.
     /// Rows under a node are the following rows with a greater depth.
     /// </summary>
     private void Replace(TreeNode node)
@@ -452,16 +476,32 @@ internal sealed class ExplorerTree : DockPanel
             end++;
         }
 
-        for (var i = end - 1; i > start; i--)
-        {
-            _rows.RemoveAt(i);
-        }
-
         var fresh = new List<ExplorerRow>();
         Flatten(node, fresh);
+        var keep = new HashSet<ExplorerRow>(fresh);
+        for (var i = end - 1; i > start; i--)
+        {
+            if (!keep.Contains(_rows[i]))
+            {
+                _rows.RemoveAt(i);
+            }
+        }
+
         for (var i = 0; i < fresh.Count; i++)
         {
-            _rows.Insert(start + 1 + i, fresh[i]);
+            var at = start + 1 + i;
+            if (at < _rows.Count && ReferenceEquals(_rows[at], fresh[i]))
+            {
+                continue;
+            }
+
+            var moved = _rows.IndexOf(fresh[i]);
+            if (moved >= 0)
+            {
+                _rows.RemoveAt(moved);
+            }
+
+            _rows.Insert(at, fresh[i]);
         }
     }
 
@@ -485,7 +525,7 @@ internal sealed class ExplorerTree : DockPanel
         }
         else if (node.Children is not null && node.Cursor is not null)
         {
-            into.Add(new ExplorerRow(RowKind.LoadMore, node, node.Depth + 1, "Load more…"));
+            into.Add(node.MoreRow ??= new ExplorerRow(RowKind.LoadMore, node, node.Depth + 1, "Load more…"));
         }
     }
 
