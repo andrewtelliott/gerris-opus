@@ -246,6 +246,26 @@ public sealed class SyntaxSessionTests
         return ((await last!).Value, buffer.Snapshot);
     }
 
+    [TestMethod]
+    public async Task Record_TenChangesBeforeOneRequest_OneIncrementalParseAndNoFullParse()
+    {
+        using var session = new SyntaxSession(new SyntaxParser(new GrammarStore()), "c-sharp");
+        var buffer = TextBuffer.FromText("class A { }");
+        (await session.RequestAsync(V(1), buffer.Snapshot, null, TestContext.CancellationToken)).Value.Dispose();
+
+        var parsesBefore = session.NativeParseCount;
+        for (var i = 1; i <= 10; i++)
+        {
+            buffer.Insert(0, "// x\n");
+            session.Record(new DocumentChange(V(i), V(i + 1), [TextEdit.Insert(0, "// x\n")], ChangeReason.Edit), buffer.Snapshot);
+        }
+
+        using var lease = (await session.RequestAsync(V(11), buffer.Snapshot, TestContext.CancellationToken)).Value;
+        Assert.AreEqual(11, lease.Version.Value);
+        Assert.AreEqual(1, session.FullParseCount, "Recorded edits must not cost a full parse.");
+        Assert.AreEqual(parsesBefore + 1, session.NativeParseCount, "Ten recorded edits cost one incremental native parse.");
+    }
+
     private static DocumentVersion V(long value) => DocumentVersion.FromValue(value);
 
     /// <summary>Holds every parse at the completion gate until the test releases it; records the order of events.</summary>

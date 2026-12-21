@@ -2,6 +2,7 @@ using System.IO.Enumeration;
 using System.Text;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
+using Gerris.Core.Search;
 
 namespace Gerris.Core.Workspaces;
 
@@ -13,7 +14,7 @@ public enum FileEntryKind
 
 /// <summary>Metadata of one workspace entry. Producing it never opens the file.</summary>
 /// <param name="IsLink">The entry itself is a symbolic link (its target decides <see cref="Kind"/> and <see cref="Length"/>).</param>
-public sealed record FileEntry(WorkspacePath Path, FileEntryKind Kind, long Length, DateTimeOffset LastWriteUtc, bool IsLink)
+public sealed record FileEntry(WorkspacePath Path, FileEntryKind Kind, long Length, DateTimeOffset LastWriteUtc, bool IsLink, bool IsUnreadable = false)
 {
     public string Name => Path.Name;
 }
@@ -166,8 +167,88 @@ public sealed class WorkspaceFiles(WorkspaceRoot root, IgnoreRules exclusions)
         return OperationResult.Success(new FilePage(entries, hasMore ? EncodeCursor(directoryKey, selected[^1].Key) : null));
     }
 
-    /// <summary>Stats one entry (no content access); null if it vanished meanwhile.</summary>
-    private static FileEntry? Describe(WorkspacePath path, string fullPath, bool isDirectory)
+    /// <summary>
+    /// Up to <paramref name="limit"/> entries below <paramref name="path"/> (the directory itself excluded), at most
+    /// <paramref name="maxDepth"/> levels deep (1 = direct children), in pre-order: a directory precedes its children
+    /// and siblings sort by <see cref="WorkspaceWalker.NameOrder"/>. <paramref name="cursor"/> is the last path of the
+    /// previous page; entries after it in that order are never skipped, even when entries were added or removed between
+    /// pages. Links are listed but never descended into; exclusions apply at every level. A subdirectory that cannot be
+    /// listed is returned with <see cref="FileEntry.IsUnreadable"/> set. Work is lazy: only the directories the page
+    /// needs are listed. <paramref name="onDirectoryListed"/> is called before each listing (diagnostics and tests).
+    /// </summary>
+    public OperationResult<FilePage> TreePage(string path, int maxDepth, int limit, string? cursor, Action? onDirectoryListed = null)
+    {
+        if (limit is < 1 or > MaxPageSize)
+        {
+            return OperationResult<FilePage>.Failure(ErrorCodes.InvalidArgument, $"Page size must be between 1 and {MaxPageSize}.");
+        }
+
+        if (maxDepth < 1)
+        {
+            return OperationResult<FilePage>.Failure(ErrorCodes.InvalidArgument, "Depth must be at least 1.");
+        }
+
+        var resolved = root.Resolve(path);
+        if (!resolved.IsSuccess)
+        {
+            return OperationResult<FilePage>.Failure(resolved.Error);
+        }
+
+        var directory = resolved.Value.Absolute.Value;
+        if (!Directory.Exists(directory))
+        {
+            return File.Exists(directory)
+                ? OperationResult<FilePage>.Failure(ErrorCodes.InvalidArgument, $"'{resolved.Value.Relative}' is a file, not a directory.")
+                : OperationResult<FilePage>.Failure(ErrorCodes.NotFound, $"'{path}' does not exist.");
+        }
+
+        var after = new List<string>();
+        if (cursor is not null)
+        {
+            if (!WorkspacePath.TryParse(cursor, root.Rules, out var last, out _))
+            {
+                return OperationResult<FilePage>.Failure(ErrorCodes.InvalidArgument, "The cursor is not a workspace path.");
+            }
+
+            var prefix = resolved.Value.Relative.IsRoot ? string.Empty : resolved.Value.Relative.Value + "/";
+            if (!last.Value.StartsWith(prefix, StringComparison.Ordinal) || last.Value.Length <= prefix.Length)
+            {
+                return OperationResult<FilePage>.Failure(ErrorCodes.InvalidArgument, $"The cursor is not below '{path}'.");
+            }
+
+            after.AddRange(last.Value[prefix.Length..].Split('/'));
+        }
+
+        var entries = new List<FileEntry>(limit);
+        var hasMore = false;
+        try
+        {
+            foreach (var item in WorkspaceWalker.Tree(root, exclusions, resolved.Value.Relative, directory, maxDepth, after.Count == 0 ? null : after, onDirectoryListed))
+            {
+                if (Describe(item.Path, item.FullPath, item.IsDirectory, item.Unreadable) is not { } entry)
+                {
+                    continue; // vanished since it was listed
+                }
+
+                if (entries.Count == limit)
+                {
+                    hasMore = true; // one entry past the page proves there is more; it belongs to the next page
+                    break;
+                }
+
+                entries.Add(entry);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return OperationResult<FilePage>.Failure(OperationError.FromException(exception));
+        }
+
+        return OperationResult.Success(new FilePage(entries, hasMore ? entries[^1].Path.Value : null));
+    }
+
+    /// <summary>Stats one entry (no content access); null if it vanished meanwhile. An unreadable directory keeps its entry.</summary>
+    private static FileEntry? Describe(WorkspacePath path, string fullPath, bool isDirectory, bool unreadable = false)
     {
         FileSystemInfo info = isDirectory ? new DirectoryInfo(fullPath) : new FileInfo(fullPath);
         if (!info.Exists)
@@ -180,7 +261,8 @@ public sealed class WorkspaceFiles(WorkspaceRoot root, IgnoreRules exclusions)
             isDirectory ? FileEntryKind.Directory : FileEntryKind.File,
             info is FileInfo file ? file.Length : 0,
             info.LastWriteTimeUtc,
-            info.Attributes.HasFlag(FileAttributes.ReparsePoint));
+            info.Attributes.HasFlag(FileAttributes.ReparsePoint),
+            unreadable);
     }
 
     private static string EncodeCursor(string directoryKey, Key last) =>
