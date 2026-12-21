@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Gerris.Core.Security;
+using Gerris.Engine;
 using Gerris.Headless;
 using Gerris.TestKit;
 using ModelContextProtocol.Client;
@@ -104,8 +105,7 @@ public sealed class HeadlessStdioTests
                 null,
                 cts.Token);
 
-            // The headless host starts no child processes yet; a provider that spawns one must be stopped by the
-            // graceful path, so the tree is checked before and the exit is bounded.
+            // No provider is running yet, so the tree must be empty before the signal.
             Assert.IsEmpty(ChildProcessIds(host.Id));
 
             using var kill = Process.Start(new ProcessStartInfo("kill") { ArgumentList = { "-TERM", host.Id.ToString() } })!;
@@ -113,6 +113,65 @@ public sealed class HeadlessStdioTests
 
             await host.WaitForExitAsync(cts.Token);
             Assert.AreEqual(0, host.ExitCode);
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    [TestMethod]
+    public async Task Stdio_TerminateSignalWithRunningProcess_ExitsZeroAndStopsIt()
+    {
+        using var temp = TempWorkspace.Create();
+        var project = PrepareTrustedRunProject(temp);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost("--workspace", project, "--profile", "programmer", "--data-dir", temp.PathOf("data"), "--stdio");
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(host.StandardInput.BaseStream, host.StandardOutput.BaseStream),
+                null,
+                null,
+                cts.Token);
+            await StartRunAsync(client, cts.Token);
+            var child = await AwaitChildAsync(host.Id, cts.Token);
+
+            using var kill = Process.Start(new ProcessStartInfo("kill") { ArgumentList = { "-TERM", host.Id.ToString() } })!;
+            await kill.WaitForExitAsync(cts.Token);
+
+            await host.WaitForExitAsync(cts.Token);
+            Assert.AreEqual(0, host.ExitCode);
+            Assert.IsFalse(IsAlive(child), Describe(child));
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    [TestMethod]
+    public async Task Stdio_StdinEofWithRunningProcess_ExitsZeroAndStopsIt()
+    {
+        using var temp = TempWorkspace.Create();
+        var project = PrepareTrustedRunProject(temp);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var host = StartHost("--workspace", project, "--profile", "programmer", "--data-dir", temp.PathOf("data"), "--stdio");
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(host.StandardInput.BaseStream, host.StandardOutput.BaseStream),
+                null,
+                null,
+                cts.Token);
+            await StartRunAsync(client, cts.Token);
+            var child = await AwaitChildAsync(host.Id, cts.Token);
+
+            host.StandardInput.Close();
+
+            await host.WaitForExitAsync(cts.Token);
+            Assert.AreEqual(0, host.ExitCode);
+            Assert.IsFalse(IsAlive(child), Describe(child));
         }
         finally
         {
@@ -140,7 +199,69 @@ public sealed class HeadlessStdioTests
         }
     }
 
-    private static IReadOnlyList<int> ChildProcessIds(int parent)
+    /// <summary>
+    /// Writes a run configuration that runs a FakeProcess which blocks until killed, and grants the workspace trust in
+    /// the data directory the host will read. Returns the workspace path.
+    /// </summary>
+    private static string PrepareTrustedRunProject(TempWorkspace temp)
+    {
+        var project = temp.CreateDirectory("proj");
+        var executable = System.Text.Json.JsonSerializer.Serialize(FakeProcess.ExecutablePath);
+        temp.WriteText(
+            "proj/.gerris/execution.json",
+            "{ \"version\": 1, \"commands\": [ { \"id\": \"app\", \"kind\": \"run\", \"description\": \"app\", \"executable\": "
+            + executable + ", \"args\": [\"sleep-forever\"] } ] }");
+
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DataDirectory: temp.PathOf("data")));
+        engine.Trust!.Grant(engine.Workspaces.Open(project).Value.Root);
+        return project;
+    }
+
+    /// <summary>Starts the run configuration through the official client and checks it was accepted.</summary>
+    private static async Task StartRunAsync(McpClient client, CancellationToken cancellationToken)
+    {
+        var workspace = await client.CallToolAsync("get_workspace", null, cancellationToken: cancellationToken);
+        var workspaceId = Structured(workspace).GetProperty("workspaceId").GetString()!;
+        var started = await client.CallToolAsync(
+            "run_project",
+            new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["configurationId"] = "app" },
+            cancellationToken: cancellationToken);
+        Assert.IsFalse(started.IsError == true, string.Concat(started.Content.OfType<TextContentBlock>().Select(block => block.Text)));
+    }
+
+    /// <summary>Waits until the host has a direct child process (the started run) and returns its id.</summary>
+    private static async Task<int> AwaitChildAsync(int host, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var children = ChildProcessIds(host);
+            if (children.Count > 0)
+            {
+                return children[0];
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(20), cancellationToken);
+        }
+    }
+
+    /// <summary>True while the process exists and is not a zombie awaiting reaping.</summary>
+    private static string Describe(int pid)
+    {
+        using var ps = Process.Start(new ProcessStartInfo("ps") { ArgumentList = { "-o", "pid=,ppid=,stat=,command=", "-p", pid.ToString() }, RedirectStandardOutput = true })!;
+        var line = ps.StandardOutput.ReadToEnd().Trim();
+        ps.WaitForExit();
+        return "child still alive: " + line;
+    }
+
+    internal static bool IsAlive(int pid)
+    {
+        using var ps = Process.Start(new ProcessStartInfo("ps") { ArgumentList = { "-o", "stat=", "-p", pid.ToString() }, RedirectStandardOutput = true })!;
+        var state = ps.StandardOutput.ReadToEnd().Trim();
+        ps.WaitForExit();
+        return state.Length > 0 && !state.StartsWith('Z');
+    }
+
+    internal static IReadOnlyList<int> ChildProcessIds(int parent)
     {
         using var ps = Process.Start(new ProcessStartInfo("ps") { ArgumentList = { "-axo", "pid=,ppid=" }, RedirectStandardOutput = true })!;
         var output = ps.StandardOutput.ReadToEnd();
