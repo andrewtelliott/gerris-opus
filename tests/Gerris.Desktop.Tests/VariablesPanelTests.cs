@@ -66,25 +66,31 @@ public sealed class VariablesPanelTests
             selection.SetSession(session);
             var first = new VariablesPanel(selection);
             var second = new VariablesPanel(selection);
+            // Panels share the session's cache, so how many requests a refresh needs depends on timing: answer all of them.
             var value = "6";
+            var set = new TaskCompletionSource<FakeRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _ = adapter.ServeAsync(int.MaxValue, request =>
+            {
+                if (request.Command == "setVariable")
+                {
+                    value = request.Arguments.GetProperty("value").GetString()!;
+                    set.SetResult(request);
+                }
+
+                return Reply(request, value);
+            });
             Assert.IsTrue(selection.SelectFrame(new StackFrameHandle(1, 0, session.StopGeneration)));
-            UiSession.Pump();
-            await adapter.ServeAsync(4, request => Reply(request, value));
-            await UiSession.WaitUntilAsync(() => Listed(first).Any(r => r.Name == "x"));
+            await UiSession.WaitUntilAsync(() => Listed(first).Any(r => r.Name == "x") && Listed(second).Any(r => r.Name == "x"));
 
             first.BeginEdit(Listed(first).Single(r => r.Name == "x"));
             Editor(first).Text = "7";
             Editor(first).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-            var set = await adapter.ReceiveAsync("setVariable");
-            Assert.AreEqual(LocalsReference, set.Arguments.GetProperty("variablesReference").GetInt32());
-            Assert.AreEqual("x", set.Arguments.GetProperty("name").GetString());
-            Assert.AreEqual("7", set.Arguments.GetProperty("value").GetString());
-            value = "7";
-            await adapter.RespondAsync(set, Reply(set, value));
-            UiSession.Pump();
-            await adapter.ServeAsync(4, request => Reply(request, value));
             await UiSession.WaitUntilAsync(() => Listed(first).Any(r => r.Name == "x" && r.Value == "7") && Listed(second).Any(r => r.Name == "x" && r.Value == "7"));
 
+            var sent = (await set.Task).Arguments;
+            Assert.AreEqual(LocalsReference, sent.GetProperty("variablesReference").GetInt32());
+            Assert.AreEqual("x", sent.GetProperty("name").GetString());
+            Assert.AreEqual("7", sent.GetProperty("value").GetString());
             Assert.AreEqual("7", Listed(first).Single(r => r.Name == "x").Value);
             Assert.AreEqual("7", Listed(second).Single(r => r.Name == "x").Value);
         });
