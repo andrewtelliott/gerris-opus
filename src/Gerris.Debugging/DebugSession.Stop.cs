@@ -8,6 +8,9 @@ namespace Gerris.Debugging;
 
 public sealed partial class DebugSession
 {
+    /// <summary>Completed once the session is terminated: by the adapter's <c>terminated</c> event or a closed connection.</summary>
+    private readonly TaskCompletionSource _terminated = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <summary>
     /// Ends the debugging of this session, as its ownership decides: a launched debuggee is terminated first, when
     /// the adapter supports the <c>terminate</c> request, and then the session is disconnected, asking the adapter
@@ -15,9 +18,11 @@ public sealed partial class DebugSession
     /// running (<c>disconnect</c> with <c>terminateDebuggee: false</c>). Every frame and variable reference handed
     /// out so far is invalid from the first request on.
     /// <para>
-    /// Each request waits at most <paramref name="timeout"/> for its answer, so an adapter that never answers
-    /// delays the release by at most twice that. Requests the state does not allow are not sent. Never throws; the
-    /// caller releases the adapter afterwards.
+    /// After an answered <c>terminate</c>, the disconnect waits at most <paramref name="timeout"/> for the adapter's
+    /// <c>terminated</c> event (or for its connection to close), and is sent then, or when that wait runs out.
+    /// Each request waits at most <paramref name="timeout"/> for its answer, so the release is bounded by three
+    /// times that. Requests the state does not allow are not sent. Never throws; the caller releases the adapter
+    /// afterwards.
     /// </para>
     /// </summary>
     internal async Task EndDebuggingAsync(TimeSpan timeout)
@@ -25,7 +30,11 @@ public sealed partial class DebugSession
         InvalidateReferences();
         if (Configuration.Request == DebugRequestKind.Launch && Capabilities.Supports(DapCapability.SupportsTerminateRequest))
         {
-            await RequestAsync(DapCommands.Terminate, timeout: timeout).ConfigureAwait(false);
+            var terminated = await RequestAsync(DapCommands.Terminate, timeout: timeout).ConfigureAwait(false);
+            if (terminated.IsSuccess)
+            {
+                await WaitForTerminatedAsync(timeout).ConfigureAwait(false);
+            }
         }
 
         var arguments = Configuration.Request == DebugRequestKind.Attach
@@ -34,6 +43,19 @@ public sealed partial class DebugSession
                 ? JsonSerializer.SerializeToElement(new DisconnectArguments { TerminateDebuggee = true }, DebugStopJsonContext.Default.DisconnectArguments)
                 : default;
         await RequestAsync(DapCommands.Disconnect, arguments, timeout).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The terminate response only acknowledges the request: the debuggee may still be cleaning up until the adapter
+    /// reports <c>terminated</c> (or closes), so the disconnect that would kill it waits for that, at most
+    /// <paramref name="timeout"/>.
+    /// </summary>
+    private async Task WaitForTerminatedAsync(TimeSpan timeout)
+    {
+        using var escalation = new CancellationTokenSource();
+        var delay = Task.Delay(timeout, _options.Time, escalation.Token);
+        await Task.WhenAny(_terminated.Task, delay).ConfigureAwait(false);
+        await escalation.CancelAsync().ConfigureAwait(false);
     }
 
     /// <summary>

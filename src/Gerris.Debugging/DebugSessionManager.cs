@@ -187,6 +187,7 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(sessionId);
         Entry entry;
+        ManagedDebugSession managed;
         lock (_gate)
         {
             if (_disposed)
@@ -194,27 +195,70 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
                 return DisposedError();
             }
 
-            if (Find(sessionId) is not { } found)
+            var found = Find(sessionId);
+            if (found?.Session is not { } listed)
             {
                 return UnknownSession(sessionId);
             }
 
+            // One restart at a time per session: a second call would otherwise start a second adapter for it.
+            if (found.Restarting)
+            {
+                return RestartRefused("restarting", $"The debug session '{sessionId}' is already restarting.");
+            }
+
+            found.Restarting = true;
             entry = found;
+            managed = listed;
         }
 
-        var managed = entry.Session!;
+        try
+        {
+            return await RestartEntryAsync(entry, managed, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                entry.Restarting = false;
+            }
+        }
+    }
+
+    private async Task<OperationResult<ManagedDebugSession>> RestartEntryAsync(Entry entry, ManagedDebugSession managed, CancellationToken cancellationToken)
+    {
         var session = managed.Session;
+        var state = session.State;
+        if (state == DebugSessionState.Starting)
+        {
+            return RestartRefused("starting", $"The debug session '{entry.Id}' is still starting.");
+        }
+
         var configuration = session.Configuration.ForRestart();
-        if (session.State is DebugSessionState.Running or DebugSessionState.Stopped && session.Capabilities.Supports(DapCapability.SupportsRestartRequest))
+        if (state is DebugSessionState.Running or DebugSessionState.Stopped && session.Capabilities.Supports(DapCapability.SupportsRestartRequest))
         {
             var restarted = await session.RestartAdapterAsync(configuration, cancellationToken).ConfigureAwait(false);
             return restarted.IsSuccess ? OperationResult.Success(managed) : restarted.Error;
         }
 
+        bool wasActive;
+        lock (_gate)
+        {
+            wasActive = _active == entry;
+        }
+
         var store = session.Store;
         var breakpoints = store is null ? entry.Breakpoints : DebugSession.SourceBreakpointsOf(store);
-        await TerminateAsync(sessionId).ConfigureAwait(false);
-        return await StartCoreAsync(configuration, breakpoints, store, cancellationToken).ConfigureAwait(false);
+        await TerminateAsync(entry.Id).ConfigureAwait(false);
+        var started = await StartCoreAsync(configuration, breakpoints, store, cancellationToken).ConfigureAwait(false);
+
+        // Ending the old session selects another one; the session that replaces the active one becomes active.
+        if (started.IsSuccess && wasActive)
+        {
+            _ = Activate(started.Value.Id);
+        }
+
+        return started;
     }
 
     private async Task<OperationResult<ManagedDebugSession>> StartCoreAsync(
@@ -283,9 +327,9 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(sessionId);
         lock (_gate)
         {
-            if (Find(sessionId) is { } entry)
+            if (Find(sessionId) is { Session: { } managed })
             {
-                return OperationResult.Success(entry.Session!);
+                return OperationResult.Success(managed);
             }
         }
 
@@ -510,6 +554,12 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
             ["reason"] = "disposed",
         });
 
+    private static OperationError RestartRefused(string reason, string message) =>
+        new(ErrorCodes.InvalidState, message, new Dictionary<string, string>
+        {
+            ["reason"] = reason,
+        });
+
     private static OperationError UnknownSession(string sessionId) =>
         new(ErrorCodes.NotFound, $"There is no debug session '{sessionId}'.", new Dictionary<string, string>
         {
@@ -535,6 +585,9 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
         public TaskCompletionSource TerminationRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public DebugAdapterConnection? Connection { get; set; }
+
+        /// <summary>True while a restart of this session is in flight; a second restart is refused until it ends.</summary>
+        public bool Restarting { get; set; }
 
         /// <summary>The breakpoints the session was started with; a restart without a store starts with them again.</summary>
         public IReadOnlyList<SourceBreakpoints>? Breakpoints { get; set; }

@@ -87,6 +87,80 @@ public sealed class DebugSessionRestartTests
     }
 
     [TestMethod]
+    public async Task RestartAsync_SecondCallWhileRestarting_FailsAsRestartingAndSendsNoSecondRestart()
+    {
+        await using var host = new QueuedAdapterHost();
+        var adapter = host.Enqueue();
+        var starting = host.Manager.StartAsync(Config());
+        await PlayStartAsync(adapter, Restartable, breakpoints: false);
+        var session = (await starting.WaitAsync(Patience)).Value;
+
+        var first = host.Manager.RestartAsync(session.Id);
+        var restart = await adapter.ReceiveAsync("restart");
+        var second = await host.Manager.RestartAsync(session.Id).WaitAsync(Patience);
+        await adapter.RespondAsync(restart);
+        var restarted = await first.WaitAsync(Patience);
+
+        Assert.AreEqual(ErrorCodes.InvalidState, second.Error!.Code);
+        Assert.AreEqual("restarting", second.Error.Details!["reason"]);
+        Assert.IsTrue(restarted.IsSuccess, restarted.ToString());
+        Assert.AreEqual(1, adapter.ReceivedCommands.Count(command => command == "restart"));
+        Assert.AreEqual(1, host.Started);
+    }
+
+    [TestMethod]
+    public async Task RestartAsync_ActiveSessionRestartedWhileAnotherRuns_TheNewSessionBecomesActive()
+    {
+        await using var host = new QueuedAdapterHost();
+        var first = host.Enqueue();
+        var second = host.Enqueue();
+        var third = host.Enqueue();
+        var firstStart = host.Manager.StartAsync(Config());
+        await PlayStartAsync(first, NotRestartable, breakpoints: false);
+        var active = (await firstStart.WaitAsync(Patience)).Value;
+        var secondStart = host.Manager.StartAsync(Config());
+        await PlayStartAsync(second, NotRestartable, breakpoints: false);
+        await secondStart.WaitAsync(Patience);
+        Assert.AreEqual(active.Id, host.Manager.Active?.Id);
+
+        var restarting = host.Manager.RestartAsync(active.Id);
+        await first.AnswerDisconnectAsync();
+        await PlayStartAsync(third, NotRestartable, breakpoints: false);
+        var restarted = await restarting.WaitAsync(Patience);
+
+        Assert.IsTrue(restarted.IsSuccess, restarted.ToString());
+        Assert.AreEqual(restarted.Value.Id, host.Manager.Active?.Id);
+    }
+
+    [TestMethod]
+    public async Task RestartAsync_SessionListedButStillStarting_FailsAsStartingAndStartsNothing()
+    {
+        await using var host = new QueuedAdapterHost();
+        var adapter = host.Enqueue();
+        var starting = host.Manager.StartAsync(Config());
+        await adapter.ReceiveAsync("initialize");
+
+        var restarted = await host.Manager.RestartAsync("debug-1").WaitAsync(Patience);
+
+        Assert.AreEqual(ErrorCodes.InvalidState, restarted.Error!.Code);
+        Assert.AreEqual("starting", restarted.Error.Details!["reason"]);
+        Assert.AreEqual(1, host.Started);
+    }
+
+    [TestMethod]
+    public async Task RestartAsync_SessionNotYetConnected_FailsAsUnknownSession()
+    {
+        var never = new TaskCompletionSource<OperationResult<DebugAdapterConnection>>();
+        await using var manager = new DebugSessionManager((_, cancellationToken) => new ValueTask<OperationResult<DebugAdapterConnection>>(never.Task.WaitAsync(cancellationToken)));
+        var starting = manager.StartAsync(Config());
+
+        var restarted = await manager.RestartAsync("debug-1").WaitAsync(Patience);
+
+        Assert.AreEqual(ErrorCodes.NotFound, restarted.Error!.Code);
+        Assert.AreEqual("unknown_session", restarted.Error.Details!["reason"]);
+    }
+
+    [TestMethod]
     public void ForRestart_RestartedTwice_MarkerAppearsOnceAndTheArgumentsStay()
     {
         var once = Config().ForRestart();

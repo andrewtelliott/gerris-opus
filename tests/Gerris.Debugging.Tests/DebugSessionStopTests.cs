@@ -23,11 +23,65 @@ public sealed class DebugSessionStopTests
         var ending = session.EndDebuggingAsync(Patience);
         var terminate = await adapter.ReceiveAsync("terminate");
         await adapter.RespondAsync(terminate);
+        await adapter.EventAsync("terminated");
         var disconnect = await adapter.ReceiveAsync("disconnect");
         await adapter.RespondAsync(disconnect);
         await ending.WaitAsync(Patience);
 
         Assert.AreEqual("""{"terminateDebuggee":true}""", disconnect.Arguments.GetRawText());
+        Assert.AreEqual(DebugSessionState.Terminated, session.State);
+    }
+
+    [TestMethod]
+    public async Task EndDebuggingAsync_TerminateAnsweredThenTerminatedEvent_DisconnectsOnlyAfterTheEvent()
+    {
+        // The timeout is never advanced, so the only thing that can send the disconnect is the terminated event.
+        var time = new FakeTimeProvider();
+        var adapter = new FakeDebugAdapter();
+        await using var session = await StoppedSessionAsync(adapter, Launch(), Terminating, new DebugSessionOptions { Time = time });
+
+        var ending = session.EndDebuggingAsync(TimeSpan.FromSeconds(2));
+        await adapter.RespondAsync(await adapter.ReceiveAsync("terminate"));
+        await adapter.EventAsync("terminated");
+        var disconnect = await adapter.ReceiveAsync("disconnect");
+        await adapter.RespondAsync(disconnect);
+        await ending.WaitAsync(Patience);
+
+        Assert.AreEqual(DebugSessionState.Terminated, session.State);
+    }
+
+    [TestMethod]
+    public async Task EndDebuggingAsync_TerminateAnsweredWithoutTerminatedEvent_EscalatesWithDisconnectAfterTheTimeout()
+    {
+        var time = new FakeTimeProvider();
+        var adapter = new FakeDebugAdapter();
+        await using var session = await StoppedSessionAsync(adapter, Launch(), Terminating, new DebugSessionOptions { Time = time });
+
+        var ending = session.EndDebuggingAsync(TimeSpan.FromSeconds(2));
+        await adapter.RespondAsync(await adapter.ReceiveAsync("terminate"));
+        time.Advance(TimeSpan.FromMilliseconds(1999));
+        var completedEarly = ending.IsCompleted;
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        var disconnect = await adapter.ReceiveAsync("disconnect");
+        await adapter.RespondAsync(disconnect);
+        await ending.WaitAsync(Patience);
+
+        Assert.IsFalse(completedEarly);
+        Assert.AreEqual("""{"terminateDebuggee":true}""", disconnect.Arguments.GetRawText());
+    }
+
+    [TestMethod]
+    public async Task EndDebuggingAsync_TerminateAnsweredThenConnectionCloses_CompletesWithoutWaitingForTheTimeout()
+    {
+        var time = new FakeTimeProvider();
+        var adapter = new FakeDebugAdapter();
+        await using var session = await StoppedSessionAsync(adapter, Launch(), Terminating, new DebugSessionOptions { Time = time });
+
+        var ending = session.EndDebuggingAsync(TimeSpan.FromSeconds(2));
+        await adapter.RespondAsync(await adapter.ReceiveAsync("terminate"));
+        adapter.Disconnect();
+        await ending.WaitAsync(Patience);
+
         Assert.AreEqual(DebugSessionState.Terminated, session.State);
     }
 

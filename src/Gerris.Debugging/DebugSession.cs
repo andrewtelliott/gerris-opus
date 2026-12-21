@@ -290,6 +290,11 @@ public sealed partial class DebugSession : IAsyncDisposable
             {
                 var change = new DebugSessionStateChange(_state, next, trigger);
                 _state = next;
+                if (next == DebugSessionState.Terminated)
+                {
+                    _terminated.TrySetResult();
+                }
+
                 OnTransition(change);
                 StateChanged?.Invoke(change);
             }
