@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Gerris.Desktop.Dialogs;
+using Gerris.Desktop.Session;
 using Gerris.Desktop.Shell;
 using Gerris.Engine;
 
@@ -16,12 +18,18 @@ public sealed partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = CreateMainWindow();
+            var window = CreateMainWindow();
+            window.AttachSession(new SessionStore(SessionFilePath));
+            desktop.MainWindow = window;
             desktop.Exit += (_, _) => Engine.Dispose();
         }
 
         base.OnFrameworkInitializationCompleted();
     }
 
-    internal ShellWindow CreateMainWindow() => new(Engine);
+    /// <summary>The window of the running app; <paramref name="dialogs"/> null means the real platform dialogs.</summary>
+    internal ShellWindow CreateMainWindow(IShellDialogs? dialogs = null) => new(Engine, dialogs);
+
+    private static string SessionFilePath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gerris", "session.json");
 }
