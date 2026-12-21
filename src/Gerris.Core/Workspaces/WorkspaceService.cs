@@ -10,6 +10,7 @@ public sealed class Workspace
 {
     private readonly List<IDisposable> _owned = [];
     private readonly Lock _gate = new();
+    private readonly Lock _delivery = new();
 
     internal Workspace(WorkspaceRoot root, LoadLimits? limits, IgnoreRules exclusions)
     {
@@ -49,6 +50,12 @@ public sealed class Workspace
 
     public bool IsClosed { get; private set; }
 
+    /// <summary>
+    /// Raised on a watcher thread (never the UI thread) with each batch of external changes under the root, when the
+    /// workspace was opened with watching. Never raised after the workspace is closed: closing waits for a batch that is already being delivered.
+    /// </summary>
+    public event Action<IReadOnlyList<FileChange>>? FilesChanged;
+
     /// <summary>Hands <paramref name="resource"/> (watcher, provider process, index) to the workspace; it is disposed when the workspace closes, newest first.</summary>
     public T Own<T>(T resource)
         where T : IDisposable
@@ -77,6 +84,7 @@ public sealed class Workspace
     internal IReadOnlyList<Exception> Release()
     {
         IDisposable[] owned;
+        lock (_delivery)
         lock (_gate)
         {
             IsClosed = true;
@@ -100,6 +108,17 @@ public sealed class Workspace
         }
 
         return failures;
+    }
+
+    internal void Deliver(IReadOnlyList<FileChange> batch)
+    {
+        lock (_delivery)
+        {
+            if (!IsClosed)
+            {
+                FilesChanged?.Invoke(batch);
+            }
+        }
     }
 }
 
@@ -150,6 +169,7 @@ public sealed class WorkspaceService(LoadLimits? limits = null)
                 {
                     // Owned newest-first: the monitor is released before the watcher it listens to.
                     var watcher = opened.Own(new WorkspaceWatcher(root.Value));
+                    watcher.Changed += opened.Deliver;
                     opened.ExternalChanges = opened.Own(new ExternalChangeMonitor(opened.Documents, watcher));
                 }
                 catch (Exception exception) when (exception is IOException or ArgumentException or PlatformNotSupportedException)

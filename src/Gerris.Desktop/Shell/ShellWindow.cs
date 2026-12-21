@@ -13,9 +13,10 @@ using Gerris.Core.Workspaces;
 using Gerris.Desktop.Commands;
 using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
-using Gerris.Desktop.Terminals;
+using Gerris.Desktop.Explorer;
 using Gerris.Desktop.Navigation;
 using Gerris.Desktop.Session;
+using Gerris.Desktop.Terminals;
 using Gerris.Engine;
 
 namespace Gerris.Desktop.Shell;
@@ -75,12 +76,13 @@ internal sealed class ShellWindow : Window
         Width = 1200;
         Height = 800;
 
-        ExplorerPane = Region("ExplorerPane", "EXPLORER", _workspaceLabel);
         Tabs = new EditorTabs(engine, Editor);
         Navigation = new NavigationController(engine, Tabs, Editor);
         QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
         Files = new FileCommands(engine, Tabs, Editor, dialogs ?? new WindowShellDialogs(this));
         Tabs.ConfirmClose = Files.ConfirmCloseAsync;
+        Explorer = new ExplorerTree(engine, Tabs, Editor);
+        ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel));
         DockPanel.SetDock(Tabs, Dock.Top);
         EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
         var bottom = new BottomTabs { Name = "BottomPanel" };
@@ -158,6 +160,9 @@ internal sealed class ShellWindow : Window
 
     /// <summary>Open, save, save-as and the close flows over <see cref="Tabs"/>.</summary>
     internal FileCommands Files { get; }
+
+    /// <summary>Gets the explorer tree of the open workspace.</summary>
+    public ExplorerTree Explorer { get; }
 
     public CodeEditor Editor { get; } = new();
 
@@ -257,6 +262,7 @@ internal sealed class ShellWindow : Window
         // The window is already closing, so a failed session write cannot be asked about; the previous file stays.
         _session?.Save(_closingState ?? ShellSession.Capture(_engine, Tabs, Editor));
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        Explorer.Detach();
         Tabs.Detach();
         Editor.CloseDocument();
         base.OnClosed(e);
@@ -361,6 +367,17 @@ internal sealed class ShellWindow : Window
         Title = name is null ? "Gerris" : $"{name} — Gerris";
         _workspaceLabel.Text = name ?? "No folder open";
         ToolTip.SetTip(_workspaceLabel, root);
+    }
+
+    /// <summary>The explorer's body: the tree fills it and the workspace name sits last, under the header.</summary>
+    private static Grid ExplorerBody(Control tree, Control label)
+    {
+        var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        grid.Children.Add(tree);
+        grid.Children.Add(label);
+        Grid.SetRow(tree, 0);
+        Grid.SetRow(label, 1);
+        return grid;
     }
 
     private static DockPanel Region(string name, string title, Control body)
