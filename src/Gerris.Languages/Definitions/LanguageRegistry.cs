@@ -23,6 +23,16 @@ public sealed class LanguageRegistry
     public static DefinitionDirectory BuiltInDirectory { get; } =
         new(Path.Combine(AppContext.BaseDirectory, "languages"), DefinitionOrigin.BuiltIn);
 
+    /// <summary>
+    /// The user's definition directory: <c>languages/</c> under the host's data directory (G-322). Its definitions are
+    /// the user's own configuration, so they are trusted without a workspace trust decision.
+    /// </summary>
+    public static DefinitionDirectory UserDirectoryIn(string dataDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        return new(Path.Combine(dataDirectory, "languages"), DefinitionOrigin.User);
+    }
+
     /// <summary>Registered languages in registration order.</summary>
     public IReadOnlyList<LanguageDefinition> Languages => _languages;
 

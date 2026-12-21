@@ -340,8 +340,8 @@ public sealed class LanguageServerSession : IAsyncDisposable
 
         var connection = connected.Value;
         var client = new LspClient(
-            connection.Input,
-            connection.Output,
+            connection.FromServer,
+            connection.ToServer,
             notification => OnNotification(connection, notification),
             error => OnClosed(connection, error));
         var initialized = await client.InitializeAsync(_root, null, cancellationToken, _initializationOptions).ConfigureAwait(false);
@@ -527,15 +527,15 @@ public sealed class LanguageServerSession : IAsyncDisposable
             }
 
             var process = lease.Value.Process;
-            return OperationResult.Success(new ServerConnection(process.StandardInput, process.StandardOutput, lease.Value.Dispose));
+            return OperationResult.Success(new ServerConnection(process.StandardOutput, process.StandardInput, lease.Value.Dispose));
         };
     }
 
     /// <summary>The streams of one started server, and how to give the server back to its host.</summary>
-    /// <param name="Input">Written to by the client (the server's standard input).</param>
-    /// <param name="Output">Read by the client (the server's standard output).</param>
+    /// <param name="FromServer">Read by the client: the server's standard output.</param>
+    /// <param name="ToServer">Written by the client: the server's standard input.</param>
     /// <param name="Release">Gives the server back; may be called more than once.</param>
-    internal sealed record ServerConnection(Stream Input, Stream Output, Action Release);
+    internal sealed record ServerConnection(Stream FromServer, Stream ToServer, Action Release);
 
     /// <summary>The server that is running: its connection and the client over it.</summary>
     private sealed record Running(ServerConnection Connection, LspClient Client);

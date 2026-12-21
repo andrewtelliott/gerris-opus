@@ -73,7 +73,9 @@ public sealed class GerrisEngine : IDisposable
 
         Workspaces = new WorkspaceService();
         Workspaces.CurrentChanged += OnWorkspaceChanged;
-        Languages = LanguageRegistry.Load(LanguageRegistry.BuiltInDirectory);
+        Languages = options.DataDirectory is null
+            ? LanguageRegistry.Load(LanguageRegistry.BuiltInDirectory)
+            : LanguageRegistry.Load(LanguageRegistry.BuiltInDirectory, LanguageRegistry.UserDirectoryIn(options.DataDirectory));
         Terminals = new TerminalService(defaultWorkingDirectory: () => Workspaces.Current?.Root.Path.Value);
         Syntax = new SyntaxService(Languages, PathOfOpenDocument);
         Debugging = new DebugSessionManager(StartDebugAdapterAsync);
