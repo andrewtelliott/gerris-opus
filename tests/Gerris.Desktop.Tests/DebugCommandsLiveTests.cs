@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Gerris.Core.Commands;
 using Gerris.Core.Results;
 using Gerris.Debugging;
@@ -29,13 +30,30 @@ public sealed class DebugCommandsLiveTests
     }
 
     [TestMethod]
-    public async Task Pause_WhileRunningWithNoSelectedThread_FailsWithNoThread()
+    public async Task Pause_WhileRunningWithNoSelectedThread_PausesFirstListedThread()
     {
         var adapter = new FakeDebugAdapter();
         var (manager, commands) = Create(adapter);
         await StartAsync(manager, adapter);
 
-        var result = await commands.InvokeAsync(DebugCommands.Pause, null, CommandContext.Desktop, CancellationToken.None);
+        var pausing = commands.InvokeAsync(DebugCommands.Pause, null, CommandContext.Desktop, CancellationToken.None).AsTask();
+        await adapter.RespondAsync(await adapter.ReceiveAsync("threads"), """{"threads":[{"id":7,"name":"main"},{"id":9,"name":"worker"}]}""");
+        await adapter.RespondAsync(await adapter.ReceiveAsync("pause"));
+        var result = await pausing.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.IsTrue(result.IsSuccess, result.Error?.Message);
+    }
+
+    [TestMethod]
+    public async Task Pause_WhileRunningAndAdapterListsNoThread_FailsWithNoThread()
+    {
+        var adapter = new FakeDebugAdapter();
+        var (manager, commands) = Create(adapter);
+        await StartAsync(manager, adapter);
+
+        var pausing = commands.InvokeAsync(DebugCommands.Pause, null, CommandContext.Desktop, CancellationToken.None).AsTask();
+        await adapter.RespondAsync(await adapter.ReceiveAsync("threads"), """{"threads":[]}""");
+        var result = await pausing.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.IsFalse(result.IsSuccess);
         Assert.AreEqual("no_thread", result.Error!.Details!["reason"]);
@@ -67,6 +85,40 @@ public sealed class DebugCommandsLiveTests
 
         Assert.IsTrue(result.IsSuccess, result.Error?.Message);
         Assert.IsNull(manager.Active);
+    }
+
+    [TestMethod]
+    public async Task Start_DebugOnlyCaller_PermissionDeniedAndNothingStarted()
+    {
+        var starts = 0;
+        var manager = new DebugSessionManager((_, _) =>
+        {
+            starts++;
+            return ValueTask.FromResult(OperationResult<DebugAdapterConnection>.Failure(ErrorCodes.ProviderUnavailable, "not started"));
+        });
+        var commands = new CommandRegistry();
+        var configuration = DebugConfiguration.Parse(Json, DebugTestHarness.Catalog).Value;
+        DebugCommands.Register(commands, manager, _ => configuration, () => null);
+        var arguments = JsonDocument.Parse("""{"name":"Launch"}""").RootElement;
+
+        var result = await commands.InvokeAsync(DebugCommands.Start, arguments, new CommandContext("mcp", scope => scope == "debug"), CancellationToken.None);
+
+        Assert.AreEqual(ErrorCodes.PermissionDenied, result.Error!.Code);
+        Assert.AreEqual(0, starts);
+        Assert.IsNull(manager.Active);
+    }
+
+    [TestMethod]
+    public async Task Restart_DebugOnlyCaller_PermissionDeniedAndSessionKept()
+    {
+        var adapter = new FakeDebugAdapter();
+        var (manager, commands) = Create(adapter);
+        var session = await StartAsync(manager, adapter);
+
+        var result = await commands.InvokeAsync(DebugCommands.Restart, null, new CommandContext("mcp", scope => scope == "debug"), CancellationToken.None);
+
+        Assert.AreEqual(ErrorCodes.PermissionDenied, result.Error!.Code);
+        Assert.AreEqual(session.Id, manager.Active?.Id);
     }
 
     private static (DebugSessionManager Manager, CommandRegistry Commands) Create(FakeDebugAdapter adapter)

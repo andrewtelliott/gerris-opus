@@ -54,7 +54,7 @@ public static class DebugCommands
         ArgumentNullException.ThrowIfNull(configurationNamed);
         ArgumentNullException.ThrowIfNull(breakpoints);
 
-        commands.Register(new CommandDescriptor(Start, "Start Debugging", "Debug", RequiredScope: "debug"), async (_, arguments, cancellationToken) =>
+        commands.Register(new CommandDescriptor(Start, "Start Debugging", "Debug", RequiredScopes: ["debug", "execute"]), async (_, arguments, cancellationToken) =>
         {
             if (arguments is not { ValueKind: JsonValueKind.Object } args
                 || !args.TryGetProperty("name", out var nameElement)
@@ -77,13 +77,13 @@ public static class DebugCommands
             return AsResult(started);
         });
 
-        Add(commands, debugging, Continue, "Continue", "debug", (active, ct) => active.Session.ContinueAsync(cancellationToken: ct));
-        Add(commands, debugging, Pause, "Pause", "debug", (active, ct) => active.Session.PauseAsync(cancellationToken: ct));
-        Add(commands, debugging, StepOver, "Step Over", "debug", (active, ct) => active.Session.StepOverAsync(cancellationToken: ct));
-        Add(commands, debugging, StepIn, "Step Into", "debug", (active, ct) => active.Session.StepInAsync(cancellationToken: ct));
-        Add(commands, debugging, StepOut, "Step Out", "debug", (active, ct) => active.Session.StepOutAsync(cancellationToken: ct));
-        Add(commands, debugging, Restart, "Restart Debugging", "debug", (active, ct) => debugging.RestartAsync(active.Id, ct));
-        Add(commands, debugging, Stop, "Stop Debugging", "debug", (active, _) => debugging.TerminateAsync(active.Id));
+        Add(commands, debugging, Continue, "Continue", ["debug"], (active, ct) => active.Session.ContinueAsync(cancellationToken: ct));
+        Add(commands, debugging, Pause, "Pause", ["debug"], (active, ct) => active.Session.PauseAsync(cancellationToken: ct));
+        Add(commands, debugging, StepOver, "Step Over", ["debug"], (active, ct) => active.Session.StepOverAsync(cancellationToken: ct));
+        Add(commands, debugging, StepIn, "Step Into", ["debug"], (active, ct) => active.Session.StepInAsync(cancellationToken: ct));
+        Add(commands, debugging, StepOut, "Step Out", ["debug"], (active, ct) => active.Session.StepOutAsync(cancellationToken: ct));
+        Add(commands, debugging, Restart, "Restart Debugging", ["debug", "execute"], (active, ct) => debugging.RestartAsync(active.Id, ct));
+        Add(commands, debugging, Stop, "Stop Debugging", ["debug"], (active, _) => debugging.TerminateAsync(active.Id));
     }
 
     private static void Add<T>(
@@ -91,9 +91,9 @@ public static class DebugCommands
         DebugSessionManager debugging,
         string id,
         string title,
-        string scope,
+        IReadOnlyList<string> scopes,
         Func<ManagedDebugSession, CancellationToken, Task<OperationResult<T>>> run) =>
-        commands.Register(new CommandDescriptor(id, title, "Debug", RequiredScope: scope), async (_, _, cancellationToken) =>
+        commands.Register(new CommandDescriptor(id, title, "Debug", RequiredScopes: scopes), async (_, _, cancellationToken) =>
         {
             var active = debugging.Active;
             if (active is null)

@@ -6,15 +6,16 @@ namespace Gerris.Core.Commands;
 
 /// <summary>
 /// Metadata of a registered command. <see cref="UiOnly"/> commands are invisible and not callable by restricted
-/// callers. <see cref="RequiredScope"/> is an opaque scope name: the caller's <see cref="CommandContext.Allows"/>
-/// decides it, so Core does not know the MCP scope model.
+/// callers. <see cref="RequiredScopes"/> are opaque scope names: the caller's <see cref="CommandContext.Allows"/>
+/// decides each one, so Core does not know the MCP scope model. A caller needs every listed scope; null or empty
+/// means no scope is needed.
 /// </summary>
-public sealed record CommandDescriptor(string Id, string Title, string Category, string? RequiredScope = null, bool UiOnly = false);
+public sealed record CommandDescriptor(string Id, string Title, string Category, IReadOnlyList<string>? RequiredScopes = null, bool UiOnly = false);
 
 /// <summary>
 /// Who is invoking a command. <see cref="Allows"/> is null for an unrestricted caller (the desktop UI). A restricted
 /// caller passes a predicate over scope names; the registry then hides <see cref="CommandDescriptor.UiOnly"/> commands
-/// and denies commands whose <see cref="CommandDescriptor.RequiredScope"/> is not allowed. Handlers that invoke other
+/// and denies commands when one of their <see cref="CommandDescriptor.RequiredScopes"/> is not allowed. Handlers that invoke other
 /// commands pass their context on, so nested invocations are checked the same way.
 /// </summary>
 public sealed record CommandContext(string Origin, Func<string, bool>? Allows = null)
@@ -93,9 +94,15 @@ public sealed partial class CommandRegistry
                 return OperationResult<JsonElement?>.Failure(ErrorCodes.NotFound, $"Unknown command '{id}'.");
             }
 
-            if (descriptor.RequiredScope is { } scope && !allows(scope))
+            if (descriptor.RequiredScopes is { } scopes)
             {
-                return OperationResult<JsonElement?>.Failure(ErrorCodes.PermissionDenied, $"Command '{id}' needs the '{scope}' scope.");
+                foreach (var scope in scopes)
+                {
+                    if (!allows(scope))
+                    {
+                        return OperationResult<JsonElement?>.Failure(ErrorCodes.PermissionDenied, $"Command '{id}' needs the '{scope}' scope.");
+                    }
+                }
             }
         }
 

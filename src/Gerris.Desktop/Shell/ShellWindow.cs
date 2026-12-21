@@ -91,8 +91,12 @@ internal sealed class ShellWindow : Window
         Tabs.ConfirmClose = Files.ConfirmCloseAsync;
         Explorer = new ExplorerTree(engine, Tabs, Editor);
         ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel));
-        DockPanel.SetDock(Tabs, Dock.Top);
-        EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
+        // The debug toolbar shares the tab row, right-aligned, so it adds no height above the editor.
+        var tabRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Place(tabRow, Tabs, column: 0, row: 0);
+        Place(tabRow, Toolbar, column: 1, row: 0);
+        DockPanel.SetDock(tabRow, Dock.Top);
+        EditorArea = new DockPanel { Name = "EditorArea", Children = { tabRow, Editor } };
         var bottom = new BottomTabs { Name = "BottomPanel" };
         Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
         bottom.AddTab("search", "SEARCH", Search);
@@ -130,7 +134,6 @@ internal sealed class ShellWindow : Window
             RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(1, GridUnitType.Star) { MinHeight = EditorMinHeight }, _bottomRow },
         };
         Place(layout, ExplorerPane, column: 0, row: 0, rowSpan: 3);
-        Place(layout, Toolbar, column: 1, row: 0);
         Place(layout, EditorArea, column: 1, row: 1);
         Place(layout, BottomPanel, column: 1, row: 2);
         Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 3);

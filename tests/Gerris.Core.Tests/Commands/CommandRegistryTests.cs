@@ -141,7 +141,7 @@ public sealed class CommandRegistryTests
     {
         var registry = new CommandRegistry();
         var ran = false;
-        registry.Register(Descriptor("gerris.edit") with { RequiredScope = "Edit" }, (_, _, _) =>
+        registry.Register(Descriptor("gerris.edit") with { RequiredScopes = ["Edit"] }, (_, _, _) =>
         {
             ran = true;
             return Ok("ran");
@@ -157,7 +157,7 @@ public sealed class CommandRegistryTests
     public async Task InvokeAsync_RequiredScopeGranted_RunsHandler()
     {
         var registry = new CommandRegistry();
-        registry.Register(Descriptor("gerris.edit") with { RequiredScope = "Edit" }, (_, _, _) => Ok("ran"));
+        registry.Register(Descriptor("gerris.edit") with { RequiredScopes = ["Edit"] }, (_, _, _) => Ok("ran"));
 
         var result = await registry.InvokeAsync("gerris.edit", null, new CommandContext("mcp", scope => scope == "Edit"), CancellationToken.None);
 
@@ -165,10 +165,27 @@ public sealed class CommandRegistryTests
     }
 
     [TestMethod]
+    public async Task InvokeAsync_OneOfTwoRequiredScopesMissing_ReturnsPermissionDeniedWithoutRunning()
+    {
+        var registry = new CommandRegistry();
+        var ran = false;
+        registry.Register(Descriptor("gerris.start") with { RequiredScopes = ["debug", "execute"] }, (_, _, _) =>
+        {
+            ran = true;
+            return Ok("ran");
+        });
+
+        var result = await registry.InvokeAsync("gerris.start", null, new CommandContext("mcp", scope => scope == "debug"), CancellationToken.None);
+
+        Assert.AreEqual(ErrorCodes.PermissionDenied, result.Error!.Code);
+        Assert.IsFalse(ran);
+    }
+
+    [TestMethod]
     public async Task InvokeAsync_ContextWithoutScopePredicate_RunsScopedCommand()
     {
         var registry = new CommandRegistry();
-        registry.Register(Descriptor("gerris.edit") with { RequiredScope = "Edit" }, (_, _, _) => Ok("ran"));
+        registry.Register(Descriptor("gerris.edit") with { RequiredScopes = ["Edit"] }, (_, _, _) => Ok("ran"));
 
         var result = await registry.InvokeAsync("gerris.edit", null, CommandContext.Desktop, CancellationToken.None);
 
