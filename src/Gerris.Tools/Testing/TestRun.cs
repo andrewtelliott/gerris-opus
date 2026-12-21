@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Gerris.Core.Paths;
 using Gerris.Tools.Execution;
 
 namespace Gerris.Tools.Testing;
@@ -50,12 +51,14 @@ public sealed class TestRun
 
     private readonly object _gate = new();
     private readonly string? _trxPath;
+    private readonly WorkspaceRoot? _workspace;
     private TestRunSnapshot? _final;
 
-    internal TestRun(ExecutionOperation execution, string? trxPath)
+    internal TestRun(ExecutionOperation execution, string? trxPath, WorkspaceRoot? workspace = null)
     {
         Execution = execution;
         _trxPath = trxPath;
+        _workspace = workspace;
     }
 
     /// <summary>The execution behind this run. Its <see cref="ExecutionOperation.Completion"/> ends the run.</summary>
@@ -104,7 +107,7 @@ public sealed class TestRun
             return Build(status, LiveCases(text, complete: true), partial: true, error: null);
         }
 
-        var read = TestResultReader.ReadFile(_trxPath, TestResultFormat.Trx);
+        var read = TestResultReader.ReadFile(_trxPath, TestResultFormat.Trx, workspace: _workspace);
         return read.IsSuccess
             ? Build(status, read.Value, partial: false, error: null)
             : Build(status, LiveCases(text, complete: true), partial: true, error: read.Error!.Message);

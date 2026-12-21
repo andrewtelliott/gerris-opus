@@ -16,6 +16,7 @@ using Gerris.Platform.Processes;
 using Gerris.Tools.Execution;
 using Gerris.Tools.Git;
 using Gerris.Tools.Terminals;
+using Gerris.Tools.Testing;
 
 namespace Gerris.Engine;
 
@@ -164,6 +165,9 @@ public sealed class GerrisEngine : IDisposable
     /// <summary>The open workspace's command runner; created when the workspace opens and killed when it closes. Null with no workspace.</summary>
     public ExecutionService? Execution { get; private set; }
 
+    /// <summary>The open workspace's test runs, shared by the MCP tools and the desktop panel; created and disposed with <see cref="Execution"/>. Null with no workspace.</summary>
+    public TestRunService? TestRuns { get; private set; }
+
     /// <summary>The engine's debug sessions, shared by every workspace.</summary>
     public DebugSessionManager Debugging { get; }
 
@@ -282,12 +286,14 @@ public sealed class GerrisEngine : IDisposable
 
             _openRoot = null;
             Execution = null;
+            TestRuns = null;
             Breakpoints = null;
             return;
         }
 
         _openRoot = workspace.Root;
         Execution = workspace.Own(new ExecutionService(workspace.Root, IsTrusted));
+        TestRuns = workspace.Own(new TestRunService(Execution, workspace.Root));
         Breakpoints = new BreakpointStore(PathRules);
         workspace.Documents.Closed += closed =>
         {
