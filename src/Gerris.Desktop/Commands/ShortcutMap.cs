@@ -26,9 +26,23 @@ internal sealed class ShortcutMap
         map.Bind(Key.B, command, ShellWindow.ToggleExplorerCommand);
         map.Bind(Key.J, command, ShellWindow.ToggleBottomPanelCommand);
         map.Bind(Key.P, command | KeyModifiers.Shift, ShellWindow.CommandPaletteCommand);
+        map.Bind(Key.P, command, ShellWindow.QuickOpenCommand);
         map.Bind(Key.O, command, ShellWindow.OpenFileCommand);
         map.Bind(Key.S, command, ShellWindow.SaveFileCommand);
         map.Bind(Key.S, command | KeyModifiers.Shift, ShellWindow.SaveFileAsCommand);
+
+        // Back and forward are the platform's browser-style gestures, which the Command key is not used for.
+        if (OperatingSystem.IsMacOS())
+        {
+            map.Bind(Key.OemMinus, KeyModifiers.Control, ShellWindow.NavigateBackCommand);
+            map.Bind(Key.OemMinus, KeyModifiers.Control | KeyModifiers.Shift, ShellWindow.NavigateForwardCommand);
+        }
+        else
+        {
+            map.Bind(Key.Left, KeyModifiers.Alt, ShellWindow.NavigateBackCommand);
+            map.Bind(Key.Right, KeyModifiers.Alt, ShellWindow.NavigateForwardCommand);
+        }
+
         return map;
     }
 

@@ -155,6 +155,9 @@ internal sealed class EditorTabs : Decorator
     /// </summary>
     public Func<Document, Task<CloseDecision>> ConfirmClose { get; set; } = static _ => Task.FromResult(CloseDecision.Cancel);
 
+    /// <summary>Raised when the user picks another tab in the strip, before the editor switches away from the active one.</summary>
+    public event Action? UserActivating;
+
     /// <summary>The tabs in strip order.</summary>
     public IReadOnlyList<EditorTab> Tabs => _tabs;
 
@@ -372,8 +375,9 @@ internal sealed class EditorTabs : Decorator
     /// <summary>Pointer and keyboard selection in the strip activates the selected tab.</summary>
     private void OnStripSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_strip.SelectedItem is TabStripItem { Tag: EditorTab tab } && _tabs.Contains(tab))
+        if (_strip.SelectedItem is TabStripItem { Tag: EditorTab tab } && _tabs.Contains(tab) && !ReferenceEquals(tab, Active))
         {
+            UserActivating?.Invoke();
             Show(tab);
         }
     }

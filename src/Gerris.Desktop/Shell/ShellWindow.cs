@@ -14,6 +14,7 @@ using Gerris.Desktop.Commands;
 using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Terminals;
+using Gerris.Desktop.Navigation;
 using Gerris.Desktop.Session;
 using Gerris.Engine;
 
@@ -30,7 +31,10 @@ internal sealed class ShellWindow : Window
 {
     public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
+    public const string NavigateBackCommand = "gerris.view.navigate-back";
+    public const string NavigateForwardCommand = "gerris.view.navigate-forward";
     public const string CommandPaletteCommand = "gerris.view.command-palette";
+    public const string QuickOpenCommand = "gerris.file.quick-open";
     public const string OpenFileCommand = "gerris.file.open";
     public const string SaveFileCommand = "gerris.file.save";
     public const string SaveFileAsCommand = "gerris.file.save-as";
@@ -73,6 +77,8 @@ internal sealed class ShellWindow : Window
 
         ExplorerPane = Region("ExplorerPane", "EXPLORER", _workspaceLabel);
         Tabs = new EditorTabs(engine, Editor);
+        Navigation = new NavigationController(engine, Tabs, Editor);
+        QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
         Files = new FileCommands(engine, Tabs, Editor, dialogs ?? new WindowShellDialogs(this));
         Tabs.ConfirmClose = Files.ConfirmCloseAsync;
         DockPanel.SetDock(Tabs, Dock.Top);
@@ -115,6 +121,7 @@ internal sealed class ShellWindow : Window
         Place(layout, BottomPanel, column: 1, row: 1);
         Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 2);
         Place(layout, BottomSash, column: 1, row: 1);
+        layout.Children.Add(QuickOpen);
         Content = layout;
 
         Palette = new CommandPalette(engine, _shortcuts, Editor);
@@ -122,9 +129,12 @@ internal sealed class ShellWindow : Window
 
         // Tunnelled from the window: the shortcuts work wherever the focus is, the editor included.
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
-        RegisterViewCommand(ToggleExplorerCommand, "Toggle Explorer", ToggleExplorer);
-        RegisterViewCommand(ToggleBottomPanelCommand, "Toggle Panel", ToggleBottomPanel);
-        RegisterViewCommand(CommandPaletteCommand, "Show Command Palette", Palette.Toggle);
+        RegisterUiCommand(ToggleExplorerCommand, "Toggle Explorer", "View", () => Succeed(ToggleExplorer));
+        RegisterUiCommand(ToggleBottomPanelCommand, "Toggle Panel", "View", () => Succeed(ToggleBottomPanel));
+        RegisterUiCommand(NavigateBackCommand, "Navigate Back", "View", () => AsUnit(Navigation.Back()));
+        RegisterUiCommand(NavigateForwardCommand, "Navigate Forward", "View", () => AsUnit(Navigation.Forward()));
+        RegisterUiCommand(CommandPaletteCommand, "Show Command Palette", "View", () => Succeed(Palette.Toggle));
+        RegisterUiCommand(QuickOpenCommand, "Quick Open", "File", () => Succeed(QuickOpen.ShowPicker));
         RegisterFileCommand(OpenFileCommand, "Open File...", Files.OpenAsync);
         RegisterFileCommand(SaveFileCommand, "Save File", Files.SaveAsync);
         RegisterFileCommand(SaveFileAsCommand, "Save File As...", Files.SaveAsAsync);
@@ -139,6 +149,12 @@ internal sealed class ShellWindow : Window
 
     /// <summary>The tab strip above the editor; documents are opened into the editor through it.</summary>
     public EditorTabs Tabs { get; }
+
+    /// <summary>Records and restores the caret positions the back and forward commands move between.</summary>
+    public NavigationController Navigation { get; }
+
+    /// <summary>The quick file picker (Command+P).</summary>
+    public QuickOpenPopup QuickOpen { get; }
 
     /// <summary>Open, save, save-as and the close flows over <see cref="Tabs"/>.</summary>
     internal FileCommands Files { get; }
@@ -295,20 +311,24 @@ internal sealed class ShellWindow : Window
     /// Registers a view command in the engine's one command registry (shortcut mapping and the palette find it
     /// there). It is UI-only, so MCP never sees it, and it always runs on the UI thread.
     /// </summary>
-    private void RegisterViewCommand(string id, string title, Action run) =>
-        _engine.Commands.Register(new CommandDescriptor(id, title, "View", UiOnly: true), (_, _, _) =>
+    private void RegisterUiCommand(string id, string title, string category, Func<OperationResult<Unit>> run) =>
+        _engine.Commands.Register(new CommandDescriptor(id, title, category, UiOnly: true), async (_, _, _) =>
         {
-            if (Dispatcher.UIThread.CheckAccess())
-            {
-                run();
-            }
-            else
-            {
-                Dispatcher.UIThread.Post(run);
-            }
-
-            return ValueTask.FromResult(OperationResult.Success<JsonElement?>(null));
+            // The result goes back to whoever invoked the command, failures included.
+            var result = Dispatcher.UIThread.CheckAccess() ? run() : await Dispatcher.UIThread.InvokeAsync(run);
+            return result.IsSuccess
+                ? OperationResult.Success<JsonElement?>(null)
+                : OperationResult<JsonElement?>.Failure(result.Error);
         });
+
+    private static OperationResult<Unit> Succeed(Action run)
+    {
+        run();
+        return OperationResult.Success();
+    }
+
+    private static OperationResult<Unit> AsUnit<T>(OperationResult<T> result) =>
+        result.IsSuccess ? OperationResult.Success() : OperationResult<Unit>.Failure(result.Error);
 
     /// <summary>
     /// Registers a file command in the engine's registry. It is UI-only (it opens dialogs) and runs on the UI thread,
