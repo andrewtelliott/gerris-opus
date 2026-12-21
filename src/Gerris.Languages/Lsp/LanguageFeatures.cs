@@ -38,6 +38,46 @@ public sealed record CompletionEntry(string Label, string? Detail, string Insert
 /// <summary>The result of applying a completion: the caret and the snippet placeholders in the new text.</summary>
 public sealed record AppliedCompletion(long Version, int CaretOffset, IReadOnlyList<TextRange> Placeholders);
 
+/// <summary>The location requests a caller can make at a caret: definition, declaration, implementation, type definition and references.</summary>
+public enum NavigationKind
+{
+    Definition,
+    Declaration,
+    Implementation,
+    TypeDefinition,
+    References,
+}
+
+/// <summary>
+/// A zero-based line and a zero-based UTF-16 column, the unit the edit tools use, and the UTF-16 <see cref="Offset"/> from
+/// the start of the document when it is known. <see cref="CharacterUnknown"/> is set when the position's column could not be
+/// converted (the file was unreadable): the line is then exact, the character is 0 and the offset is null.
+/// </summary>
+public readonly record struct SourcePosition(int Line, int Character, int? Offset = null, bool CharacterUnknown = false);
+
+/// <summary>
+/// A location a server reported. <see cref="Path"/> is the path relative to the workspace root when the target is a file
+/// inside it; <see cref="Uri"/> always carries the server's URI. <see cref="IsExternal"/> is true when the target is outside
+/// the workspace (a non-file URI or a file elsewhere): it is reported, never opened.
+/// </summary>
+public sealed record NavigationLocation(string Uri, string? Path, bool IsExternal, SourcePosition Start, SourcePosition End);
+
+/// <summary>The locations of one request, at the document's <see cref="Version"/>. <see cref="DroppedItems"/> counts entries the server sent that could not be read.</summary>
+public sealed record NavigationList(long Version, IReadOnlyList<NavigationLocation> Locations, int DroppedItems);
+
+/// <summary>
+/// One symbol of a symbol request. <see cref="Path"/> is the workspace-relative file for a symbol inside the root, null
+/// otherwise; <see cref="IsExternal"/> is set when the location is outside the root or cannot be located. <see cref="Start"/>
+/// and <see cref="End"/> are the raw LSP range, null when the server's form carries none.
+/// </summary>
+public sealed record SymbolItem(string Name, int Kind, string? ContainerName, string? Path, bool IsExternal, int Depth, SourcePosition? Start, SourcePosition? End);
+
+/// <summary>The symbols of one request, at the document's <see cref="Version"/>. <see cref="DroppedItems"/> counts entries the server sent that could not be read.</summary>
+public sealed record SymbolList(long Version, IReadOnlyList<SymbolItem> Items, int DroppedItems);
+
+/// <summary>A diagnostic the server published for a document. <see cref="Start"/> and <see cref="End"/> are UTF-16 positions.</summary>
+public sealed record ServerDiagnostic(DiagnosticSeverity Severity, string Message, string? Code, string? Source, SourcePosition Start, SourcePosition End);
+
 /// <summary>
 /// A completion list for the document version it was parsed for. <see cref="Entries"/>[i] is the item that
 /// <see cref="LanguageFeatures.ApplyCompletion"/> applies for index i. It applies only while the document is still at
@@ -124,6 +164,160 @@ public static class LanguageFeatures
 
         var hover = await HoverFeature.RequestAsync(client.Value!, document, path, offset, cancellationToken).ConfigureAwait(false);
         return hover.IsSuccess ? OperationResult<HoverInfo?>.Success(HoverOf(document.Version.Value, hover.Value!)) : hover.Error!;
+    }
+
+    /// <summary>
+    /// Requests the locations of <paramref name="kind"/> at <paramref name="offset"/> from a running session, at the document's
+    /// current version. <paramref name="root"/> decides which targets are inside the workspace. An unsupported request fails
+    /// with the provider's error, so a caller can tell "no result" from "server does not do this".
+    /// </summary>
+    public static async Task<OperationResult<NavigationList>> LocateAsync(LanguageServerSession session, Document document, AbsolutePath path, int offset, NavigationKind kind, WorkspaceRoot root, bool includeDeclaration = false, Func<AbsolutePath, TextSnapshot?>? openSnapshot = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(root);
+        var client = await session.ReadyAsync(document, path, cancellationToken).ConfigureAwait(false);
+        if (!client.IsSuccess)
+        {
+            return client.Error!;
+        }
+
+        var locations = await LocationFeature.RequestAsync(client.Value!, document, path, offset, ToLocationKind(kind), root, includeDeclaration, cancellationToken).ConfigureAwait(false);
+        if (!locations.IsSuccess)
+        {
+            return locations.Error!;
+        }
+
+        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16, openSnapshot);
+        var items = new List<NavigationLocation>(locations.Value!.Items.Count);
+        foreach (var item in locations.Value.Items)
+        {
+            items.Add(NavigationOf(item, root, positions));
+        }
+
+        return OperationResult<NavigationList>.Success(new NavigationList(document.Version.Value, items, locations.Value.DroppedItems));
+    }
+
+    private static LocationKind ToLocationKind(NavigationKind kind) => kind switch
+    {
+        NavigationKind.Definition => LocationKind.Definition,
+        NavigationKind.Declaration => LocationKind.Declaration,
+        NavigationKind.Implementation => LocationKind.Implementation,
+        NavigationKind.TypeDefinition => LocationKind.TypeDefinition,
+        _ => LocationKind.References,
+    };
+
+    private static NavigationLocation NavigationOf(FeatureLocation item, WorkspaceRoot root, UnitPositions positions)
+    {
+        var location = item.Location;
+        string? relative = null;
+        if (!item.IsExternal && location.Target.FilePath is { } file && file.TryGetRelativeTo(root.Path, root.Rules, out var inside))
+        {
+            relative = inside.Value;
+        }
+
+        var (start, end) = positions.Range(location.Target.FilePath, location.Range);
+        return new NavigationLocation(location.Target.Uri.ToString(), relative, item.IsExternal, start, end);
+    }
+
+    /// <summary>Requests the symbols of a document from a running session at the document's current version.</summary>
+    public static async Task<OperationResult<SymbolList>> DocumentSymbolsAsync(LanguageServerSession session, Document document, AbsolutePath path, WorkspaceRoot root, Func<AbsolutePath, TextSnapshot?>? openSnapshot = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(root);
+        var client = await session.ReadyAsync(document, path, cancellationToken).ConfigureAwait(false);
+        if (!client.IsSuccess)
+        {
+            return client.Error!;
+        }
+
+        var set = await SymbolFeature.DocumentSymbolsAsync(client.Value!, document, path, root, cancellationToken).ConfigureAwait(false);
+        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16, openSnapshot);
+        return set.IsSuccess ? OperationResult<SymbolList>.Success(SymbolListOf(set.Value!, document.Version.Value, root, path, positions)) : set.Error!;
+    }
+
+    /// <summary>
+    /// Searches the workspace symbols of a running session for <paramref name="query"/>, at the document's current
+    /// version. The session is the one that serves <paramref name="document"/>; a query over <see cref="SymbolFeature.MaxQueryLength"/> fails before anything is sent.
+    /// </summary>
+    public static async Task<OperationResult<SymbolList>> WorkspaceSymbolsAsync(LanguageServerSession session, Document document, AbsolutePath path, WorkspaceRoot root, string query, Func<AbsolutePath, TextSnapshot?>? openSnapshot = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(root);
+        var client = await session.ReadyAsync(document, path, cancellationToken).ConfigureAwait(false);
+        if (!client.IsSuccess)
+        {
+            return client.Error!;
+        }
+
+        var set = await SymbolFeature.WorkspaceSymbolsAsync(client.Value!, root, query, cancellationToken).ConfigureAwait(false);
+        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16, openSnapshot);
+        return set.IsSuccess ? OperationResult<SymbolList>.Success(SymbolListOf(set.Value!, document.Version.Value, root, null, positions)) : set.Error!;
+    }
+
+    /// <summary>
+    /// The diagnostics the server last published for <paramref name="path"/>, with positions in UTF-16 columns of the
+    /// document's current text. Empty without a running server: nothing is published before one starts, so this never starts one.
+    /// </summary>
+    public static async Task<OperationResult<IReadOnlyList<ServerDiagnostic>>> DiagnosticsAsync(LanguageServerSession session, Document document, AbsolutePath path, Func<AbsolutePath, TextSnapshot?>? openSnapshot = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(document);
+        if (!session.IsRunning)
+        {
+            return OperationResult<IReadOnlyList<ServerDiagnostic>>.Success([]);
+        }
+
+        var client = await session.ReadyAsync(document, path, cancellationToken).ConfigureAwait(false);
+        if (!client.IsSuccess)
+        {
+            return client.Error!;
+        }
+
+        var published = session.DiagnosticsFor(path);
+        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16, openSnapshot);
+        var items = new List<ServerDiagnostic>(published.Count);
+        foreach (var diagnostic in published)
+        {
+            var (start, end) = positions.Range(path, diagnostic.Range);
+            items.Add(new ServerDiagnostic(ToSeverity(diagnostic.Severity), diagnostic.Message, diagnostic.Code, diagnostic.Source, start, end));
+        }
+
+        return OperationResult<IReadOnlyList<ServerDiagnostic>>.Success(items);
+    }
+
+    private static SymbolList SymbolListOf(SymbolSet set, long version, WorkspaceRoot root, AbsolutePath? documentPath, UnitPositions positions)
+    {
+        var items = new List<SymbolItem>(set.Items.Count);
+        foreach (var entry in set.Items)
+        {
+            items.Add(SymbolOf(entry, root, documentPath, positions));
+        }
+
+        return new SymbolList(version, items, set.DroppedItems);
+    }
+
+    private static SymbolItem SymbolOf(SymbolEntry entry, WorkspaceRoot root, AbsolutePath? documentPath, UnitPositions positions)
+    {
+        var file = entry.Document?.FilePath ?? documentPath;
+        string? relative = null;
+        if (!entry.IsExternal && file is { } inside && inside.TryGetRelativeTo(root.Path, root.Rules, out var path))
+        {
+            relative = path.Value;
+        }
+
+        SourcePosition? start = null;
+        SourcePosition? end = null;
+        if (entry.Range is { } range)
+        {
+            var (from, to) = positions.Range(file, range);
+            start = from;
+            end = to;
+        }
+
+        return new SymbolItem(entry.Name, entry.Kind, entry.ContainerName, relative, entry.IsExternal, entry.Depth, start, end);
     }
 
     /// <summary>Requests signature help from a running session at the document's current version.</summary>

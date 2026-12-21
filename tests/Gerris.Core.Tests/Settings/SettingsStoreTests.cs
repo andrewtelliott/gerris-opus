@@ -49,6 +49,15 @@ public sealed class SettingsStoreTests
     }
 
     [TestMethod]
+    public void Load_LanguageServerIdleTimeout_ReadsMinutesAndZeroMeansNever()
+    {
+        var load = LoadText("""{ "languageServer": { "idleTimeoutMinutes": 0 } }""");
+
+        Assert.AreEqual(0, load.Settings.LanguageServerIdleTimeoutMinutes);
+        Assert.IsEmpty(load.Diagnostics);
+    }
+
+    [TestMethod]
     public void Load_InvalidValues_AreReplacedByDefaultsWhileValidOnesSurvive()
     {
         var load = LoadText("""
@@ -76,6 +85,10 @@ public sealed class SettingsStoreTests
     [DataRow("""{"fontSize": 72.5}""", "fontSize", DisplayName = "font size above the range")]
     [DataRow("""{"fontSize": 1e999}""", "fontSize", DisplayName = "font size overflowing a double")]
     [DataRow("""{"fontSize": "12"}""", "fontSize", DisplayName = "font size as a string")]
+    [DataRow("""{"languageServer": {"idleTimeoutMinutes": -1}}""", "languageServer.idleTimeoutMinutes", DisplayName = "idle timeout below zero")]
+    [DataRow("""{"languageServer": {"idleTimeoutMinutes": 1441}}""", "languageServer.idleTimeoutMinutes", DisplayName = "idle timeout above one day")]
+    [DataRow("""{"languageServer": {"idleTimeoutMinutes": 1.5}}""", "languageServer.idleTimeoutMinutes", DisplayName = "idle timeout fractional")]
+    [DataRow("""{"languageServer": 5}""", "languageServer", DisplayName = "language server section not an object")]
     [DataRow("""{"fontSize": null}""", "fontSize", DisplayName = "font size null")]
     [DataRow("""{"fontFamily": 12}""", "fontFamily", DisplayName = "font family as a number")]
     [DataRow("""{"fontFamily": "  "}""", "fontFamily", DisplayName = "blank font family")]

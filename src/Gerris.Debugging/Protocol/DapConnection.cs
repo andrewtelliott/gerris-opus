@@ -40,6 +40,7 @@ internal sealed class DapConnection : IAsyncDisposable
     private readonly ArrayBufferWriter<byte> _sendBuffer = new(512);
     private readonly Utf8JsonWriter _sendJson;
     private readonly Dictionary<int, PendingRequest> _pending = [];
+    private readonly Func<RunInTerminalRequest, OperationResult<int>>? _runInTerminal;
     private OperationError? _closeReason;
     private Task _loop = Task.CompletedTask;
     private int _seq;
@@ -50,9 +51,11 @@ internal sealed class DapConnection : IAsyncDisposable
         Action<DapEvent> onEvent,
         Action<OperationError> onClosed,
         TimeProvider? time = null,
-        FramingLimits? limits = null)
+        FramingLimits? limits = null,
+        Func<RunInTerminalRequest, OperationResult<int>>? runInTerminal = null)
     {
         _reader = new FramedMessageReader(input, limits);
+        _runInTerminal = runInTerminal;
         _writer = new FramedMessageWriter(output);
         _onEvent = onEvent;
         _onClosed = onClosed;
@@ -297,8 +300,14 @@ internal sealed class DapConnection : IAsyncDisposable
                     return "A request must have 'seq' and 'command'.";
                 }
 
-                // Reverse requests (runInTerminal, startDebugging) are only allowed when the client announced
-                // support in `initialize`, which this client does not; answer so the adapter is not left waiting.
+                if (command == "runInTerminal" && _runInTerminal is not null)
+                {
+                    AnswerRunInTerminal(reverseSeq, arguments);
+                    return null;
+                }
+
+                // Reverse requests (runInTerminal without a handler, startDebugging) are answered as unsupported so
+                // the adapter is not left waiting; the client announces only the reverse requests it handles.
                 _ = SendAsync(null, json =>
                 {
                     json.WriteString("type", "response");
@@ -325,6 +334,101 @@ internal sealed class DapConnection : IAsyncDisposable
                 return null;
         }
     }
+
+    /// <summary>
+    /// Answers a <c>runInTerminal</c> reverse request through the injected handler. A malformed request or a refusal is
+    /// a DAP error response; the connection keeps running.
+    /// </summary>
+    private void AnswerRunInTerminal(int requestSeq, JsonElement arguments)
+    {
+        var parsed = ParseRunInTerminal(arguments);
+        var launched = parsed.IsSuccess ? _runInTerminal!(parsed.Value) : OperationResult<int>.Failure(parsed.Error);
+        _ = SendAsync(null, json =>
+        {
+            json.WriteString("type", "response");
+            json.WriteNumber("request_seq", requestSeq);
+            json.WriteBoolean("success", launched.IsSuccess);
+            json.WriteString("command", "runInTerminal");
+            if (launched.IsSuccess)
+            {
+                json.WriteStartObject("body");
+                json.WriteNumber("processId", launched.Value);
+                json.WriteEndObject();
+                return;
+            }
+
+            json.WriteString("message", launched.Error.Code);
+            json.WriteStartObject("body");
+            json.WriteStartObject("error");
+            json.WriteNumber("id", 1);
+            json.WriteString("format", "runInTerminal refused: {reason}");
+            json.WriteStartObject("variables");
+            json.WriteString("reason", launched.Error.Message);
+            json.WriteEndObject();
+            json.WriteEndObject();
+            json.WriteEndObject();
+        });
+    }
+
+    private const int MaxRunInTerminalItems = 512;
+
+    /// <summary>Parses a <c>runInTerminal</c> request's arguments; the argv vector and environment are bounded.</summary>
+    private static OperationResult<RunInTerminalRequest> ParseRunInTerminal(JsonElement arguments)
+    {
+        if (arguments.ValueKind != JsonValueKind.Object)
+        {
+            return InvalidRunInTerminal("arguments must be an object.");
+        }
+
+        if (!arguments.TryGetProperty("cwd", out var cwd) || cwd.ValueKind != JsonValueKind.String)
+        {
+            return InvalidRunInTerminal("cwd must be a string.");
+        }
+
+        if (!arguments.TryGetProperty("args", out var args) || args.ValueKind != JsonValueKind.Array
+            || args.GetArrayLength() is 0 or > MaxRunInTerminalItems)
+        {
+            return InvalidRunInTerminal("args must be a non-empty array of strings.");
+        }
+
+        var argv = new List<string>(args.GetArrayLength());
+        foreach (var element in args.EnumerateArray())
+        {
+            if (element.ValueKind != JsonValueKind.String)
+            {
+                return InvalidRunInTerminal("args must be a non-empty array of strings.");
+            }
+
+            argv.Add(element.GetString()!);
+        }
+
+        var environment = new Dictionary<string, string?>();
+        if (arguments.TryGetProperty("env", out var env))
+        {
+            if (env.ValueKind != JsonValueKind.Object || env.EnumerateObject().Count() > MaxRunInTerminalItems)
+            {
+                return InvalidRunInTerminal("env must be an object of strings or nulls.");
+            }
+
+            foreach (var entry in env.EnumerateObject())
+            {
+                if (entry.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+                {
+                    return InvalidRunInTerminal("env must be an object of strings or nulls.");
+                }
+
+                environment[entry.Name] = entry.Value.ValueKind == JsonValueKind.Null ? null : entry.Value.GetString();
+            }
+        }
+
+        var title = arguments.TryGetProperty("title", out var titleElement) && titleElement.ValueKind == JsonValueKind.String
+            ? titleElement.GetString()
+            : null;
+        return OperationResult.Success(new RunInTerminalRequest(cwd.GetString()!, argv, environment, title));
+    }
+
+    private static OperationResult<RunInTerminalRequest> InvalidRunInTerminal(string message) =>
+        OperationResult<RunInTerminalRequest>.Failure(ErrorCodes.InvalidArgument, $"Invalid runInTerminal request: {message}");
 
     /// <summary>
     /// Writes one client message. The sequence number is assigned and the message written under one gate, so

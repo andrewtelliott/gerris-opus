@@ -6,6 +6,7 @@ using Gerris.Core.Workspaces;
 using Gerris.Desktop.Shell;
 using Gerris.TestKit;
 using Gerris.Tools.Execution;
+using Gerris.Tools.Testing;
 
 namespace Gerris.Desktop.Tests;
 
@@ -54,8 +55,10 @@ public sealed class ShellWindowTests
             var app = (App)Application.Current!;
             using var engine = app.Engine;
             var services = engine.DescribeServices().ToList();
+            var commandsBeforeLaunch = engine.Commands.List().Select(command => command.Id).ToList();
 
             var shell = Launch(app);
+            var commandsAfterLaunch = engine.Commands.List().Select(command => command.Id).ToList();
             Assert.IsNull(engine.Workspaces.Current, "launching the shell must not open a workspace on its own");
 
             var workspace = engine.Workspaces.Open(temp.Root).Value;
@@ -64,15 +67,17 @@ public sealed class ShellWindowTests
             // Everything a workspace activates (watchers, provider processes, indexes) is handed to Workspace.Own:
             // an empty workspace holds its file watcher, the monitor listening to it and the idle command runner.
             CollectionAssert.AreEquivalent(
-                new[] { typeof(WorkspaceWatcher), typeof(ExternalChangeMonitor), typeof(ExecutionService) },
+                new[] { typeof(WorkspaceWatcher), typeof(ExternalChangeMonitor), typeof(ExecutionService), typeof(TestRunService) },
                 workspace.OwnedResourceTypes.ToList());
             Assert.IsEmpty(engine.Execution!.List(), "no command was run");
             Assert.IsNull(engine.Debugging.Active, "no debug session was started");
             Assert.IsEmpty(engine.Terminals.List(), "no shell was started");
             Assert.IsEmpty(workspace.Documents.OpenDocuments);
-            Assert.IsTrue(engine.Commands.List().All(command => command.UiOnly), "the shell registers its own view commands only");
+            Assert.IsTrue(
+                commandsAfterLaunch.Except(commandsBeforeLaunch).All(id => engine.Commands.Find(id)!.UiOnly || id.StartsWith("gerris.build.", StringComparison.Ordinal) || id.StartsWith("gerris.test.", StringComparison.Ordinal)),
+                "the shell registers its view commands plus the build and test commands only");
             Assert.AreEqual(0, engine.Events.Latest, "nothing was published: no provider started, stopped or failed");
-            var perWorkspace = new[] { nameof(engine.Execution), nameof(engine.Breakpoints) };
+            var perWorkspace = new[] { nameof(engine.Execution), nameof(engine.TestRuns), nameof(engine.Breakpoints) };
             CollectionAssert.AreEqual(
                 services,
                 engine.DescribeServices().Where(service => !perWorkspace.Contains(service.Name)).ToList(),

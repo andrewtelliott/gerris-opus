@@ -40,10 +40,14 @@ internal static class ConfigurationTools
     /// The command context for one session: a scope is allowed exactly when the session was granted it. Unknown scope
     /// names are denied.
     /// </summary>
-    internal static CommandContext CommandContextFor(McpSession session) =>
-        new("mcp", scope => Grants(session.Scopes, scope));
+        internal static CommandContext CommandContextFor(McpSession session) =>
+        new("mcp", scope => GrantsScope(session.Scopes, scope));
 
-    private static bool Grants(McpScopes granted, string scope) =>
+    /// <summary>Whether <paramref name="granted"/> covers every scope of a command; no scopes means none is needed.</summary>
+    private static bool Grants(McpScopes granted, IReadOnlyList<string>? scopes) =>
+        scopes is null || scopes.All(scope => GrantsScope(granted, scope));
+
+    private static bool GrantsScope(McpScopes granted, string scope) =>
         Enum.TryParse(scope, out McpScopes required)
         && required is McpScopes.Read or McpScopes.Edit or McpScopes.Debug or McpScopes.Execute or McpScopes.Configure
         && granted.HasFlag(required);
@@ -57,8 +61,8 @@ internal static class ConfigurationTools
         }
 
         var visible = call.Session.Engine.Commands.List()
-            .Where(command => !command.UiOnly && (command.RequiredScope is null || Grants(call.Session.Scopes, command.RequiredScope)))
-            .Select(command => new CommandInfo(command.Id, command.Title, command.Category, command.RequiredScope))
+            .Where(command => !command.UiOnly && Grants(call.Session.Scopes, command.RequiredScopes))
+            .Select(command => new CommandInfo(command.Id, command.Title, command.Category, command.RequiredScopes))
             .ToList();
         var page = McpPaging.Items(visible, "commands", args.Value.Cursor, ConfigurationToolsJson.Default.CommandInfo);
         return page.IsSuccess
@@ -75,12 +79,12 @@ internal static class ConfigurationTools
         }
 
         var command = call.Session.Engine.Commands.Find(args.Value.CommandId);
-        if (command is null || command.UiOnly || (command.RequiredScope is { } scope && !Grants(call.Session.Scopes, scope)))
+        if (command is null || command.UiOnly || !Grants(call.Session.Scopes, command.RequiredScopes))
         {
             return McpResults.From(OperationResult<CommandInfo>.Failure(ErrorCodes.NotFound, $"No command named '{args.Value.CommandId}'."), ConfigurationToolsJson.Default.CommandInfo);
         }
 
-        return McpResults.Success(new CommandInfo(command.Id, command.Title, command.Category, command.RequiredScope), ConfigurationToolsJson.Default.CommandInfo);
+        return McpResults.Success(new CommandInfo(command.Id, command.Title, command.Category, command.RequiredScopes), ConfigurationToolsJson.Default.CommandInfo);
     }
 
     private static async ValueTask<CallToolResult> ExecuteCommand(McpToolCall call, CancellationToken cancellationToken)
@@ -201,7 +205,7 @@ internal static class ConfigurationTools
 }
 
 /// <summary>A command as MCP shows it: its id, title, category and the scope it needs (null when none).</summary>
-internal sealed record CommandInfo(string Id, string Title, string Category, string? RequiredScope);
+internal sealed record CommandInfo(string Id, string Title, string Category, IReadOnlyList<string>? RequiredScopes);
 
 /// <summary>The outcome of <c>execute_command</c>: the command's JSON result, or null when it returned none.</summary>
 /// <param name="Result">The command's result, bounded to <see cref="McpPaging.MaxPageBytes"/>.</param>

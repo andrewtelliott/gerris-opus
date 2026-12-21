@@ -441,6 +441,84 @@ public sealed class DapConnectionTests
         Assert.AreEqual("handler_failed", result.Error.Details!["cause"]);
     }
 
+    [TestMethod]
+    public async Task ReverseRequest_RunInTerminalAccepted_RepliesWithProcessIdAndTheParsedRequest()
+    {
+        var adapter = new FakeDebugAdapter();
+        RunInTerminalRequest? received = null;
+        await using var connection = ConnectWithRunInTerminal(adapter, request =>
+        {
+            received = request;
+            return OperationResult.Success(4242);
+        });
+
+        await adapter.SendRawAsync("""{"seq":7,"type":"request","command":"runInTerminal","arguments":{"cwd":"/work","args":["/usr/bin/python3","app.py"],"env":{"KEEP":"1","DROP":null},"title":"App"}}""");
+        using var answer = JsonDocument.Parse((await adapter.ReceiveRawAsync())!);
+
+        var root = answer.RootElement;
+        Assert.IsTrue(root.GetProperty("success").GetBoolean());
+        Assert.AreEqual(7, root.GetProperty("request_seq").GetInt32());
+        Assert.AreEqual(4242, root.GetProperty("body").GetProperty("processId").GetInt32());
+        Assert.IsNotNull(received);
+        CollectionAssert.AreEqual(new[] { "/usr/bin/python3", "app.py" }, received.Arguments.ToArray());
+        Assert.AreEqual("/work", received.Cwd);
+        Assert.AreEqual("App", received.Title);
+        Assert.AreEqual("1", received.Environment["KEEP"]);
+        Assert.IsTrue(received.Environment.ContainsKey("DROP"));
+        Assert.IsNull(received.Environment["DROP"]);
+    }
+
+    [TestMethod]
+    public async Task ReverseRequest_RunInTerminalRefused_RepliesWithDapErrorAndKeepsTheSession()
+    {
+        var adapter = new FakeDebugAdapter();
+        await using var connection = ConnectWithRunInTerminal(adapter, _ => OperationResult<int>.Failure(ErrorCodes.OutsideWorkspace, "outside"));
+
+        await adapter.SendRawAsync("""{"seq":8,"type":"request","command":"runInTerminal","arguments":{"cwd":"/etc","args":["sh"]}}""");
+        using var refused = JsonDocument.Parse((await adapter.ReceiveRawAsync())!);
+
+        var root = refused.RootElement;
+        Assert.IsFalse(root.GetProperty("success").GetBoolean());
+        Assert.AreEqual("outside_workspace", root.GetProperty("message").GetString());
+        var error = root.GetProperty("body").GetProperty("error");
+        Assert.AreEqual("runInTerminal refused: {reason}", error.GetProperty("format").GetString());
+        Assert.AreEqual("outside", error.GetProperty("variables").GetProperty("reason").GetString());
+
+        var following = connection.RequestAsync("threads");
+        var request = await adapter.ReceiveAsync("threads");
+        await adapter.RespondAsync(request, """{"threads":[]}""");
+        var result = await following.WaitAsync(Patience);
+        Assert.IsTrue(result.IsSuccess, "The connection must keep answering requests after a refusal.");
+    }
+
+    [TestMethod]
+    public async Task ReverseRequest_RunInTerminalWithoutProgram_RepliesInvalidAndNeverCallsTheHandler()
+    {
+        var adapter = new FakeDebugAdapter();
+        var calls = 0;
+        await using var connection = ConnectWithRunInTerminal(adapter, _ =>
+        {
+            calls++;
+            return OperationResult.Success(1);
+        });
+
+        await adapter.SendRawAsync("""{"seq":9,"type":"request","command":"runInTerminal","arguments":{"cwd":"/work","args":[]}}""");
+        using var answer = JsonDocument.Parse((await adapter.ReceiveRawAsync())!);
+
+        Assert.IsFalse(answer.RootElement.GetProperty("success").GetBoolean());
+        Assert.AreEqual("invalid_argument", answer.RootElement.GetProperty("message").GetString());
+        Assert.AreEqual(0, calls);
+    }
+
+    private static DapConnection ConnectWithRunInTerminal(
+        FakeDebugAdapter adapter,
+        Func<RunInTerminalRequest, OperationResult<int>> runInTerminal)
+    {
+        var connection = new DapConnection(adapter.ClientInput, adapter.ClientOutput, _ => { }, _ => { }, runInTerminal: runInTerminal);
+        connection.Start();
+        return connection;
+    }
+
     private static DapConnection Connect(
         FakeDebugAdapter adapter,
         Action<DapEvent>? onEvent = null,

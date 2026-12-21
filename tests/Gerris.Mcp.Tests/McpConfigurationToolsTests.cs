@@ -34,6 +34,24 @@ public sealed class McpConfigurationToolsTests
     }
 
     [TestMethod]
+    public async Task ListCommands_ProgrammerCallerWithoutDebugScope_HidesCommandNeedingDebugAndExecute()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        var registered = engine.Commands.Register(new CommandDescriptor("test.start", "Start", "Test", ["Debug", "Execute"]), (_, _, _) => ValueTask.FromResult(OperationResult.Success<JsonElement?>(null)));
+        Assert.IsTrue(registered.IsSuccess);
+        await using var client = await ConnectAsync(engine, temp, McpProfile.Programmer, cts.Token);
+
+        var ids = Items(Structured(await client.CallToolAsync("list_commands", null, cancellationToken: cts.Token)), "items")
+            .Select(item => item.GetProperty("id").GetString()!)
+            .Where(id => id.StartsWith("test.", StringComparison.Ordinal))
+            .ToArray();
+
+        CollectionAssert.AreEqual(Array.Empty<string>(), ids);
+    }
+
+    [TestMethod]
     public async Task ExecuteCommand_ProgrammerRunsEditScopedCommand_HandlerRunsAndResultIsReturned()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -227,6 +245,24 @@ public sealed class McpConfigurationToolsTests
     }
 
     [TestMethod]
+    public async Task SetSetting_UnknownName_ReturnsInvalidArgumentAndWritesNothing()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        using var data = TempWorkspace.Create();
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DataDirectory: data.Root));
+        await using var client = await ConnectAsync(engine, temp, McpProfile.Full, cts.Token);
+
+        var result = await client.CallToolAsync(
+            "set_setting",
+            new Dictionary<string, object?> { ["name"] = "fontSizes", ["value"] = 12 },
+            cancellationToken: cts.Token);
+
+        Assert.AreEqual(ErrorCodes.InvalidArgument, McpTestHost.CodeOf(result));
+        Assert.IsFalse(File.Exists(engine.Settings!.FilePath));
+    }
+
+    [TestMethod]
     public async Task SetSetting_SecretName_ReturnsInvalidArgumentAndWritesNothing()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -286,9 +322,9 @@ public sealed class McpConfigurationToolsTests
         Assert.AreEqual(ErrorCodes.NotFound, McpTestHost.CodeOf(result));
     }
 
-    private static void Register(GerrisEngine engine, string id, List<string> runs, string? scope = null, bool uiOnly = false, string title = "Title", JsonElement? result = null)
+    private static void Register(GerrisEngine engine, string id, List<string> runs, string scope = "Read", bool uiOnly = false, string title = "Title", JsonElement? result = null)
     {
-        var descriptor = new CommandDescriptor(id, title, "Test", scope, uiOnly);
+        var descriptor = new CommandDescriptor(id, title, "Test", scope is null ? null : [scope], uiOnly);
         var registered = engine.Commands.Register(descriptor, (_, _, _) =>
         {
             runs.Add(id);

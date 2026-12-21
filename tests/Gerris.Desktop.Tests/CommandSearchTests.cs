@@ -19,7 +19,7 @@ public sealed class CommandSearchTests
     }
 
     private static void Register(CommandRegistry registry, string id, string title, string category) =>
-        registry.Register(new CommandDescriptor(id, title, category), (_, _, _) => ValueTask.FromResult(OperationResult<JsonElement?>.Success(null)));
+        registry.Register(new CommandDescriptor(id, title, category, ["Read"]), (_, _, _) => ValueTask.FromResult(OperationResult<JsonElement?>.Success(null)));
 
     [TestMethod]
     public void Find_TitleWord_FindsRegisteredCommand()

@@ -146,7 +146,7 @@ internal static class TestTools
 
     private static CallToolResult RunAll(McpToolCall call) =>
         call.WithWorkspace(TestToolsJsonContext.Default.RunTestsArgs, (args, workspace) =>
-            StartRun(call.Session, workspace, args.ProfileId, filter: null, args.NoBuild ?? false));
+            StartRun(call.Session, workspace, args.ProfileId, filter: null, args.NoBuild ?? false, "run_tests"));
 
     private static ValueTask<CallToolResult> RunOne(McpToolCall call, CancellationToken cancellationToken) =>
         call.WithWorkspaceAsync(
@@ -186,7 +186,7 @@ internal static class TestTools
 
         var match = ResolveTest(listed.Value, name);
         return match.IsSuccess
-            ? StartTestRun(session, service.Value, profile.Value, match.Value.Name, match.Value.FullyQualified, args.NoBuild ?? false)
+            ? StartTestRun(session, profile.Value, match.Value.Name, match.Value.FullyQualified, args.NoBuild ?? false, "run_test")
             : McpResults.Failure(match.Error);
     }
 
@@ -249,7 +249,7 @@ internal static class TestTools
             {
                 var snapshot = run.Snapshot();
                 var version = $"{snapshot.Status}:{snapshot.Cases.Count}:{snapshot.Passed}:{snapshot.Failed}:{snapshot.Skipped}";
-                var cases = snapshot.Cases.Select(c => new TestCase(c.Name, c.Outcome.ToString().ToLowerInvariant(), c.FailureMessage)).ToList();
+                var cases = snapshot.Cases.Select(c => new TestCase(c.Name, c.Outcome.ToString().ToLowerInvariant(), c.FailureMessage, c.File, c.Line)).ToList();
                 var page = McpPaging.Items(cases, version, args.Cursor, TestToolsJsonContext.Default.TestCase);
                 return McpResults.From(page, TestToolsJsonContext.Default.McpPageTestCase);
             }));
@@ -273,42 +273,36 @@ internal static class TestTools
                     : McpResults.Failure(service.Error);
             }));
 
-    private static CallToolResult StartRun(McpSession session, Workspace workspace, string profileId, string? filter, bool noBuild)
+    private static CallToolResult StartRun(McpSession session, Workspace workspace, string profileId, string? filter, bool noBuild, string tool)
     {
-        var profile = SelectProfile(workspace, profileId);
-        if (!profile.IsSuccess)
-        {
-            return McpResults.Failure(profile.Error);
-        }
-
-        var service = ExecutionOf(session);
-        if (!service.IsSuccess)
-        {
-            return McpResults.Failure(service.Error);
-        }
-
-        return StartTestRun(session, service.Value, profile.Value, filter, fullyQualified: false, noBuild);
+        var runs = TestRunsOf(session);
+        return runs.IsSuccess
+            ? Register(session, runs.Value.Start(workspace.Root, workspace.Exclusions, profileId, filter, fullyQualified: false, noBuild), tool)
+            : McpResults.Failure(runs.Error);
     }
 
-    /// <summary>Starts a run in a fresh results directory, which the run owns until it leaves the session (<see cref="OwnedTestRun"/>).</summary>
-    private static CallToolResult StartTestRun(McpSession session, ExecutionService service, TestRunnerProfile profile, string? filter, bool fullyQualified, bool noBuild)
+    /// <summary>Starts a run of the selected profile through the engine's test runs; the session owns it under the returned id.</summary>
+    private static CallToolResult StartTestRun(McpSession session, TestRunnerProfile profile, string? filter, bool fullyQualified, bool noBuild, string tool)
     {
-        // A fresh directory per run keeps each TRX separate; the run is read back from it when it ends.
-        var resultsDirectory = Path.Combine(Path.GetTempPath(), "gerris-tests", Path.GetRandomFileName());
-        Directory.CreateDirectory(resultsDirectory);
-        var run = TestRunner.StartRun(service, profile, resultsDirectory, filter, noBuild, fullyQualified);
-        if (!run.IsSuccess)
+        var runs = TestRunsOf(session);
+        return runs.IsSuccess
+            ? Register(session, runs.Value.Start(profile, filter, fullyQualified, noBuild), tool)
+            : McpResults.Failure(runs.Error);
+    }
+
+    /// <summary>Gives a started run its id in the session; a run the session cannot hold is released rather than left behind.</summary>
+    private static CallToolResult Register(McpSession session, OperationResult<TestRunHandle> started, string tool)
+    {
+        if (!started.IsSuccess)
         {
-            Directory.Delete(resultsDirectory, recursive: true);
-            return McpResults.Failure(run.Error);
+            return McpResults.Failure(started.Error);
         }
 
-        var owned = new OwnedTestRun(run.Value, service, resultsDirectory);
-        var id = session.TestRuns.Add(session, owned);
+        var id = session.TestRuns.Add(session, new OwnedTestRun(started.Value, tool));
         if (!id.IsSuccess)
         {
             // The run has no id to read or cancel by, so it is stopped and its directory released instead of left behind.
-            owned.Release();
+            started.Value.Release();
             return McpResults.Failure(id.Error);
         }
 
@@ -333,6 +327,11 @@ internal static class TestTools
         session.Engine.Execution is { } service
             ? OperationResult<ExecutionService>.Success(service)
             : OperationResult<ExecutionService>.Failure(ErrorCodes.InvalidState, "Execution is not available for the open workspace.");
+
+    private static OperationResult<TestRunService> TestRunsOf(McpSession session) =>
+        session.Engine.TestRuns is { } runs
+            ? OperationResult<TestRunService>.Success(runs)
+            : OperationResult<TestRunService>.Failure(ErrorCodes.InvalidState, "Test runs are not available for the open workspace.");
 
     private static TestConfiguration ToConfiguration(TestRunnerProfile profile) =>
         new(profile.Id, profile.Runner.ToString().ToLowerInvariant(), profile.Manifest, profile.WorkingDirectory);
@@ -436,7 +435,7 @@ internal sealed record TestRunStarted(string RunId);
 internal sealed record TestDiscoveryPage(string DiscoveryId, IReadOnlyList<string> Items, string? NextCursor);
 
 /// <summary>One test case of <c>get_test_results</c>; <c>outcome</c> is passed, failed or skipped.</summary>
-internal sealed record TestCase(string Name, string Outcome, string? FailureMessage);
+internal sealed record TestCase(string Name, string Outcome, string? FailureMessage, string? File, int? Line);
 
 /// <summary>A test name resolved against the listing: the filter text and whether it matches the fully qualified name.</summary>
 internal sealed record TestSelection(string Name, bool FullyQualified);
@@ -445,46 +444,25 @@ internal sealed record TestSelection(string Name, bool FullyQualified);
 internal sealed record TestRunState(string Status, int Passed, int Failed, int Skipped, bool Partial, string? Error);
 
 /// <summary>
-/// A started test run and the temporary directory its TRX is written to. The session's registry releases it when the run
-/// leaves the registry or the session ends.
+/// A started test run and the tool that started it. The session's registry releases it when the run leaves the registry
+/// or the session ends; <see cref="Release"/> stops the run and removes its results directory.
 /// </summary>
-internal sealed class OwnedTestRun(TestRun run, ExecutionService service, string resultsDirectory)
+internal sealed class OwnedTestRun(TestRunHandle handle, string tool)
 {
     /// <summary>The run itself.</summary>
-    public TestRun Run { get; } = run;
+    public TestRun Run => handle.Run;
 
     /// <summary>The directory holding this run's TRX; removed by <see cref="Release"/>.</summary>
-    public string ResultsDirectory { get; } = resultsDirectory;
+    public string ResultsDirectory => handle.ResultsDirectory;
 
-    /// <summary>
-    /// Stops the run if it is still going, then removes its results directory once the runner has exited (at once when it
-    /// already has).
-    /// </summary>
-    public void Release()
-    {
-        if (!Run.IsFinished)
-        {
-            _ = service.Stop(Run.Execution.Id);
-        }
+    /// <summary>The tool that started the run (<c>run_tests</c> or <c>run_test</c>).</summary>
+    public string Tool { get; } = tool;
 
-        var completion = Run.Execution.Completion;
-        if (completion.IsCompleted)
-        {
-            Delete();
-        }
-        else
-        {
-            _ = completion.ContinueWith(_ => Delete(), TaskScheduler.Default);
-        }
-    }
+    /// <summary>Requests the run to stop; a finished run is left as it is.</summary>
+    public OperationResult<Unit> Stop() => handle.Stop();
 
-    private void Delete()
-    {
-        if (Directory.Exists(ResultsDirectory))
-        {
-            Directory.Delete(ResultsDirectory, recursive: true);
-        }
-    }
+    /// <summary>Stops the run if it is still going and removes its results directory (see <see cref="TestRunHandle.Release"/>).</summary>
+    public void Release() => handle.Release();
 }
 
 /// <summary>The source-generated JSON contract for the test tools (NativeAOT-safe), same options as the other groups.</summary>

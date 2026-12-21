@@ -71,6 +71,7 @@ public sealed class WorkspaceTrustStoreTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     [UnsupportedOSPlatform("windows")]
     public void Grant_ThroughSymbolicLink_TrustsTheCanonicalRoot()
     {
@@ -137,6 +138,7 @@ public sealed class WorkspaceTrustStoreTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     [UnsupportedOSPlatform("windows")]
     public void Grant_StoreLinkedIntoTheWorkspace_IsRefused()
     {
@@ -220,6 +222,7 @@ public sealed class WorkspaceTrustStoreTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     [UnsupportedOSPlatform("windows")]
     public void Grant_OnSave_FileIsOwnerReadWriteOnly()
     {

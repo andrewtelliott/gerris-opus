@@ -51,6 +51,26 @@ public sealed class McpFileCreationTests
     }
 
     [TestMethod]
+    [DataRow(".git/hooks/pre-commit")]
+    [DataRow(".GIT/hooks/pre-commit")]
+    public async Task CreateFile_GitMetadataPath_PermissionDeniedAndWritesNothing(string path)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        temp.CreateDirectory(".git/hooks");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
+        engine.Workspaces.Open(temp.Root, watch: false);
+        var session = new McpSession(engine, new McpSessionOptions(temp.Root, McpProfile.Programmer));
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var result = await client.CallToolAsync("create_file", new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = path, ["text"] = "#!/bin/sh\n" }, cancellationToken: cts.Token);
+
+        Assert.AreEqual(ErrorCodes.PermissionDenied, McpTestHost.CodeOf(result));
+        Assert.IsFalse(File.Exists(temp.PathOf(".git/hooks/pre-commit")));
+    }
+
+    [TestMethod]
     public async Task CreateFile_PathEscapingWorkspace_OutsideWorkspace()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));

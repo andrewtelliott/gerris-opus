@@ -1,5 +1,6 @@
 {
   "id": "python",
+  "languageServer": { "command": "pyright-langserver", "args": ["--stdio"] },
   "name": "Python",
   "extensions": [".py", ".pyi", ".pyw"],
   "grammar": "python",

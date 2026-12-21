@@ -8,19 +8,27 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Gerris.Core.Commands;
+using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
+using Gerris.Debugging;
+using Gerris.Desktop.Build;
 using Gerris.Desktop.Commands;
+using Gerris.Desktop.Debugging;
 using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Explorer;
 using Gerris.Desktop.Git;
+using Gerris.Desktop.Languages;
 using Gerris.Desktop.Navigation;
+using Gerris.Desktop.Recovery;
 using Gerris.Desktop.Search;
 using Gerris.Desktop.Session;
 using Gerris.Desktop.Terminals;
+using Gerris.Desktop.Testing;
 using Gerris.Engine;
 using Gerris.Languages.Highlighting;
+using Gerris.Languages.Providers;
 using Gerris.Languages.Syntax;
 
 namespace Gerris.Desktop.Shell;
@@ -35,6 +43,7 @@ namespace Gerris.Desktop.Shell;
 internal sealed class ShellWindow : Window
 {
     private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
+    private bool _opened;
     public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
     public const string FindInFilesCommand = "gerris.view.find-in-files";
@@ -42,9 +51,19 @@ internal sealed class ShellWindow : Window
     public const string NavigateForwardCommand = "gerris.view.navigate-forward";
     public const string CommandPaletteCommand = "gerris.view.command-palette";
     public const string QuickOpenCommand = "gerris.file.quick-open";
+    public const string ToggleBreakpointCommand = "gerris.debug.toggle-breakpoint";
     public const string OpenFileCommand = "gerris.file.open";
     public const string SaveFileCommand = "gerris.file.save";
     public const string SaveFileAsCommand = "gerris.file.save-as";
+    public const string SaveAllCommand = "gerris.file.save-all";
+    public const string CloseTabCommand = "gerris.file.close-tab";
+    public const string OpenFolderCommand = "gerris.file.open-folder";
+    public const string CloseFolderCommand = "gerris.file.close-folder";
+    public const string NewFileCommand = "gerris.file.new-file";
+    public const string FindCommand = "gerris.edit.find";
+    public const string ReplaceCommand = "gerris.edit.replace";
+    public const string NewTerminalCommand = "gerris.terminal.new";
+    public const string QuitCommand = "gerris.app.quit";
 
     /// <summary>The sizes dragging a sash cannot go below.</summary>
     public const double ExplorerMinWidth = 160;
@@ -55,7 +74,13 @@ internal sealed class ShellWindow : Window
     private const double SashThickness = 6;
 
     private readonly GerrisEngine _engine;
+    private readonly IShellDialogs _dialogs;
     private readonly ShortcutMap _shortcuts;
+    private readonly EditCommands _edit;
+    private readonly BuiltMenu _menu;
+    private readonly WorkspaceCommands _folders;
+    private readonly LanguageHelp _language;
+    private readonly Button _openFolderButton = new() { Content = "Open Folder", Margin = new Thickness(12, 4) };
     private readonly TextBlock _workspaceLabel = new() { Margin = new Thickness(12, 4), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ColumnDefinition _explorerColumn = new(260, GridUnitType.Pixel) { MinWidth = ExplorerMinWidth };
     private readonly RowDefinition _bottomRow = new(200, GridUnitType.Pixel) { MinHeight = BottomPanelMinHeight };
@@ -67,6 +92,8 @@ internal sealed class ShellWindow : Window
     private bool _closeConfirmed;
     private bool _resolvingClose;
     private SessionState? _closingState;
+
+    internal LanguageHelp Language => _language;
 
     /// <summary>The dialogs are the platform's unless given (tests give fakes).</summary>
     public ShellWindow(GerrisEngine engine, IShellDialogs? dialogs = null)
@@ -83,21 +110,54 @@ internal sealed class ShellWindow : Window
         Height = 800;
 
         Editor = new CodeEditor(highlighting: new EditorHighlighting(
-            engine.Syntax.LeaseAsync, new SyntaxParser(engine.Syntax.Grammars), engine.Syntax.Highlighter, new FallbackHighlighter(engine.Syntax.Grammars)));
+            engine.Syntax.LeaseAsync, new SyntaxParser(engine.Syntax.Grammars), engine.Syntax.Highlighter, new FallbackHighlighter(engine.Syntax.Grammars), () => ProviderWorkspaceOf(engine)));
         Tabs = new EditorTabs(engine, Editor);
+        Breakpoints = new BreakpointGutter(engine, Tabs, Editor);
+        Toolbar = new DebugToolbar(engine);
+        _edit = new EditCommands(Editor);
         Navigation = new NavigationController(engine, Tabs, Editor);
         QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
-        Files = new FileCommands(engine, Tabs, Editor, dialogs ?? new WindowShellDialogs(this));
+        _dialogs = dialogs ?? new WindowShellDialogs(this);
+        Files = new FileCommands(engine, Tabs, Editor, _dialogs);
+        _folders = new WorkspaceCommands(engine, Tabs, Files, _dialogs);
         Tabs.ConfirmClose = Files.ConfirmCloseAsync;
+        _language = new LanguageHelp(engine, Tabs, Editor, RunCommand);
         Explorer = new ExplorerTree(engine, Tabs, Editor);
-        ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel));
-        DockPanel.SetDock(Tabs, Dock.Top);
-        EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Editor } };
+        ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel, _openFolderButton));
+        _openFolderButton.Click += (_, _) => RunCommand(OpenFolderCommand);
+        // The debug toolbar shares the tab row, so it adds no height above the editor. The tabs get two thirds of the
+        // row; the toolbar scrolls sideways in the rest rather than squeezing the tabs away.
+        var tabRow = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,*") };
+        Place(tabRow, Tabs, column: 0, row: 0);
+        Place(tabRow, new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            Content = Toolbar,
+        }, column: 1, row: 0);
+        DockPanel.SetDock(tabRow, Dock.Top);
+        DockPanel.SetDock(_language.StatusLine, Dock.Bottom);
+        EditorArea = new DockPanel { Name = "EditorArea", Children = { tabRow, _language.StatusLine, Editor } };
         var bottom = new BottomTabs { Name = "BottomPanel" };
         Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
         bottom.AddTab("search", "SEARCH", Search);
+        BuildCommands.Register(engine);
+        TestCommands.Register(engine);
+        bottom.AddTab("build", "BUILD", new BuildPanel(engine, OpenAt));
+        bottom.AddTab("tests", "TESTS", new TestResultsPanel(engine, OpenAt));
+        bottom.AddTab("debug", "DEBUG", new DebugPanel(engine, Tabs, Editor));
+        bottom.AddTab("diagnostics", "DIAGNOSTICS", _language.Ui.Diagnostics);
         Git = new GitPanel(engine, Editor);
         bottom.AddTab("git", "GIT", Git);
+        // The MCP endpoint is off until started here; the owner watch holds the workspace lock while it is open (G-285, G-286).
+        var mcp = new Gerris.Desktop.Mcp.McpServerHost(engine, Path.Combine(UserDataFolder.Path, "mcp.token"));
+        var ownership = new WorkspaceOwnership(engine, UserDataFolder.Path);
+        bottom.AddTab("mcp", "MCP", new Gerris.Desktop.Mcp.McpServerPanel(engine, mcp, ownership));
+        Closed += (_, _) =>
+        {
+            mcp.Dispose();
+            ownership.Dispose();
+        };
         // Added last, so TERMINAL is the selected tab at start. Its shell is started only by its own New Terminal.
         bottom.AddTab("terminal", "TERMINAL", new TerminalPanel(engine.Terminals, new PlatformTextClipboard(this)));
         BottomPanel = bottom;
@@ -129,13 +189,13 @@ internal sealed class ShellWindow : Window
         var layout = new Grid
         {
             ColumnDefinitions = { _explorerColumn, new ColumnDefinition(1, GridUnitType.Star) { MinWidth = EditorMinWidth } },
-            RowDefinitions = { new RowDefinition(1, GridUnitType.Star) { MinHeight = EditorMinHeight }, _bottomRow },
+            RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(1, GridUnitType.Star) { MinHeight = EditorMinHeight }, _bottomRow },
         };
-        Place(layout, ExplorerPane, column: 0, row: 0, rowSpan: 2);
-        Place(layout, EditorArea, column: 1, row: 0);
-        Place(layout, BottomPanel, column: 1, row: 1);
-        Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 2);
-        Place(layout, BottomSash, column: 1, row: 1);
+        Place(layout, ExplorerPane, column: 0, row: 0, rowSpan: 3);
+        Place(layout, EditorArea, column: 1, row: 1);
+        Place(layout, BottomPanel, column: 1, row: 2);
+        Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 3);
+        Place(layout, BottomSash, column: 1, row: 2);
         layout.Children.Add(QuickOpen);
         Content = layout;
 
@@ -147,17 +207,52 @@ internal sealed class ShellWindow : Window
         RegisterUiCommand(ToggleExplorerCommand, "Toggle Explorer", "View", () => Succeed(ToggleExplorer));
         RegisterUiCommand(ToggleBottomPanelCommand, "Toggle Panel", "View", () => Succeed(ToggleBottomPanel));
         RegisterUiCommand(FindInFilesCommand, "Find in Files", "View", () => Succeed(ShowFindInFiles));
+        RegisterUiCommand(LanguageHelp.TriggerCompletionCommand, "Trigger Completion", "Edit", _language.TriggerCompletion);
         RegisterUiCommand(NavigateBackCommand, "Navigate Back", "View", () => AsUnit(Navigation.Back()));
         RegisterUiCommand(NavigateForwardCommand, "Navigate Forward", "View", () => AsUnit(Navigation.Forward()));
         RegisterUiCommand(CommandPaletteCommand, "Show Command Palette", "View", () => Succeed(Palette.Toggle));
         RegisterUiCommand(QuickOpenCommand, "Quick Open", "File", () => Succeed(QuickOpen.ShowPicker));
+        RegisterUiCommand(ToggleBreakpointCommand, "Toggle Breakpoint", "Debug", () => Breakpoints.ToggleAtCaret());
         RegisterFileCommand(OpenFileCommand, "Open File...", Files.OpenAsync);
         RegisterFileCommand(SaveFileCommand, "Save File", Files.SaveAsync);
         RegisterFileCommand(SaveFileAsCommand, "Save File As...", Files.SaveAsAsync);
+        RegisterFileCommand(SaveAllCommand, "Save All", SaveAllAsync);
+        RegisterFileCommand(CloseTabCommand, "Close Tab", CloseActiveTabAsync);
+        RegisterFileCommand(OpenFolderCommand, "Open Folder...", _folders.OpenFolderAsync);
+        RegisterFileCommand(CloseFolderCommand, "Close Folder", _folders.CloseFolderAsync);
+        RegisterFileCommand(NewFileCommand, "New File", _folders.NewFileAsync);
+        RegisterUiCommand(FindCommand, "Find", "Edit", () => Succeed(() => ShowSearch(replace: false)));
+        RegisterUiCommand(ReplaceCommand, "Replace", "Edit", () => Succeed(() => ShowSearch(replace: true)));
+        RegisterUiCommand(NewTerminalCommand, "New Terminal", "Terminal", () => AsUnit(engine.Terminals.Create()));
+        foreach (var (id, title) in EditCommands.Commands)
+        {
+            RegisterEditCommand(id, title);
+        }
+
+        // Quit closes the window, so the unsaved-documents prompts and their cancel apply as for the close button.
+        RegisterUiCommand(QuitCommand, "Quit Gerris", "File", () => Succeed(() => Close()));
+
+        MenuEntries = NativeMenuBuilder.Entries(engine.Commands, _shortcuts, OperatingSystem.IsMacOS());
+        _menu = NativeMenuBuilder.Build(MenuEntries, RunCommand);
+        NativeMenu.SetMenu(this, _menu.Bar);
+        if (_menu.Application is { } applicationMenu)
+        {
+            NativeMenu.SetMenu(Application.Current!, applicationMenu);
+        }
+
+        // Enabled state is read again after each key or pointer release and each command, the only ways the
+        // editor, tabs and documents change under the menu.
+        AddHandler(KeyUpEvent, (_, _) => RefreshMenu(), RoutingStrategies.Tunnel);
+        AddHandler(PointerReleasedEvent, (_, _) => RefreshMenu(), RoutingStrategies.Tunnel);
+        RefreshMenu();
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
+        engine.Trust?.Changed += OnTrustChanged;
         ShowWorkspace();
     }
+
+    /// <summary>The menu bar's items, in display order (see <see cref="NativeMenuBuilder"/>).</summary>
+    internal IReadOnlyList<MenuEntry> MenuEntries { get; }
 
     public Control ExplorerPane { get; }
 
@@ -171,6 +266,12 @@ internal sealed class ShellWindow : Window
 
     /// <summary>The quick file picker (Command+P).</summary>
     public QuickOpenPopup QuickOpen { get; }
+
+    /// <summary>The breakpoint gutter of the editor: the engine's breakpoint store, shown for the active tab.</summary>
+    public BreakpointGutter Breakpoints { get; }
+
+    /// <summary>The run-control buttons above the editor.</summary>
+    internal DebugToolbar Toolbar { get; }
 
     /// <summary>Open, save, save-as and the close flows over <see cref="Tabs"/>.</summary>
     internal FileCommands Files { get; }
@@ -223,6 +324,40 @@ internal sealed class ShellWindow : Window
         Search.FocusQuery();
     }
 
+    /// <summary>Opens a workspace file at a line and column for the build panel. Paths outside the workspace are refused.</summary>
+    private void OpenAt(string file, int line, int column)
+    {
+        var resolved = _engine.Workspaces.Current?.Root.Resolve(file);
+        if (resolved is not { IsSuccess: true, Value: var path } || !Navigation.OpenNewLocation(path.Relative).IsSuccess)
+        {
+            return;
+        }
+
+        Editor.Session?.GoTo(line, column);
+        Editor.TextArea.Focus();
+    }
+
+    /// <summary>
+    /// Opens the SEARCH panel in document scope with the selected text as the query. Find focuses the query; Replace
+    /// focuses the replacement box. The panel is the only search: this does not run one.
+    /// </summary>
+    private void ShowSearch(bool replace)
+    {
+        if (!BottomPanel.IsVisible)
+        {
+            ToggleBottomPanel();
+        }
+
+        BottomPanel.AddTab("search", "SEARCH", Search);
+        Search.Scope.SelectedIndex = (int)SearchScope.Document;
+        if (Editor.Session is { Selection.IsEmpty: false } session)
+        {
+            Search.Query.Text = session.Mirror.Snapshot.GetText(session.Selection.Range);
+        }
+
+        (replace ? Search.Replacement : Search.Query).Focus();
+    }
+
     /// <summary>Collapses the bottom panel, or reopens it at the height it had.</summary>
     public void ToggleBottomPanel()
     {
@@ -245,6 +380,20 @@ internal sealed class ShellWindow : Window
     {
         _session = store;
         ShellSession.Restore(_engine, Tabs, Editor, store.Load());
+    }
+
+    /// <summary>
+    /// Offers the open workspace's unsaved text from an earlier session (see <see cref="RecoveryPrompt"/>). The app calls
+    /// it once the window is shown, since the prompt is a modal dialog owned by the window.
+    /// </summary>
+    public Task OfferRecoveryAsync() => RecoveryPrompt.OfferAsync(_engine, Tabs, _dialogs);
+
+    /// <summary>Offers the recoverable text of the folder open at startup, once the window is shown.</summary>
+    protected override void OnOpened(EventArgs e)
+    {
+        _opened = true;
+        base.OnOpened(e);
+        _ = OfferRecoveryAsync();
     }
 
     /// <summary>
@@ -294,6 +443,9 @@ internal sealed class ShellWindow : Window
         // The window is already closing, so a failed session write cannot be asked about; the previous file stays.
         _session?.Save(_closingState ?? ShellSession.Capture(_engine, Tabs, Editor));
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        Toolbar.Detach();
+        _engine.Trust?.Changed -= OnTrustChanged;
+        _language.Dispose();
         Explorer.Detach();
         Git.Detach();
         Tabs.Detach();
@@ -330,21 +482,68 @@ internal sealed class ShellWindow : Window
         }
 
         e.Handled = true;
-        RunShortcut(commandId);
+        RunCommand(commandId);
     }
 
     /// <summary>
-    /// Runs a shortcut's command. View commands run synchronously on the UI thread, so the layout has changed when the
-    /// key event returns. A failed command opens the palette with its error.
+    /// Runs a command chosen from a shortcut or the menu bar. View commands run synchronously on the UI thread, so the
+    /// layout has changed when the key event returns. A failed command opens the palette with its error.
     /// </summary>
-    private async void RunShortcut(string commandId)
+    private async void RunCommand(string commandId)
     {
         var result = await _engine.Commands.InvokeAsync(commandId, null, CommandContext.Desktop, CancellationToken.None);
+        RefreshMenu();
         if (!result.IsSuccess)
         {
             Palette.ShowFailure(result.Error!);
         }
     }
+
+    /// <summary>Sets the menu items' enabled state from the open tabs, the editor and the focus.</summary>
+    private void RefreshMenu() => _menu.Refresh(IsMenuEnabled);
+
+    /// <summary>Whether a menu item for <paramref name="commandId"/> can act now (the registry has no enabled state; the menu's own rule).</summary>
+    internal bool IsMenuEnabled(string commandId) => commandId switch
+    {
+        SaveFileCommand or SaveFileAsCommand or CloseTabCommand => Tabs.Active is not null,
+        SaveAllCommand => Tabs.Tabs.Any(tab => tab.IsDirty),
+        CloseFolderCommand or NewFileCommand => _engine.Workspaces.Current is not null,
+        _ => _edit.IsEnabled(commandId),
+    };
+
+    /// <summary>Saves each dirty tab in turn; a conflict or a cancelled dialog stops only that tab.</summary>
+    private async Task SaveAllAsync()
+    {
+        foreach (var tab in Tabs.Tabs.Where(tab => tab.IsDirty).ToList())
+        {
+            Tabs.Activate(tab);
+            await Files.SaveAsync();
+        }
+    }
+
+    /// <summary>Closes the active tab through the same confirm-and-close flow as its close button.</summary>
+    private async Task CloseActiveTabAsync()
+    {
+        if (Tabs.Active is { } tab)
+        {
+            await Tabs.CloseAsync(tab);
+        }
+    }
+
+    /// <summary>
+    /// Registers an Edit command. It runs on the UI thread, against whichever control has the focus (see
+    /// <see cref="EditCommands"/>), and reports the failure when nothing editable has it.
+    /// </summary>
+    private void RegisterEditCommand(string id, string title) =>
+        _engine.Commands.Register(new CommandDescriptor(id, title, "Edit", UiOnly: true), async (_, _, _) =>
+        {
+            var result = _dispatcher.CheckAccess()
+                ? await _edit.RunAsync(id)
+                : await _dispatcher.InvokeAsync(() => _edit.RunAsync(id));
+            return result.IsSuccess
+                ? OperationResult.Success<JsonElement?>(null)
+                : OperationResult<JsonElement?>.Failure(result.Error);
+        });
 
     /// <summary>
     /// Registers a view command in the engine's one command registry (shortcut mapping and the palette find it
@@ -380,16 +579,33 @@ internal sealed class ShellWindow : Window
             return OperationResult.Success<JsonElement?>(null);
         });
 
+    /// <summary>The trust decision of the open workspace, which decides whether its own grammars are used; null when none is open.</summary>
+    private static ProviderWorkspace? ProviderWorkspaceOf(GerrisEngine engine) =>
+        engine.Workspaces.Current?.Root is { } root ? new ProviderWorkspace(root, engine.IsTrusted(root)) : null;
+
+    /// <summary>A trust change may be raised on another thread (an MCP grant); the open document is re-selected on the UI thread.</summary>
+    private void OnTrustChanged(WorkspaceRoot _) => _dispatcher.Post(Editor.RefreshHighlighting);
+
     /// <summary>Workspaces open and close on any thread (MCP included); the shell re-reads the engine on the UI thread.</summary>
     private void OnWorkspaceChanged(Workspace? workspace)
     {
         if (_dispatcher.CheckAccess())
         {
-            ShowWorkspace();
+            ShowWorkspaceAndOfferRecovery(workspace);
         }
         else
         {
-            _dispatcher.Post(ShowWorkspace);
+            _dispatcher.Post(() => ShowWorkspaceAndOfferRecovery(workspace));
+        }
+    }
+
+    /// <summary>Shows the workspace; a folder opened after the window is up is offered its unsaved text from earlier sessions.</summary>
+    private void ShowWorkspaceAndOfferRecovery(Workspace? workspace)
+    {
+        ShowWorkspace();
+        if (workspace is not null && _opened)
+        {
+            _ = OfferRecoveryAsync();
         }
     }
 
@@ -399,17 +615,20 @@ internal sealed class ShellWindow : Window
         var name = root is null ? null : Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
         Title = name is null ? "Gerris" : $"{name} — Gerris";
         _workspaceLabel.Text = name ?? "No folder open";
+        _openFolderButton.IsVisible = root is null;
         ToolTip.SetTip(_workspaceLabel, root);
     }
 
     /// <summary>The explorer's body: the tree fills it and the workspace name sits last, under the header.</summary>
-    private static Grid ExplorerBody(Control tree, Control label)
+    private static Grid ExplorerBody(Control tree, Control label, Control openFolder)
     {
-        var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto") };
         grid.Children.Add(tree);
+        grid.Children.Add(openFolder);
         grid.Children.Add(label);
         Grid.SetRow(tree, 0);
         Grid.SetRow(label, 1);
+        Grid.SetRow(openFolder, 2);
         return grid;
     }
 

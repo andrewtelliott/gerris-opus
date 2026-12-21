@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Gerris.Desktop.Recovery;
 using Gerris.Desktop.Shell;
 
 namespace Gerris.Desktop.Dialogs;
@@ -19,11 +20,17 @@ internal interface IShellDialogs
     /// <summary>The path to save to, or null when the picker was dismissed.</summary>
     Task<string?> PickFileToSaveAsync(string suggestedName);
 
+    /// <summary>The folder to open, or null when the picker was dismissed.</summary>
+    Task<string?> PickFolderAsync();
+
     /// <summary>What to do with a document that has unsaved changes.</summary>
     Task<CloseDecision> AskCloseAsync(string documentName);
 
     /// <summary>Whether the user agrees to replace what is on disk with the editor's version.</summary>
     Task<bool> ConfirmOverwriteAsync(string message);
+
+    /// <summary>What to do with the recoverable unsaved text of the workspace that just opened; dismissing answers Later.</summary>
+    Task<RecoveryDecision> AskRecoveryAsync(IReadOnlyList<string> files);
 
     /// <summary>Tells the user an action failed; returns once they dismiss it.</summary>
     Task ShowErrorAsync(string message);
@@ -44,6 +51,12 @@ internal sealed class WindowShellDialogs(Window owner) : IShellDialogs
         return file is null ? null : await LocalPathAsync(file);
     }
 
+    public async Task<string?> PickFolderAsync()
+    {
+        var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Open Folder", AllowMultiple = false });
+        return folders.Count == 0 ? null : await LocalPathAsync(folders[0]);
+    }
+
     public async Task<CloseDecision> AskCloseAsync(string documentName) =>
         await ChooseAsync(
             "Unsaved Changes",
@@ -55,14 +68,23 @@ internal sealed class WindowShellDialogs(Window owner) : IShellDialogs
     public async Task<bool> ConfirmOverwriteAsync(string message) =>
         await ChooseAsync("Replace File", message, ("Replace", true), ("Cancel", false)) ?? false;
 
+    public async Task<RecoveryDecision> AskRecoveryAsync(IReadOnlyList<string> files) =>
+        await ChooseAsync(
+            "Recover Unsaved Changes",
+            "Unsaved text from an earlier session was found for:\n\n" + string.Join('\n', files) +
+            "\n\nRestore it into the editor, discard it, or decide later?",
+            ("Restore", RecoveryDecision.Restore),
+            ("Discard", RecoveryDecision.Discard),
+            ("Later", RecoveryDecision.Later)) ?? RecoveryDecision.Later;
+
     public async Task ShowErrorAsync(string message)
     {
         await ChooseAsync("Gerris", message, ("OK", true));
     }
 
-    private async Task<string?> LocalPathAsync(IStorageFile file)
+    private async Task<string?> LocalPathAsync(IStorageItem item)
     {
-        var path = file.TryGetLocalPath();
+        var path = item.TryGetLocalPath();
         if (path is null)
         {
             await ShowErrorAsync("Only files on this computer can be used.");

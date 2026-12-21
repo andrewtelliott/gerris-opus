@@ -188,6 +188,9 @@ internal sealed class LspClient : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _connection.DisposeAsync();
 
+    /// <summary>Closes the connection without the shutdown handshake; pending requests fail with <paramref name="cause"/>.</summary>
+    internal ValueTask CloseAsync(string cause) => _connection.CloseAsync(cause);
+
     /// <summary>Answers <c>workspace/configuration</c>: one value per requested section, null when the section is absent.</summary>
     private OperationResult<JsonElement> AnswerConfiguration(JsonElement parameters)
     {

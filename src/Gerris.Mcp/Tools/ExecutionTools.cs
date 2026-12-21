@@ -37,7 +37,9 @@ internal static class ExecutionTools
             return McpResults.Failure(service.Error);
         }
 
-        var started = service.Value.StartDeclared(configurationId);
+        var started = declared.Console == ExecutionConsole.IntegratedTerminal
+            ? service.Value.StartDeclaredInTerminal(configurationId, call.Session.Engine.Terminals)
+            : service.Value.StartDeclared(configurationId);
         if (!started.IsSuccess)
         {
             return started.Error.Code == ErrorCodes.PermissionDenied
@@ -45,7 +47,7 @@ internal static class ExecutionTools
                 : McpResults.Failure(started.Error);
         }
 
-        var owned = call.Session.Runs.Add(call.Session, new OwnedExecution(service.Value, started.Value));
+        var owned = call.Session.Runs.Add(call.Session, new OwnedExecution(service.Value, started.Value, KindName(kind), ToolName(kind)));
         if (!owned.IsSuccess)
         {
             // The process must not run without a handle this session can use to see or stop it.
@@ -80,7 +82,7 @@ internal static class ExecutionTools
     public static string Count(int count) => count.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>A started run and the service that owns it: stopping goes through that service, even after the workspace changed.</summary>
-    internal sealed record OwnedExecution(ExecutionService Service, ExecutionOperation Operation)
+    internal sealed record OwnedExecution(ExecutionService Service, ExecutionOperation Operation, string Kind, string Tool)
     {
         /// <summary>Stops the run; a finished run is left as it is.</summary>
         public OperationResult<Unit> Stop() => Service.Stop(Operation.Id);
@@ -96,5 +98,14 @@ internal static class ExecutionTools
         ExecutionCommandKind.Run => "run",
         ExecutionCommandKind.Clean => "clean",
         _ => kind.ToString().ToLowerInvariant(),
+    };
+
+    /// <summary>The tool that starts a command of <paramref name="kind"/>; the caller must be allowed to call it to cancel the run.</summary>
+    private static string ToolName(ExecutionCommandKind kind) => kind switch
+    {
+        ExecutionCommandKind.Build => "build_project",
+        ExecutionCommandKind.Run => "run_project",
+        ExecutionCommandKind.Clean => "clean_project",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "No tool starts this kind of command."),
     };
 }

@@ -29,7 +29,7 @@ public sealed partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var shell = CreateMainWindow();
-            StartShell(shell, new WindowShellDialogs(shell), Engine, desktop.Args?.FirstOrDefault(), new SessionStore(Path.Combine(UserData.Folder, "session.json")));
+            StartShell(shell, new WindowShellDialogs(shell), Engine, desktop.Args?.FirstOrDefault(), new SessionStore(Path.Combine(UserDataFolder.Path, "session.json")));
             InputLatencyProbe.AttachIfRequested(shell);
             if (Environment.GetEnvironmentVariable("GERRIS_FIRST_FRAME") == "1")
             {
@@ -86,10 +86,10 @@ public sealed partial class App : Application
         Console.Out.Flush();
     }
 
-    /// <summary>Settings are per user, in <c>settings.json</c> under <see cref="UserData.Folder"/>; a missing or invalid file leaves the defaults.</summary>
+    /// <summary>Settings are per user, in <c>settings.json</c> under <see cref="UserDataFolder.Path"/>; a missing or invalid file leaves the defaults.</summary>
     private static EditorAppearanceController LoadAppearance()
     {
-        var store = new SettingsStore(Path.Combine(UserData.Folder, "settings.json"));
+        var store = new SettingsStore(Path.Combine(UserDataFolder.Path, "settings.json"));
         return new EditorAppearanceController(store, store.Load(), SystemIsDark, () => FontManager.Current.SystemFonts.Select(font => font.Name));
     }
 

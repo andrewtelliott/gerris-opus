@@ -63,6 +63,12 @@ public sealed class DocumentRegistry
     /// </summary>
     public event Action<OpenDocument>? Closed;
 
+    /// <summary>
+    /// Raised once for each document loaded from disk by <see cref="Open"/>, on the opening thread, after it joined the
+    /// registry. Not raised for a move (save-as, rename), which keeps the same live document.
+    /// </summary>
+    public event Action<OpenDocument>? Opened;
+
     public IReadOnlyList<OpenDocument> OpenDocuments =>
         [.. _documents.Values.Where(l => l.IsValueCreated && l.Value.IsSuccess && !l.Value.Value.Document.IsClosed).Select(l => l.Value.Value).OrderBy(d => d.Id.Path)];
 
@@ -77,11 +83,18 @@ public sealed class DocumentRegistry
         var id = DocumentId.For(resolved.Value.Relative, Root.Rules);
         while (true)
         {
-            var entry = _documents.GetOrAdd(id, key => new Lazy<OperationResult<OpenDocument>>(
-                () => LoadEntry(key, resolved.Value), LazyThreadSafetyMode.ExecutionAndPublication));
+            var fresh = new Lazy<OperationResult<OpenDocument>>(
+                () => LoadEntry(id, resolved.Value), LazyThreadSafetyMode.ExecutionAndPublication);
+            var entry = _documents.GetOrAdd(id, fresh);
             var result = entry.Value;
             if (result.IsSuccess && !result.Value.Document.IsClosed)
             {
+                // Only the call that published this load announces it, once it is complete (outside the Lazy).
+                if (ReferenceEquals(entry, fresh))
+                {
+                    Opened?.Invoke(result.Value);
+                }
+
                 return result;
             }
 
@@ -173,6 +186,11 @@ public sealed class DocumentRegistry
             return OperationResult<FileStamp>.Failure(ErrorCodes.NotFound, $"'{id}' is not open.");
         }
 
+        if (open.Location.Relative.GitMetadataProblem() is { } gitProblem)
+        {
+            return OperationResult<FileStamp>.Failure(gitProblem);
+        }
+
         var savePoint = open.Document.CaptureSavePoint();
         var saved = DocumentSaver.Save(open.Location.Absolute.Value, savePoint, open.Document.Format, open.DiskStamp, force);
         if (saved.IsSuccess)
@@ -202,6 +220,11 @@ public sealed class DocumentRegistry
         if (!target.IsSuccess)
         {
             return OperationResult<OpenDocument>.Failure(target.Error);
+        }
+
+        if (target.Value.Relative.GitMetadataProblem() is { } gitProblem)
+        {
+            return OperationResult<OpenDocument>.Failure(gitProblem);
         }
 
         var newId = DocumentId.For(target.Value.Relative, Root.Rules);

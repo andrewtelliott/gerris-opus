@@ -9,6 +9,12 @@ using Gerris.Languages.Providers;
 namespace Gerris.Engine;
 
 /// <summary>
+/// The state of a document's language server as <see cref="LanguageSessions.StatusOf"/> reports it. <see cref="Failure"/>
+/// is the session's last failure, null when none.
+/// </summary>
+public sealed record LanguageServerStatus(string LanguageId, bool HasServer, bool Trusted, bool IsRunning, OperationError? Failure);
+
+/// <summary>
 /// The engine's language-server sessions, shared by every host: one <see cref="LanguageServerSession"/> per
 /// (workspace root, language), so the UI and MCP act on one server and one document state. Creating a session starts
 /// nothing; the server starts on the session's first request. The provider of a document is its language definition's
@@ -30,17 +36,28 @@ public sealed class LanguageSessions : IAsyncDisposable
     private readonly WorkspaceTrustStore? _trust;
     private readonly object _gate = new();
     private readonly Dictionary<(string Root, string Language), LanguageServerSession> _sessions = new();
+    private readonly TimeProvider _time;
+    private readonly ITimer? _sweep;
     private bool _disposed;
+    private volatile Task _lastSweep = Task.CompletedTask;
 
     /// <summary>Creates the registry; nothing starts until <see cref="GetAsync"/>.</summary>
     /// <param name="languages">Language definitions; the server of a document is its language's <c>LanguageServer</c>.</param>
     /// <param name="host">Starts, shares and stops the server processes.</param>
     /// <param name="trust">The trust store; null (no data directory) means no workspace is trusted.</param>
-    public LanguageSessions(LanguageRegistry languages, LanguageServerHost host, WorkspaceTrustStore? trust)
+    /// <param name="idleTimeout">How long a server may sit without requests or unsaved edits before it is shut down; null means servers are never shut down for idleness.</param>
+    /// <param name="time">The clock for idle checks and the sweep; null means the system clock.</param>
+    public LanguageSessions(LanguageRegistry languages, LanguageServerHost host, WorkspaceTrustStore? trust, TimeSpan? idleTimeout = null, TimeProvider? time = null)
     {
         _languages = languages ?? throw new ArgumentNullException(nameof(languages));
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _trust = trust;
+        _time = time ?? TimeProvider.System;
+        if (idleTimeout is { } idle)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(idle, TimeSpan.Zero);
+            _sweep = _time.CreateTimer(_ => _lastSweep = Sweep(idle), null, idle, idle);
+        }
         if (_trust is not null)
         {
             _trust.Changed += OnTrustChanged;
@@ -87,12 +104,33 @@ public sealed class LanguageSessions : IAsyncDisposable
             if (!_sessions.TryGetValue(key, out var session))
             {
                 // Trust was just checked, so the workspace is trusted for the resolver as well.
-                session = new LanguageServerSession(_host, language.Id, new LanguageServerAdapter(command, language.Origin), new ProviderWorkspace(root, IsTrusted: true));
+                session = new LanguageServerSession(_host, language.Id, new LanguageServerAdapter(command, language.Origin), new ProviderWorkspace(root, IsTrusted: true), _time);
                 _sessions.Add(key, session);
             }
 
             return Task.FromResult(OperationResult<LanguageServerSession>.Success(session));
         }
+    }
+
+    /// <summary>
+    /// The state of the language server that serves <paramref name="path"/> in <paramref name="root"/>. It never starts a
+    /// server or creates a session: with no session yet, <see cref="LanguageServerStatus.IsRunning"/> is false.
+    /// </summary>
+    public LanguageServerStatus StatusOf(WorkspaceRoot root, AbsolutePath path)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        var language = _languages.Detect(path.Value);
+        var hasServer = language.LanguageServer is not null;
+        var trusted = IsTrusted(root);
+        lock (_gate)
+        {
+            if (_sessions.TryGetValue((root.Path.Value, language.Id), out var session))
+            {
+                return new LanguageServerStatus(language.Id, hasServer, trusted, session.IsRunning, session.Failure);
+            }
+        }
+
+        return new LanguageServerStatus(language.Id, hasServer, trusted, false, null);
     }
 
     /// <summary>
@@ -105,6 +143,21 @@ public sealed class LanguageSessions : IAsyncDisposable
         {
             Observe(session.CloseDocumentAsync(path));
         }
+    }
+
+    /// <summary>
+    /// Restarts the language server that serves <paramref name="path"/> in <paramref name="root"/>, keeping its open documents.
+    /// Trust and the language's server are checked first, as for <see cref="GetAsync"/>; nothing restarts for an untrusted root.
+    /// </summary>
+    public async Task<OperationResult<Unit>> RestartAsync(WorkspaceRoot root, AbsolutePath path, CancellationToken cancellationToken = default)
+    {
+        var session = await GetAsync(root, path).ConfigureAwait(false);
+        if (!session.IsSuccess)
+        {
+            return OperationResult<Unit>.Failure(session.Error);
+        }
+
+        return await session.Value!.RestartAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Stops and forgets every session of <paramref name="root"/>; the next lookup starts a new one.</summary>
@@ -122,6 +175,7 @@ public sealed class LanguageSessions : IAsyncDisposable
         lock (_gate)
         {
             _disposed = true;
+            _sweep?.Dispose();
             taken = _sessions.Values.ToList();
             _sessions.Clear();
         }
@@ -133,6 +187,41 @@ public sealed class LanguageSessions : IAsyncDisposable
     }
 
     private bool IsTrusted(WorkspaceRoot root) => _trust?.IsTrusted(root) ?? false;
+
+    // Shuts down every session that has been idle for the configured time. Each session decides under its own turn
+    // whether it is busy or has unsaved changes, so an active request or a pending edit keeps its server running.
+    // Returns the sweep's completion; failures are raised through Faulted.
+    private async Task Sweep(TimeSpan idle)
+    {
+        List<LanguageServerSession> sessions;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            sessions = _sessions.Values.ToList();
+        }
+
+        var sweeps = new Task[sessions.Count];
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            sweeps[i] = sessions[i].TryIdleShutdownAsync(idle);
+        }
+
+        try
+        {
+            await Task.WhenAll(sweeps).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            Faulted?.Invoke(exception.GetBaseException());
+        }
+    }
+
+    /// <summary>The most recent idle sweep (test seam: completes when the sweep's shutdowns finish).</summary>
+    internal Task LastSweep => _lastSweep;
 
     private void OnTrustChanged(WorkspaceRoot root)
     {
