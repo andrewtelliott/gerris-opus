@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
+using Gerris.Core.Paths;
 using Gerris.Core.Results;
 
 namespace Gerris.Tools.Testing;
@@ -37,7 +39,9 @@ public enum TestResultFormat
 /// <param name="Duration">How long the case took, or null when the report has no valid duration.</param>
 /// <param name="FailureMessage">The failure or error message, truncated to <see cref="TestResultReader.MaxMessageLength"/> characters; null when there is none.</param>
 /// <param name="RawOutcome">The outcome as the report wrote it (TRX <c>outcome</c> attribute, or <c>failed</c>, <c>skipped</c> or <c>passed</c> for JUnit).</param>
-public sealed record TestCaseResult(string Name, TestOutcome Outcome, TimeSpan? Duration, string? FailureMessage, string RawOutcome);
+/// <param name="File">For a failed TRX case, the first stack frame's source file that exists inside the workspace given to the reader; null otherwise.</param>
+/// <param name="Line">The line of <paramref name="File"/> in that stack frame; null when <paramref name="File"/> is null.</param>
+public sealed record TestCaseResult(string Name, TestOutcome Outcome, TimeSpan? Duration, string? FailureMessage, string RawOutcome, string? File = null, int? Line = null);
 
 /// <summary>
 /// Reads TRX and JUnit XML test reports into normalised <see cref="TestCaseResult"/> values. Parsing streams with
@@ -56,9 +60,9 @@ public static class TestResultReader
 
     /// <summary>
     /// Reads a report file. Errors: <c>limit_exceeded</c> (file larger than <see cref="MaxFileBytes"/>), <c>not_found</c>,
-    /// <c>permission_denied</c>, plus any error <see cref="Parse(Stream, TestResultFormat, CancellationToken)"/> returns.
+    /// <c>permission_denied</c>, plus any error <see cref="Parse(Stream, TestResultFormat, CancellationToken, WorkspaceRoot?)"/> returns.
     /// </summary>
-    public static OperationResult<IReadOnlyList<TestCaseResult>> ReadFile(string path, TestResultFormat format, CancellationToken cancellationToken = default)
+    public static OperationResult<IReadOnlyList<TestCaseResult>> ReadFile(string path, TestResultFormat format, CancellationToken cancellationToken = default, WorkspaceRoot? workspace = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         try
@@ -69,7 +73,7 @@ public static class TestResultReader
             }
 
             using var stream = File.OpenRead(path);
-            return Parse(stream, format, cancellationToken);
+            return Parse(stream, format, cancellationToken, workspace);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -82,7 +86,7 @@ public static class TestResultReader
     /// <c>InnerResults</c>) is not returned itself; its inner rows are. Errors: <c>invalid_argument</c> (malformed XML,
     /// including any DTD), <c>limit_exceeded</c> (more than <see cref="MaxCases"/> cases), <c>cancelled</c>.
     /// </summary>
-    public static OperationResult<IReadOnlyList<TestCaseResult>> Parse(Stream stream, TestResultFormat format, CancellationToken cancellationToken = default)
+    public static OperationResult<IReadOnlyList<TestCaseResult>> Parse(Stream stream, TestResultFormat format, CancellationToken cancellationToken = default, WorkspaceRoot? workspace = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
         var settings = new XmlReaderSettings
@@ -93,7 +97,7 @@ public static class TestResultReader
             CloseInput = false,
         };
 
-        var walker = new ReportWalker(format);
+        var walker = new ReportWalker(format, workspace);
         try
         {
             using var reader = XmlReader.Create(stream, settings);
@@ -170,12 +174,15 @@ public static class TestResultReader
     /// Single forward pass over the report. Open cases are kept on a stack keyed by element depth, so a TRX row's own
     /// <c>Output</c> is never confused with a nested row's, and text is collected only from the element that owns it.
     /// </summary>
-    private sealed class ReportWalker(TestResultFormat format)
+    private sealed class ReportWalker(TestResultFormat format, WorkspaceRoot? workspace)
     {
+        private static readonly Regex StackFrame = new(@" in (?<file>.+?):line (?<line>\d+)");
+
         private readonly List<CaseFrame> _open = [];
         private CaseFrame? _textOwner;
         private int _textDepth;
         private StringBuilder? _text;
+        private bool _textIsStack;
 
         public List<TestCaseResult> Cases { get; } = [];
 
@@ -196,7 +203,16 @@ public static class TestResultReader
         {
             if (_textOwner is not null && depth == _textDepth)
             {
-                _textOwner.Collected = _text?.ToString();
+                var text = _text?.ToString();
+                if (_textIsStack)
+                {
+                    _textOwner.StackTrace = text;
+                }
+                else
+                {
+                    _textOwner.Collected = text;
+                }
+
                 _textOwner = null;
                 _text = null;
             }
@@ -266,6 +282,10 @@ public static class TestResultReader
                 // Only Output/ErrorInfo/Message is a failure message; TextMessages hold test output for passing runs too.
                 BeginText(top, depth);
             }
+            else if (reader.LocalName == "StackTrace" && depth == top.Depth + 3 && top.InErrorInfo)
+            {
+                BeginText(top, depth, stack: true);
+            }
         }
 
         private void StartJUnit(XmlReader reader)
@@ -305,7 +325,7 @@ public static class TestResultReader
             }
         }
 
-        private void BeginText(CaseFrame owner, int depth)
+        private void BeginText(CaseFrame owner, int depth, bool stack = false)
         {
             if (_textOwner is not null)
             {
@@ -314,7 +334,29 @@ public static class TestResultReader
 
             _textOwner = owner;
             _textDepth = depth;
+            _textIsStack = stack;
             _text = new StringBuilder();
+        }
+
+        /// <summary>The first stack frame (<c>in path:line N</c>) whose file exists inside the workspace; none when there is no workspace or no such frame.</summary>
+        private (string? File, int? Line) Location(string? stack)
+        {
+            if (workspace is null || stack is null)
+            {
+                return (null, null);
+            }
+
+            foreach (Match frame in StackFrame.Matches(stack))
+            {
+                var file = frame.Groups["file"].Value;
+                if (File.Exists(file) && workspace.Contains(file)
+                    && int.TryParse(frame.Groups["line"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var line))
+                {
+                    return (file, line);
+                }
+            }
+
+            return (null, null);
         }
 
         private bool Emit(CaseFrame frame)
@@ -325,7 +367,8 @@ public static class TestResultReader
             }
 
             var message = Nonempty(frame.MessageAttribute) ?? Nonempty(frame.Collected);
-            Cases.Add(new TestCaseResult(frame.Name, frame.Outcome, frame.Duration, Truncate(message), frame.RawOutcome));
+            var (file, line) = Location(frame.StackTrace);
+            Cases.Add(new TestCaseResult(frame.Name, frame.Outcome, frame.Duration, Truncate(message), frame.RawOutcome, file, line));
             return true;
         }
     }
@@ -350,6 +393,9 @@ public static class TestResultReader
         public string? Collected { get; set; }
 
         public bool InErrorInfo { get; set; }
+
+        /// <summary>The text of the <c>StackTrace</c> element of a failed TRX case, bounded like the message.</summary>
+        public string? StackTrace { get; set; }
 
         public bool HasNestedRows { get; set; }
     }

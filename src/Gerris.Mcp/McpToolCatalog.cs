@@ -213,6 +213,8 @@ public static class McpToolCatalog
 
         // Debug control.
         new("list_debug_threads", Read, Reads, "G-263", "List the threads of a debug session."),
+        new("wait_for_debug_event", Read, Reads, "G-264", "Wait, up to a timeout, for the next debug event after a cursor."),
+        new("get_debug_output", Read, Reads, "G-264", "Read a debug session's captured output, paged."),
         new("pause_execution", Debug, Sets, "G-263", "Pause a running thread or session."),
         new("continue_execution", Debug, Adds, "G-263", "Resume a stopped thread or session."),
         new("step_into", Debug, Adds, "G-263", "Step into the next call on a stopped thread."),
@@ -220,8 +222,6 @@ public static class McpToolCatalog
         new("step_out", Debug, Adds, "G-263", "Step out of the current function on a stopped thread."),
 
         // Debug events and output.
-        new("wait_for_debug_event", Read, Reads, "G-264", "Wait, up to a timeout, for the next debug event after a cursor."),
-        new("get_debug_output", Read, Reads, "G-264", "Read a debug session's captured output, paged."),
 
         // Breakpoints. A condition is an expression the debugger evaluates in the debuggee: Debug and Execute.
         new("set_breakpoint", Debug, Sets, "G-265", "Set an unconditional breakpoint at a source location."),

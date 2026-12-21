@@ -29,7 +29,7 @@ public sealed class McpPermissionAuditTests
     {
         using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless));
         var unscoped = engine.Commands.List()
-            .Where(command => !command.UiOnly && command.RequiredScope is null)
+            .Where(command => !command.UiOnly && command.RequiredScopes is not { Count: > 0 })
             .Select(command => command.Id)
             .ToList();
 

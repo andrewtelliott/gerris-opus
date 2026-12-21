@@ -1,4 +1,5 @@
 using System.Text;
+using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.TestKit;
 using Gerris.Tools.Testing;
@@ -193,6 +194,60 @@ public sealed class TestResultReaderTests
     }
 
     [TestMethod]
+    public void ReadFile_FailedCaseStackFrameInWorkspace_ReturnsFileAndLine()
+    {
+        using var workspace = TempWorkspace.Create();
+        workspace.WriteText("Tests/Sample.cs", "// sample\n");
+        workspace.WriteText("results/run.trx", FailedTrx($"   at Sample.Tests.Parse() in {workspace.PathOf("Tests/Sample.cs")}:line 12"));
+
+        var cases = TestResultReader.ReadFile(workspace.PathOf("results/run.trx"), TestResultFormat.Trx, workspace: WorkspaceRoot.Open(workspace.Root).Value).Value;
+
+        Assert.AreEqual(workspace.PathOf("Tests/Sample.cs"), cases[0].File);
+        Assert.AreEqual(12, cases[0].Line);
+    }
+
+    [TestMethod]
+    public void ReadFile_FirstFrameOutsideWorkspace_UsesFirstFrameInside()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var outside = TempWorkspace.Create();
+        outside.WriteText("Lib.cs", "// outside\n");
+        workspace.WriteText("Tests/Sample.cs", "// sample\n");
+        var stack = $"   at Lib.Call() in {outside.PathOf("Lib.cs")}:line 3\n   at Sample.Tests.Parse() in {workspace.PathOf("Tests/Sample.cs")}:line 7";
+        workspace.WriteText("results/run.trx", FailedTrx(stack));
+
+        var cases = TestResultReader.ReadFile(workspace.PathOf("results/run.trx"), TestResultFormat.Trx, workspace: WorkspaceRoot.Open(workspace.Root).Value).Value;
+
+        Assert.AreEqual(workspace.PathOf("Tests/Sample.cs"), cases[0].File);
+        Assert.AreEqual(7, cases[0].Line);
+    }
+
+    [TestMethod]
+    public void ReadFile_FrameFileMissing_LeavesLocationNull()
+    {
+        using var workspace = TempWorkspace.Create();
+        workspace.WriteText("results/run.trx", FailedTrx($"   at Sample.Tests.Parse() in {workspace.PathOf("Tests/Gone.cs")}:line 4"));
+
+        var cases = TestResultReader.ReadFile(workspace.PathOf("results/run.trx"), TestResultFormat.Trx, workspace: WorkspaceRoot.Open(workspace.Root).Value).Value;
+
+        Assert.IsNull(cases[0].File);
+        Assert.IsNull(cases[0].Line);
+    }
+
+    [TestMethod]
+    public void ReadFile_NoWorkspaceGiven_LeavesLocationNull()
+    {
+        using var workspace = TempWorkspace.Create();
+        workspace.WriteText("Tests/Sample.cs", "// sample\n");
+        workspace.WriteText("results/run.trx", FailedTrx($"   at Sample.Tests.Parse() in {workspace.PathOf("Tests/Sample.cs")}:line 12"));
+
+        var cases = TestResultReader.ReadFile(workspace.PathOf("results/run.trx"), TestResultFormat.Trx).Value;
+
+        Assert.IsNull(cases[0].File);
+        Assert.IsNull(cases[0].Line);
+    }
+
+    [TestMethod]
     public void ReadFile_MissingFile_ReturnsNotFound()
     {
         using var temp = TempWorkspace.Create();
@@ -295,6 +350,22 @@ public sealed class TestResultReaderTests
         StringAssert.Contains(byName["Adds_DataDriven (2,2,5)"].FailureMessage, "expected: 5");
         Assert.AreEqual(TestOutcome.Passed, byName["Adds_DataDriven (1,2,3)"].Outcome);
     }
+
+    private static string FailedTrx(string stackTrace) => $"""
+        <?xml version="1.0" encoding="utf-8"?>
+        <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+          <Results>
+            <UnitTestResult testName="Parse_Fails" duration="00:00:01" outcome="Failed">
+              <Output>
+                <ErrorInfo>
+                  <Message>boom</Message>
+                  <StackTrace>{stackTrace}</StackTrace>
+                </ErrorInfo>
+              </Output>
+            </UnitTestResult>
+          </Results>
+        </TestRun>
+        """;
 
     private static IReadOnlyList<TestCaseResult> Parse(string document, TestResultFormat format)
     {

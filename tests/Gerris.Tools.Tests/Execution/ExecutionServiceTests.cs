@@ -425,6 +425,68 @@ public sealed class ExecutionServiceTests
         StringAssert.Contains(string.Concat(page.Lines.Select(line => line.Text)), "got:typed");
     }
 
+    [TestMethod]
+    public async Task StartDeclaredInTerminal_ShellExitsZero_MirrorsOutputAndFinishesSucceeded()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var service = NewService(workspace);
+        WriteIntegratedCommand(workspace, "app");
+        var fake = new FakePseudoTerminal();
+        using var terminals = new TerminalService((_, _) => OperationResult.Success<IPseudoTerminal>(fake));
+
+        var operation = service.StartDeclaredInTerminal("app", terminals).Value;
+        fake.Emit("hello\n");
+        fake.Exit(0);
+        await operation.Completion.WaitAsync(Limit);
+
+        var snapshot = operation.Snapshot();
+        Assert.AreEqual(ExecutionState.Succeeded, snapshot.State);
+        Assert.AreEqual(0, snapshot.ExitCode);
+        Assert.AreEqual("hello\n", Text(snapshot, "stdout"));
+    }
+
+    [TestMethod]
+    public async Task StartDeclaredInTerminal_ShellExitsNonZero_FinishesFailedWithExitCode()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var service = NewService(workspace);
+        WriteIntegratedCommand(workspace, "app");
+        var fake = new FakePseudoTerminal();
+        using var terminals = new TerminalService((_, _) => OperationResult.Success<IPseudoTerminal>(fake));
+
+        var operation = service.StartDeclaredInTerminal("app", terminals).Value;
+        fake.Exit(3);
+        await operation.Completion.WaitAsync(Limit);
+
+        var snapshot = operation.Snapshot();
+        Assert.AreEqual(ExecutionState.Failed, snapshot.State);
+        Assert.AreEqual(3, snapshot.ExitCode);
+    }
+
+    [TestMethod]
+    public async Task Stop_IntegratedTerminalOperation_ClosesSessionAndFinishesCancelled()
+    {
+        using var workspace = TempWorkspace.Create();
+        using var service = NewService(workspace);
+        WriteIntegratedCommand(workspace, "app");
+        var fake = new FakePseudoTerminal();
+        using var terminals = new TerminalService((_, _) => OperationResult.Success<IPseudoTerminal>(fake));
+
+        var operation = service.StartDeclaredInTerminal("app", terminals).Value;
+        Assert.IsTrue(service.Stop(operation.Id).IsSuccess);
+        await operation.Completion.WaitAsync(Limit);
+
+        Assert.AreEqual(ExecutionState.Cancelled, operation.Snapshot().State);
+        Assert.IsTrue(fake.Disposed);
+    }
+
+    private static void WriteIntegratedCommand(TempWorkspace workspace, string id)
+    {
+        var executable = JsonSerializer.Serialize(FakeProcess.ExecutablePath);
+        workspace.WriteText(ExecutionConfiguration.FilePath,
+            $"{{\"version\":1,\"commands\":[{{\"id\":\"{id}\",\"kind\":\"run\",\"console\":\"integratedTerminal\",\"executable\":{executable},\"args\":[]}}]}}");
+    }
+
     private static async Task WaitForExitAsync(TerminalSession session)
     {
         using var timeout = new CancellationTokenSource(Limit);

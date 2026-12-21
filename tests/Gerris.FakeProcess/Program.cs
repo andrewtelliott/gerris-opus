@@ -12,6 +12,7 @@ using System.Text.Json;
 //   pid                  print the process id
 //   spawn-child          start a child fake process that sleeps forever (inheriting stdout/stderr); print "child:<pid>"
 //   wait                 block until stdin reaches EOF
+//   sleep:<ms>           pause
 //   sleep-forever        block until killed
 //   exit:<code>          exit immediately with <code>
 //   lsp:<label>          serve framed LSP on stdin/stdout (see LspMode.cs); completion returns one item <label>
@@ -88,6 +89,9 @@ foreach (var operation in args)
             {
             }
 
+            break;
+        case "sleep":
+            Thread.Sleep(int.Parse(value, System.Globalization.CultureInfo.InvariantCulture));
             break;
         case "sleep-forever":
             Thread.Sleep(Timeout.Infinite);

@@ -94,6 +94,7 @@ public sealed class LazyListingTests
 
     [TestMethod]
     [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
+    [UnsupportedOSPlatform("windows")]
     public void ListDirectory_SymlinkEntries_AreFlaggedAndNotFollowedDuringListing()
     {
         using var temp = TempWorkspace.Create();

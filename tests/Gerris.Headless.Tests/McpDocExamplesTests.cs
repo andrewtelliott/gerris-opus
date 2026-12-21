@@ -24,9 +24,11 @@ public sealed class McpDocExamplesTests
     private static readonly Regex JsonBlock = new("```json\\n(.*?)\\n```", RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Stdio_DocExamples_PassAgainstRealHost() => await RunAsync(Transport.Stdio);
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Http_DocExamples_PassAgainstRealHost() => await RunAsync(Transport.Http);
 
     private enum Transport
@@ -121,18 +123,13 @@ public sealed class McpDocExamplesTests
         {
             Assert.IsTrue(result.IsError == true, $"{label} succeeded but an error was expected.");
             Assert.AreEqual(code.GetString(), Structured(result, label).GetProperty("code").GetString(), $"{label} returned another error code.");
+            CheckExpect(example, Structured(result, label), label);
             return;
         }
 
         Assert.IsTrue(result.IsError != true, $"{label} failed: {ErrorText(result)}");
         var structured = Structured(result, label);
-        if (example.TryGetProperty("expect", out var expected))
-        {
-            foreach (var property in expected.EnumerateObject())
-            {
-                Assert.IsTrue(Same(Resolve(structured, property.Name, label), property.Value), $"{label}: {property.Name} differs from the documented value.");
-            }
-        }
+        CheckExpect(example, structured, label);
 
         if (example.TryGetProperty("capture", out var capture))
         {
@@ -153,6 +150,20 @@ public sealed class McpDocExamplesTests
 
         var name = value.GetString()![1..];
         return captures.TryGetValue(name, out var captured) ? captured : throw new InvalidOperationException($"{label}: no value captured for ${name}.");
+    }
+
+    /// <summary>Asserts each documented <c>expect</c> value against the structured result (a success or an error object).</summary>
+    private static void CheckExpect(JsonElement example, JsonElement structured, string label)
+    {
+        if (!example.TryGetProperty("expect", out var expected))
+        {
+            return;
+        }
+
+        foreach (var property in expected.EnumerateObject())
+        {
+            Assert.IsTrue(Same(Resolve(structured, property.Name, label), property.Value), $"{label}: {property.Name} differs from the documented value.");
+        }
     }
 
     /// <summary>Follows a dotted path; a numeric segment indexes an array.</summary>

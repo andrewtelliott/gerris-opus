@@ -72,7 +72,7 @@ public sealed class FallbackLineState
 /// TextMate data is loaded on first need and kept; a language that never falls back costs nothing. Thread-safe:
 /// the TextMate interpreter is not, so all its work runs under one lock.
 /// </summary>
-public sealed class FallbackHighlighter(GrammarStore grammars)
+public sealed class FallbackHighlighter(GrammarStore grammars, TimeSpan? lineTimeLimit = null)
 {
     public const string UnknownLanguage = "unknown_language";
     public const string TextMateUnavailable = "textmate_unavailable";
@@ -90,8 +90,9 @@ public sealed class FallbackHighlighter(GrammarStore grammars)
     /// <summary>Longer lines (minified files) are left uncolored and do not change the line state.</summary>
     public const int MaxLineLength = 20_000;
 
-    private static readonly TimeSpan LineTimeLimit = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan DefaultLineTimeLimit = TimeSpan.FromMilliseconds(500);
 
+    private readonly TimeSpan _lineTimeLimit = lineTimeLimit ?? DefaultLineTimeLimit;
     private readonly Lock _gate = new();
     private GerrisTextMateGrammars? _bundled;
     private TextMateRegistry? _registry;
@@ -184,7 +185,7 @@ public sealed class FallbackHighlighter(GrammarStore grammars)
         {
             try
             {
-                result = grammar.TokenizeLine(new LineText(line), previous?.Stack, LineTimeLimit);
+                result = grammar.TokenizeLine(new LineText(line), previous?.Stack, _lineTimeLimit);
             }
             catch (Exception)
             {
@@ -257,7 +258,7 @@ public sealed class FallbackHighlighter(GrammarStore grammars)
 
                 // Compiles the root rules, so a missing or broken regex library (native) shows here, not per line.
                 var grammar = _registry.LoadGrammar(scope);
-                if (grammar?.TokenizeLine(new LineText(ReadOnlyMemory<char>.Empty), null, LineTimeLimit) is not null)
+                if (grammar?.TokenizeLine(new LineText(ReadOnlyMemory<char>.Empty), null, _lineTimeLimit) is not null)
                 {
                     return grammar;
                 }

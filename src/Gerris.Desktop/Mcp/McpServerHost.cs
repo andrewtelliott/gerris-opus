@@ -21,6 +21,7 @@ internal sealed class McpServerHost : IDisposable
     public const string ToggleCommand = "gerris.mcp.toggle-server";
 
     private static readonly TimeSpan CompletedOperationRetention = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(5);
 
     private readonly GerrisEngine _engine;
     private readonly Dispatcher _dispatcher;
@@ -145,6 +146,11 @@ internal sealed class McpServerHost : IDisposable
         }
 
         _cancellation?.Cancel();
+        // Bounded, so a listener that will not drain cannot hang window close. WhenAny never throws on a faulted listener.
+        if (_serving is not null)
+        {
+            _ = Task.WhenAny(_serving).Wait(DisposeWait);
+        }
         DeleteToken();
     }
 

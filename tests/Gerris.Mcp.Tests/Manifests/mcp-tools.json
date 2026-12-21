@@ -492,7 +492,7 @@
     {
       "name": "clear_breakpoints",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Remove all breakpoints, or all in one file.",
       "scopes": [
@@ -501,7 +501,34 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "removed",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "close_document",
@@ -1186,7 +1213,7 @@
     {
       "name": "disable_breakpoint",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Disable a breakpoint without removing it.",
       "scopes": [
@@ -1194,7 +1221,66 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "line"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "line"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "line",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "hitCondition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "logMessage",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "discover_tests",
@@ -1264,7 +1350,7 @@
     {
       "name": "enable_breakpoint",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Enable a breakpoint.",
       "scopes": [
@@ -1272,7 +1358,66 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "line"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "line"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "line",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "hitCondition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "logMessage",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "evaluate_expression",
@@ -1734,7 +1879,7 @@
     {
       "name": "get_breakpoint_status",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Report whether the debug adapter verified a breakpoint.",
       "scopes": [
@@ -1743,7 +1888,48 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_build_diagnostics",
@@ -1867,7 +2053,7 @@
     {
       "name": "get_call_stack",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-266",
       "description": "Return the call stack of a stopped thread, paged.",
       "scopes": [
@@ -1876,7 +2062,45 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_capabilities",
@@ -2103,8 +2327,8 @@
             "nullable": false
           },
           {
-            "name": "requiredScope",
-            "type": "string",
+            "name": "requiredScopes",
+            "type": "array",
             "nullable": true
           }
         ]
@@ -2518,7 +2742,7 @@
     {
       "name": "get_debug_output",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-264",
       "description": "Read a debug session\u0027s captured output, paged.",
       "scopes": [
@@ -2527,7 +2751,68 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "afterSequence": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxEntries": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "entries",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "missedEntries",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "oldestRetained",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "latest",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "truncated",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_debug_status",
@@ -3449,7 +3734,7 @@
     {
       "name": "get_global_variables",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-267",
       "description": "List the global variables visible from a stack frame, paged.",
       "scopes": [
@@ -3458,7 +3743,68 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "threadId",
+          "frameId",
+          "stopGeneration"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "threadId",
+        "frameId",
+        "stopGeneration"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextStart",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_hover_information",
@@ -3743,7 +4089,7 @@
     {
       "name": "get_local_variables",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-267",
       "description": "List the local variables of a stack frame, paged.",
       "scopes": [
@@ -3752,7 +4098,68 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "threadId",
+          "frameId",
+          "stopGeneration"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "threadId",
+        "frameId",
+        "stopGeneration"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextStart",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_memory_usage",
@@ -4055,7 +4462,7 @@
     {
       "name": "get_scopes",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-266",
       "description": "Return the variable scopes of a stack frame.",
       "scopes": [
@@ -4064,7 +4471,57 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "threadId",
+          "frameId",
+          "stopGeneration"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "threadId",
+        "frameId",
+        "stopGeneration"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_service_diagnostics",
@@ -4256,7 +4713,7 @@
     {
       "name": "get_stack_frame",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-266",
       "description": "Return one stack frame.",
       "scopes": [
@@ -4265,7 +4722,84 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "threadId",
+          "frameId",
+          "stopGeneration"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "threadId",
+        "frameId",
+        "stopGeneration"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "threadId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "frameId",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "stopGeneration",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "line",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "column",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "presentationHint",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_supported_languages",
@@ -5020,7 +5554,7 @@
     {
       "name": "get_variable_children",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-267",
       "description": "List the children of a structured variable, paged.",
       "scopes": [
@@ -5029,12 +5563,68 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "variablesReference": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "variablesReference",
+          "stopGeneration"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "variablesReference",
+        "stopGeneration"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextStart",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_variable_value",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-267",
       "description": "Return one variable\u0027s value.",
       "scopes": [
@@ -5043,7 +5633,57 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "variablesReference": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "variablesReference",
+          "stopGeneration",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "variablesReference",
+        "stopGeneration",
+        "name"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "text",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_watch_values",
@@ -5242,7 +5882,7 @@
     {
       "name": "list_breakpoints",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "List breakpoints with their state.",
       "scopes": [
@@ -5251,7 +5891,42 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_build_configurations",
@@ -6679,7 +7354,7 @@
     {
       "name": "remove_breakpoint",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Remove one breakpoint.",
       "scopes": [
@@ -6688,7 +7363,66 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "line"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "line"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "line",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "hitCondition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "logMessage",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "remove_watch",
@@ -7717,7 +8451,7 @@
     {
       "name": "set_breakpoint",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Set an unconditional breakpoint at a source location.",
       "scopes": [
@@ -7725,12 +8459,83 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "hitCondition": {
+            "type": "string"
+          },
+          "logMessage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "line"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "line"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "line",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "hitCondition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "logMessage",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "set_breakpoint_condition",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Set or clear a breakpoint\u0027s condition, hit count or log message.",
       "scopes": [
@@ -7740,12 +8545,80 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "condition": {
+            "type": "string"
+          },
+          "hitCondition": {
+            "type": "string"
+          },
+          "logMessage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path",
+          "line"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path",
+        "line"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "path",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "line",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "hitCondition",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "logMessage",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "set_exception_breakpoints",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-265",
       "description": "Choose which exception filters stop execution.",
       "scopes": [
@@ -7753,12 +8626,59 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "filterId": {
+                  "type": "string"
+                },
+                "condition": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "filterId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "workspaceId",
+          "filters"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "filters"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "filters",
+            "type": "array",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "set_expression_value",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-268",
       "description": "Evaluate a value and assign it to an assignable expression in the debuggee.",
       "scopes": [
@@ -7768,7 +8688,75 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "expression": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "frameId": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "expression",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "expression",
+        "value"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "value",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "type",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "variablesReference",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "stopGeneration",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "namedVariables",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "indexedVariables",
+            "type": "number",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "set_setting",
@@ -7808,7 +8796,7 @@
     {
       "name": "set_variable_value",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-268",
       "description": "Assign a new value to a variable in the debuggee.",
       "scopes": [
@@ -7818,7 +8806,79 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "variablesReference": {
+            "type": "integer"
+          },
+          "stopGeneration": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "variablesReference",
+          "stopGeneration",
+          "name",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "variablesReference",
+        "stopGeneration",
+        "name",
+        "value"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "value",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "type",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "variablesReference",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "stopGeneration",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "namedVariables",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "indexedVariables",
+            "type": "number",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "stage_files",
@@ -8277,7 +9337,7 @@
     {
       "name": "wait_for_debug_event",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-264",
       "description": "Wait, up to a timeout, for the next debug event after a cursor.",
       "scopes": [
@@ -8286,7 +9346,70 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "afterSequence": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "events",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "lost",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "oldestRetained",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "latest",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "timedOut",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "write_terminal",

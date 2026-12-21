@@ -8,9 +8,13 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Gerris.Core.Commands;
+using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
+using Gerris.Debugging;
+using Gerris.Desktop.Build;
 using Gerris.Desktop.Commands;
+using Gerris.Desktop.Debugging;
 using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Explorer;
@@ -21,8 +25,10 @@ using Gerris.Desktop.Recovery;
 using Gerris.Desktop.Search;
 using Gerris.Desktop.Session;
 using Gerris.Desktop.Terminals;
+using Gerris.Desktop.Testing;
 using Gerris.Engine;
 using Gerris.Languages.Highlighting;
+using Gerris.Languages.Providers;
 using Gerris.Languages.Syntax;
 
 namespace Gerris.Desktop.Shell;
@@ -37,6 +43,7 @@ namespace Gerris.Desktop.Shell;
 internal sealed class ShellWindow : Window
 {
     private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
+    private bool _opened;
     public const string ToggleExplorerCommand = "gerris.view.toggle-explorer";
     public const string ToggleBottomPanelCommand = "gerris.view.toggle-panel";
     public const string FindInFilesCommand = "gerris.view.find-in-files";
@@ -44,6 +51,7 @@ internal sealed class ShellWindow : Window
     public const string NavigateForwardCommand = "gerris.view.navigate-forward";
     public const string CommandPaletteCommand = "gerris.view.command-palette";
     public const string QuickOpenCommand = "gerris.file.quick-open";
+    public const string ToggleBreakpointCommand = "gerris.debug.toggle-breakpoint";
     public const string OpenFileCommand = "gerris.file.open";
     public const string SaveFileCommand = "gerris.file.save";
     public const string SaveFileAsCommand = "gerris.file.save-as";
@@ -102,8 +110,10 @@ internal sealed class ShellWindow : Window
         Height = 800;
 
         Editor = new CodeEditor(highlighting: new EditorHighlighting(
-            engine.Syntax.LeaseAsync, new SyntaxParser(engine.Syntax.Grammars), engine.Syntax.Highlighter, new FallbackHighlighter(engine.Syntax.Grammars)));
+            engine.Syntax.LeaseAsync, new SyntaxParser(engine.Syntax.Grammars), engine.Syntax.Highlighter, new FallbackHighlighter(engine.Syntax.Grammars), () => ProviderWorkspaceOf(engine)));
         Tabs = new EditorTabs(engine, Editor);
+        Breakpoints = new BreakpointGutter(engine, Tabs, Editor);
+        Toolbar = new DebugToolbar(engine);
         _edit = new EditCommands(Editor);
         Navigation = new NavigationController(engine, Tabs, Editor);
         QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
@@ -115,12 +125,27 @@ internal sealed class ShellWindow : Window
         Explorer = new ExplorerTree(engine, Tabs, Editor);
         ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel, _openFolderButton));
         _openFolderButton.Click += (_, _) => RunCommand(OpenFolderCommand);
-        DockPanel.SetDock(Tabs, Dock.Top);
+        // The debug toolbar shares the tab row, so it adds no height above the editor. The tabs get two thirds of the
+        // row; the toolbar scrolls sideways in the rest rather than squeezing the tabs away.
+        var tabRow = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,*") };
+        Place(tabRow, Tabs, column: 0, row: 0);
+        Place(tabRow, new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            Content = Toolbar,
+        }, column: 1, row: 0);
+        DockPanel.SetDock(tabRow, Dock.Top);
         DockPanel.SetDock(_language.StatusLine, Dock.Bottom);
-        EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, _language.StatusLine, Editor } };
+        EditorArea = new DockPanel { Name = "EditorArea", Children = { tabRow, _language.StatusLine, Editor } };
         var bottom = new BottomTabs { Name = "BottomPanel" };
         Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
         bottom.AddTab("search", "SEARCH", Search);
+        BuildCommands.Register(engine);
+        TestCommands.Register(engine);
+        bottom.AddTab("build", "BUILD", new BuildPanel(engine, OpenAt));
+        bottom.AddTab("tests", "TESTS", new TestResultsPanel(engine, OpenAt));
+        bottom.AddTab("debug", "DEBUG", new DebugPanel(engine, Tabs, Editor));
         bottom.AddTab("diagnostics", "DIAGNOSTICS", _language.Ui.Diagnostics);
         Git = new GitPanel(engine, Editor);
         bottom.AddTab("git", "GIT", Git);
@@ -164,13 +189,13 @@ internal sealed class ShellWindow : Window
         var layout = new Grid
         {
             ColumnDefinitions = { _explorerColumn, new ColumnDefinition(1, GridUnitType.Star) { MinWidth = EditorMinWidth } },
-            RowDefinitions = { new RowDefinition(1, GridUnitType.Star) { MinHeight = EditorMinHeight }, _bottomRow },
+            RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(1, GridUnitType.Star) { MinHeight = EditorMinHeight }, _bottomRow },
         };
-        Place(layout, ExplorerPane, column: 0, row: 0, rowSpan: 2);
-        Place(layout, EditorArea, column: 1, row: 0);
-        Place(layout, BottomPanel, column: 1, row: 1);
-        Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 2);
-        Place(layout, BottomSash, column: 1, row: 1);
+        Place(layout, ExplorerPane, column: 0, row: 0, rowSpan: 3);
+        Place(layout, EditorArea, column: 1, row: 1);
+        Place(layout, BottomPanel, column: 1, row: 2);
+        Place(layout, ExplorerSash, column: 0, row: 0, rowSpan: 3);
+        Place(layout, BottomSash, column: 1, row: 2);
         layout.Children.Add(QuickOpen);
         Content = layout;
 
@@ -187,6 +212,7 @@ internal sealed class ShellWindow : Window
         RegisterUiCommand(NavigateForwardCommand, "Navigate Forward", "View", () => AsUnit(Navigation.Forward()));
         RegisterUiCommand(CommandPaletteCommand, "Show Command Palette", "View", () => Succeed(Palette.Toggle));
         RegisterUiCommand(QuickOpenCommand, "Quick Open", "File", () => Succeed(QuickOpen.ShowPicker));
+        RegisterUiCommand(ToggleBreakpointCommand, "Toggle Breakpoint", "Debug", () => Breakpoints.ToggleAtCaret());
         RegisterFileCommand(OpenFileCommand, "Open File...", Files.OpenAsync);
         RegisterFileCommand(SaveFileCommand, "Save File", Files.SaveAsync);
         RegisterFileCommand(SaveFileAsCommand, "Save File As...", Files.SaveAsAsync);
@@ -221,6 +247,7 @@ internal sealed class ShellWindow : Window
         RefreshMenu();
 
         engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
+        engine.Trust?.Changed += OnTrustChanged;
         ShowWorkspace();
     }
 
@@ -239,6 +266,12 @@ internal sealed class ShellWindow : Window
 
     /// <summary>The quick file picker (Command+P).</summary>
     public QuickOpenPopup QuickOpen { get; }
+
+    /// <summary>The breakpoint gutter of the editor: the engine's breakpoint store, shown for the active tab.</summary>
+    public BreakpointGutter Breakpoints { get; }
+
+    /// <summary>The run-control buttons above the editor.</summary>
+    internal DebugToolbar Toolbar { get; }
 
     /// <summary>Open, save, save-as and the close flows over <see cref="Tabs"/>.</summary>
     internal FileCommands Files { get; }
@@ -289,6 +322,19 @@ internal sealed class ShellWindow : Window
 
         BottomPanel.AddTab("search", "SEARCH", Search);
         Search.FocusQuery();
+    }
+
+    /// <summary>Opens a workspace file at a line and column for the build panel. Paths outside the workspace are refused.</summary>
+    private void OpenAt(string file, int line, int column)
+    {
+        var resolved = _engine.Workspaces.Current?.Root.Resolve(file);
+        if (resolved is not { IsSuccess: true, Value: var path } || !Navigation.OpenNewLocation(path.Relative).IsSuccess)
+        {
+            return;
+        }
+
+        Editor.Session?.GoTo(line, column);
+        Editor.TextArea.Focus();
     }
 
     /// <summary>
@@ -342,6 +388,14 @@ internal sealed class ShellWindow : Window
     /// </summary>
     public Task OfferRecoveryAsync() => RecoveryPrompt.OfferAsync(_engine, Tabs, _dialogs);
 
+    /// <summary>Offers the recoverable text of the folder open at startup, once the window is shown.</summary>
+    protected override void OnOpened(EventArgs e)
+    {
+        _opened = true;
+        base.OnOpened(e);
+        _ = OfferRecoveryAsync();
+    }
+
     /// <summary>
     /// Closing with unsaved tabs first resolves them one by one (save, discard or cancel); a cancel keeps the window
     /// open. The window closes once nothing is left unsaved.
@@ -389,6 +443,8 @@ internal sealed class ShellWindow : Window
         // The window is already closing, so a failed session write cannot be asked about; the previous file stays.
         _session?.Save(_closingState ?? ShellSession.Capture(_engine, Tabs, Editor));
         _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        Toolbar.Detach();
+        _engine.Trust?.Changed -= OnTrustChanged;
         _language.Dispose();
         Explorer.Detach();
         Git.Detach();
@@ -523,16 +579,33 @@ internal sealed class ShellWindow : Window
             return OperationResult.Success<JsonElement?>(null);
         });
 
+    /// <summary>The trust decision of the open workspace, which decides whether its own grammars are used; null when none is open.</summary>
+    private static ProviderWorkspace? ProviderWorkspaceOf(GerrisEngine engine) =>
+        engine.Workspaces.Current?.Root is { } root ? new ProviderWorkspace(root, engine.IsTrusted(root)) : null;
+
+    /// <summary>A trust change may be raised on another thread (an MCP grant); the open document is re-selected on the UI thread.</summary>
+    private void OnTrustChanged(WorkspaceRoot _) => _dispatcher.Post(Editor.RefreshHighlighting);
+
     /// <summary>Workspaces open and close on any thread (MCP included); the shell re-reads the engine on the UI thread.</summary>
     private void OnWorkspaceChanged(Workspace? workspace)
     {
         if (_dispatcher.CheckAccess())
         {
-            ShowWorkspace();
+            ShowWorkspaceAndOfferRecovery(workspace);
         }
         else
         {
-            _dispatcher.Post(ShowWorkspace);
+            _dispatcher.Post(() => ShowWorkspaceAndOfferRecovery(workspace));
+        }
+    }
+
+    /// <summary>Shows the workspace; a folder opened after the window is up is offered its unsaved text from earlier sessions.</summary>
+    private void ShowWorkspaceAndOfferRecovery(Workspace? workspace)
+    {
+        ShowWorkspace();
+        if (workspace is not null && _opened)
+        {
+            _ = OfferRecoveryAsync();
         }
     }
 

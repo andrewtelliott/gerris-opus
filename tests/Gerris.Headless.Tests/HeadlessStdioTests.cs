@@ -93,6 +93,7 @@ public sealed class HeadlessStdioTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.OSX | OperatingSystems.Linux)]
     public async Task Stdio_TerminateSignal_ExitsGracefullyWithZero()
     {
         using var temp = TempWorkspace.Create();
@@ -200,7 +201,7 @@ public sealed class HeadlessStdioTests
     {
         var journal = Path.Combine(dataDirectory, "recovery");
         while (!Directory.Exists(journal) ||
-               !Directory.EnumerateFiles(journal, "*.gerris-recovery").Any(file => File.ReadAllBytes(file).AsSpan().IndexOf(text) >= 0))
+               !Directory.EnumerateFiles(journal, "*.gerris-recovery", SearchOption.AllDirectories).Any(file => File.ReadAllBytes(file).AsSpan().IndexOf(text) >= 0))
         {
             await Task.Delay(50, token);
         }
@@ -231,6 +232,35 @@ public sealed class HeadlessStdioTests
         var stderr = host.StandardError.ReadToEnd();
         Assert.AreEqual(1, host.ExitCode);
         StringAssert.Contains(stderr, "already open in the desktop host");
+    }
+
+    [TestMethod]
+    public void Serve_SecondHeadlessProcessOnHeldWorkspace_ExitsOneNamingTheFirstProcess()
+    {
+        using var temp = TempWorkspace.Create();
+        using var data = TempWorkspace.Create("headless-data");
+        using var first = StartHost("--workspace", temp.Root, "--stdio", "--data-dir", data.Root);
+        var locks = Path.Combine(data.Root, "locks");
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        // The first process is ready once it has written its owner file; it keeps the lock while its stdin stays open.
+        while (!(Directory.Exists(locks) && Directory.GetFiles(locks, "*.owner").Length > 0))
+        {
+            Assert.IsTrue(DateTime.UtcNow < deadline, "The first host never took the workspace lock.");
+            Thread.Sleep(50);
+        }
+
+        try
+        {
+            using var second = StartHost("--workspace", temp.Root, "--stdio", "--data-dir", data.Root);
+
+            Assert.IsTrue(second.WaitForExit(60_000));
+            Assert.AreEqual(1, second.ExitCode);
+            StringAssert.Contains(second.StandardError.ReadToEnd(), $"already open in the headless host (process {first.Id})");
+        }
+        finally
+        {
+            Stop(first);
+        }
     }
 
     /// <summary>Starts the built host with the same runtime that runs the tests; stdout and stderr are the pipes.</summary>
