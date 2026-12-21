@@ -1,0 +1,6 @@
+{
+  "id": "dotenv",
+  "name": "Environment",
+  "extensions": [".env", ".env.local", ".env.development", ".env.production", ".env.test", ".env.example", ".env.staging", ".env.sample"],
+  "comments": { "line": "#" }
+}

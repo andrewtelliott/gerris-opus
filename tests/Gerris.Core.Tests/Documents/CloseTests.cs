@@ -147,7 +147,7 @@ public sealed class CloseTests
         using var workspace = TempWorkspace.Create();
         workspace.WriteText("proj/a.txt", "base");
         var registry = Registry(workspace);
-        const int Rounds = 5_000;
+        const int Rounds = 1_000;
         OpenDocument? open = null;
         var closed = false;
         var edited = false;

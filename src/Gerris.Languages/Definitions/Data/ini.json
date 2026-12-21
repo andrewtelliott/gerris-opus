@@ -1,0 +1,7 @@
+{
+  "id": "ini",
+  "name": "INI",
+  "extensions": [".ini"],
+  "fileNames": [".editorconfig"],
+  "comments": { "line": ";" }
+}

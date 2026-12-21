@@ -1,5 +1,6 @@
 using System.Globalization;
 using Gerris.Core.Results;
+using Gerris.Debugging.Breakpoints;
 using Gerris.Debugging.Protocol;
 using Gerris.Platform.Processes;
 
@@ -152,10 +153,119 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
     /// disposing the manager while it starts fails the start as <c>cancelled</c> (details <c>reason=terminated</c>).
     /// A disposed manager starts nothing (<c>invalid_state</c>, details <c>reason=disposed</c>).
     /// </summary>
-    public async Task<OperationResult<ManagedDebugSession>> StartAsync(
+    public Task<OperationResult<ManagedDebugSession>> StartAsync(
         DebugConfiguration configuration,
         IReadOnlyList<SourceBreakpoints>? breakpoints = null,
+        CancellationToken cancellationToken = default) =>
+        StartCoreAsync(configuration, breakpoints, store: null, cancellationToken);
+
+    /// <summary>
+    /// Starts a session that follows <paramref name="store"/>: its enabled breakpoints are set before
+    /// <c>configurationDone</c>, and every later change of the store is sent to the adapter. A restart
+    /// (<see cref="RestartAsync"/>) of the session starts again with the same store.
+    /// </summary>
+    public Task<OperationResult<ManagedDebugSession>> StartAsync(
+        DebugConfiguration configuration,
+        BreakpointStore store,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        return StartCoreAsync(configuration, DebugSession.SourceBreakpointsOf(store), store, cancellationToken);
+    }
+
+    /// <summary>
+    /// Restarts the session <paramref name="sessionId"/>; a terminated session is started again the same way. With
+    /// <c>supportsRestartRequest</c> and a running or stopped session, the adapter restarts the debuggee in the same
+    /// session (<see cref="DebugSession.RestartAdapterAsync"/>). Otherwise the session is ended as
+    /// <see cref="TerminateAsync"/> ends it, and a new session with a new adapter starts with the same configuration,
+    /// marked as a restart (<see cref="DebugConfiguration.ForRestart"/>), and the same breakpoints: those of the
+    /// breakpoint store the session followed, which the new session follows too, or else those it started with.
+    /// The result is the session that now debugs: the same one, or the new one with a new id. Fails with the
+    /// start's error when the new session cannot start.
+    /// </summary>
+    public async Task<OperationResult<ManagedDebugSession>> RestartAsync(string sessionId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(sessionId);
+        Entry entry;
+        ManagedDebugSession managed;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return DisposedError();
+            }
+
+            var found = Find(sessionId);
+            if (found?.Session is not { } listed)
+            {
+                return UnknownSession(sessionId);
+            }
+
+            // One restart at a time per session: a second call would otherwise start a second adapter for it.
+            if (found.Restarting)
+            {
+                return RestartRefused("restarting", $"The debug session '{sessionId}' is already restarting.");
+            }
+
+            found.Restarting = true;
+            entry = found;
+            managed = listed;
+        }
+
+        try
+        {
+            return await RestartEntryAsync(entry, managed, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                entry.Restarting = false;
+            }
+        }
+    }
+
+    private async Task<OperationResult<ManagedDebugSession>> RestartEntryAsync(Entry entry, ManagedDebugSession managed, CancellationToken cancellationToken)
+    {
+        var session = managed.Session;
+        var state = session.State;
+        if (state == DebugSessionState.Starting)
+        {
+            return RestartRefused("starting", $"The debug session '{entry.Id}' is still starting.");
+        }
+
+        var configuration = session.Configuration.ForRestart();
+        if (state is DebugSessionState.Running or DebugSessionState.Stopped && session.Capabilities.Supports(DapCapability.SupportsRestartRequest))
+        {
+            var restarted = await session.RestartAdapterAsync(configuration, cancellationToken).ConfigureAwait(false);
+            return restarted.IsSuccess ? OperationResult.Success(managed) : restarted.Error;
+        }
+
+        bool wasActive;
+        lock (_gate)
+        {
+            wasActive = _active == entry;
+        }
+
+        var store = session.Store;
+        var breakpoints = store is null ? entry.Breakpoints : DebugSession.SourceBreakpointsOf(store);
+        await TerminateAsync(entry.Id).ConfigureAwait(false);
+        var started = await StartCoreAsync(configuration, breakpoints, store, cancellationToken).ConfigureAwait(false);
+
+        // Ending the old session selects another one; the session that replaces the active one becomes active.
+        if (started.IsSuccess && wasActive)
+        {
+            _ = Activate(started.Value.Id);
+        }
+
+        return started;
+    }
+
+    private async Task<OperationResult<ManagedDebugSession>> StartCoreAsync(
+        DebugConfiguration configuration,
+        IReadOnlyList<SourceBreakpoints>? breakpoints,
+        BreakpointStore? store,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         Entry entry;
@@ -163,10 +273,7 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
         {
             if (_disposed)
             {
-                return new OperationError(ErrorCodes.InvalidState, "The debug session manager has been disposed.", new Dictionary<string, string>
-                {
-                    ["reason"] = "disposed",
-                });
+                return DisposedError();
             }
 
             entry = new Entry(string.Create(CultureInfo.InvariantCulture, $"debug-{++_lastId}"));
@@ -177,7 +284,7 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
         try
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, entry.Cancellation.Token);
-            var result = await ConnectAndStartAsync(entry, configuration, breakpoints, linked.Token).ConfigureAwait(false);
+            var result = await ConnectAndStartAsync(entry, configuration, breakpoints, store, linked.Token).ConfigureAwait(false);
             if (result.IsSuccess)
             {
                 started = true;
@@ -220,9 +327,9 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(sessionId);
         lock (_gate)
         {
-            if (Find(sessionId) is { } entry)
+            if (Find(sessionId) is { Session: { } managed })
             {
-                return OperationResult.Success(entry.Session!);
+                return OperationResult.Success(managed);
             }
         }
 
@@ -298,8 +405,10 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
         Entry entry,
         DebugConfiguration configuration,
         IReadOnlyList<SourceBreakpoints>? breakpoints,
+        BreakpointStore? store,
         CancellationToken cancellationToken)
     {
+        entry.Breakpoints = breakpoints;
         OperationResult<DebugAdapterConnection> connected;
         try
         {
@@ -328,6 +437,12 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
             session = new DebugSession(entry.Connection.FromAdapter, entry.Connection.ToAdapter, configuration, _options);
             entry.Session = new ManagedDebugSession(entry.Id, session);
             _active ??= entry;
+        }
+
+        // Before the start, so that changes made while it runs are sent too.
+        if (store is not null)
+        {
+            session.UseBreakpoints(store);
         }
 
         // Raised on the session's read loop with its lock held, so the end runs elsewhere (EndAsync).
@@ -366,9 +481,9 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
         {
             if (session is not null)
             {
-                // Best effort: the answer does not matter, and an adapter that is gone or was never initialized
-                // is not contacted at all.
-                await session.RequestAsync(DapCommands.Disconnect, timeout: _disconnectTimeout).ConfigureAwait(false);
+                // Best effort: the answers do not matter, and an adapter that is gone or was never initialized is
+                // not contacted at all.
+                await session.EndDebuggingAsync(_disconnectTimeout).ConfigureAwait(false);
             }
 
             await entry.Cancellation.CancelAsync().ConfigureAwait(false);
@@ -433,6 +548,18 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
             ["reason"] = "terminated",
         });
 
+    private static OperationError DisposedError() =>
+        new(ErrorCodes.InvalidState, "The debug session manager has been disposed.", new Dictionary<string, string>
+        {
+            ["reason"] = "disposed",
+        });
+
+    private static OperationError RestartRefused(string reason, string message) =>
+        new(ErrorCodes.InvalidState, message, new Dictionary<string, string>
+        {
+            ["reason"] = reason,
+        });
+
     private static OperationError UnknownSession(string sessionId) =>
         new(ErrorCodes.NotFound, $"There is no debug session '{sessionId}'.", new Dictionary<string, string>
         {
@@ -458,6 +585,12 @@ public sealed partial class DebugSessionManager : IAsyncDisposable
         public TaskCompletionSource TerminationRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public DebugAdapterConnection? Connection { get; set; }
+
+        /// <summary>True while a restart of this session is in flight; a second restart is refused until it ends.</summary>
+        public bool Restarting { get; set; }
+
+        /// <summary>The breakpoints the session was started with; a restart without a store starts with them again.</summary>
+        public IReadOnlyList<SourceBreakpoints>? Breakpoints { get; set; }
 
         /// <summary>Null until the adapter is connected; the entry is listed from then on.</summary>
         public ManagedDebugSession? Session { get; set; }

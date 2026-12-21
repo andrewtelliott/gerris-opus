@@ -1,0 +1,6 @@
+{
+  "id": "xslt",
+  "name": "XSLT",
+  "extensions": [".xsl", ".xslt"],
+  "comments": { "block": { "start": "<!--", "end": "-->" } }
+}

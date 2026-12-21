@@ -1,0 +1,80 @@
+{
+  "name": "TOML",
+  "scopeName": "source.toml",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#table" },
+    { "include": "#key" },
+    { "include": "#value" }
+  ],
+  "repository": {
+    "comment": {
+      "match": "#.*$",
+      "name": "comment.line.number-sign.toml"
+    },
+    "table": {
+      "match": "^\\s*(\\[\\[?)\\s*([^\\]]+?)\\s*(\\]\\]?)",
+      "captures": {
+        "1": { "name": "punctuation.definition.table.toml" },
+        "2": { "name": "entity.name.section.toml" },
+        "3": { "name": "punctuation.definition.table.toml" }
+      }
+    },
+    "key": {
+      "match": "^\\s*([A-Za-z0-9_-]+|\"[^\"]*\"|'[^']*')(\\s*)(=)",
+      "captures": {
+        "1": { "name": "variable.other.key.toml" },
+        "3": { "name": "keyword.operator.assignment.toml" }
+      }
+    },
+    "value": {
+      "patterns": [
+        { "include": "#multiline-basic-string" },
+        { "include": "#multiline-literal-string" },
+        { "include": "#basic-string" },
+        { "include": "#literal-string" },
+        { "include": "#boolean" },
+        { "include": "#datetime" },
+        { "include": "#number" }
+      ]
+    },
+    "escape": {
+      "match": "\\\\(?:[btnfr\"\\\\]|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})",
+      "name": "constant.character.escape.toml"
+    },
+    "basic-string": {
+      "begin": "\"(?!\"\")",
+      "end": "(?<!\\\\)\"|$",
+      "name": "string.quoted.double.toml",
+      "patterns": [{ "include": "#escape" }]
+    },
+    "literal-string": {
+      "begin": "'(?!'')",
+      "end": "'|$",
+      "name": "string.quoted.single.toml"
+    },
+    "multiline-basic-string": {
+      "begin": "\"\"\"",
+      "end": "\"\"\"",
+      "name": "string.quoted.triple.double.toml",
+      "patterns": [{ "include": "#escape" }]
+    },
+    "multiline-literal-string": {
+      "begin": "'''",
+      "end": "'''",
+      "name": "string.quoted.triple.single.toml"
+    },
+    "boolean": {
+      "match": "\\b(true|false)\\b",
+      "name": "constant.language.boolean.toml"
+    },
+    "datetime": {
+      "match": "\\d{4}-\\d{2}-\\d{2}(?:[Tt ]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:[Zz]|[+-]\\d{2}:\\d{2})?)?|\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?",
+      "name": "constant.other.datetime.toml"
+    },
+    "number": {
+      "match": "(?<![\\w.])[+-]?(?:0x[0-9A-Fa-f_]+|0o[0-7_]+|0b[01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d[\\d_]*)?|inf|nan)(?![\\w.])",
+      "name": "constant.numeric.toml"
+    }
+  }
+}
