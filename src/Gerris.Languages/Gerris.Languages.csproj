@@ -19,4 +19,8 @@
     <!-- Built-in language definitions are data: copied to languages/ next to every host and test output. -->
     <Content Include="Definitions\Data\*.json" Link="languages\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Tree-sitter highlight queries (G-106), one per grammar, looked up by grammar id. -->
+    <EmbeddedResource Include="Highlighting\Queries\*.scm" LogicalName="Gerris.Languages.Highlighting.Queries.%(Filename).scm" />
+  </ItemGroup>
 </Project>
