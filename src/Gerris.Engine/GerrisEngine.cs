@@ -11,6 +11,7 @@ using Gerris.Debugging.Breakpoints;
 using Gerris.Languages.Definitions;
 using Gerris.Languages.Lsp;
 using Gerris.Languages.Providers;
+using Gerris.Platform.Processes;
 using Gerris.Tools.Execution;
 using Gerris.Tools.Git;
 using Gerris.Tools.Terminals;
@@ -34,7 +35,14 @@ public sealed record EngineOptions(
     int EventCapacity = 4096,
     TimeProvider? Time = null,
     string? DataDirectory = null,
-    IReadOnlyDictionary<string, ProviderCommand>? DebugAdapters = null);
+    IReadOnlyDictionary<string, ProviderCommand>? DebugAdapters = null)
+{
+    /// <summary>
+    /// Test seam: replaces only the process start of a debug adapter. The workspace-trust and adapter-configured gates
+    /// still run first, so a seam never bypasses them. Null (the default) starts the real process.
+    /// </summary>
+    internal Func<ProcessSpec, OperationResult<DebugAdapterConnection>>? AdapterProcessStarter { get; init; }
+}
 
 /// <summary>An engine-level event delivered through <see cref="GerrisEngine.Events"/>.</summary>
 public sealed record EngineEvent(string Kind, string? Subject = null);
@@ -53,6 +61,7 @@ public sealed class GerrisEngine : IDisposable
     private static readonly TimeSpan WorkspaceCloseTimeout = TimeSpan.FromSeconds(5);
 
     private readonly IReadOnlyDictionary<string, ProviderCommand> _debugAdapters;
+    private readonly Func<ProcessSpec, OperationResult<DebugAdapterConnection>> _startAdapterProcess;
     private WorkspaceRoot? _openRoot;
     private int _disposed;
 
@@ -62,6 +71,7 @@ public sealed class GerrisEngine : IDisposable
         Time = options.Time ?? TimeProvider.System;
         PathRules = PathRules.Default;
         _debugAdapters = options.DebugAdapters ?? new Dictionary<string, ProviderCommand>(StringComparer.Ordinal);
+        _startAdapterProcess = options.AdapterProcessStarter ?? DebugAdapterConnection.StartProcess;
         Commands = new CommandRegistry();
         Events = new EventStream<EngineEvent>(options.EventCapacity, Time);
         if (options.DataDirectory is { } dataDirectory)
@@ -282,7 +292,7 @@ public sealed class GerrisEngine : IDisposable
             return ValueTask.FromResult(OperationResult<DebugAdapterConnection>.Failure(spec.Error));
         }
 
-        return ValueTask.FromResult(DebugAdapterConnection.StartProcess(spec.Value));
+        return ValueTask.FromResult(_startAdapterProcess(spec.Value));
     }
 
     private static ServiceDescription Describe(string name, object service) => new(name, service.GetType().FullName!);
