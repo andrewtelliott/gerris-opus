@@ -68,9 +68,9 @@ internal static class ReplaceTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("preview_replacement", PreviewSchema, McpToolAdapters.Sync(PreviewReplacement)),
-        new("replace_in_document", ReplaceInDocumentSchema, McpToolAdapters.Sync(ReplaceInDocument)),
-        new("replace_in_workspace", ReplaceInWorkspaceSchema, McpToolAdapters.Sync(ReplaceInWorkspace)),
+        new("preview_replacement", PreviewSchema, McpToolAdapters.Sync(PreviewReplacement), ReplaceJsonContext.Default.ReplacementPreviewResult),
+        new("replace_in_document", ReplaceInDocumentSchema, McpToolAdapters.Sync(ReplaceInDocument), ReplaceJsonContext.Default.ChangedDocument),
+        new("replace_in_workspace", ReplaceInWorkspaceSchema, McpToolAdapters.Sync(ReplaceInWorkspace), ReplaceJsonContext.Default.WorkspaceReplaceOutcome),
     ];
 
     private static CallToolResult PreviewReplacement(McpToolCall call) =>
@@ -395,7 +395,9 @@ internal sealed record WorkspaceReplaceOutcome(IReadOnlyList<ChangedDocument> Ch
 /// <summary>The replace tools' JSON contract (NativeAOT-safe, same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(PreviewArgs))]
 [JsonSerializable(typeof(ReplaceInDocumentArgs))]
 [JsonSerializable(typeof(ReplaceInWorkspaceArgs))]

@@ -119,6 +119,62 @@ public sealed class CommandRegistryTests
         Assert.AreEqual("InvalidOperationException: boom", result.Error.Message);
     }
 
+    [TestMethod]
+    public async Task InvokeAsync_UiOnlyCommandFromNonDesktopOrigin_ReturnsNotFoundWithoutRunning()
+    {
+        var registry = new CommandRegistry();
+        var ran = false;
+        registry.Register(Descriptor("gerris.ui.only") with { UiOnly = true }, (_, _, _) =>
+        {
+            ran = true;
+            return Ok("ran");
+        });
+
+        var result = await registry.InvokeAsync("gerris.ui.only", null, new CommandContext("mcp", _ => true), CancellationToken.None);
+
+        Assert.AreEqual(ErrorCodes.NotFound, result.Error!.Code);
+        Assert.IsFalse(ran);
+    }
+
+    [TestMethod]
+    public async Task InvokeAsync_RequiredScopeDenied_ReturnsPermissionDeniedWithoutRunning()
+    {
+        var registry = new CommandRegistry();
+        var ran = false;
+        registry.Register(Descriptor("gerris.edit") with { RequiredScope = "Edit" }, (_, _, _) =>
+        {
+            ran = true;
+            return Ok("ran");
+        });
+
+        var result = await registry.InvokeAsync("gerris.edit", null, new CommandContext("mcp", scope => scope == "Read"), CancellationToken.None);
+
+        Assert.AreEqual(ErrorCodes.PermissionDenied, result.Error!.Code);
+        Assert.IsFalse(ran);
+    }
+
+    [TestMethod]
+    public async Task InvokeAsync_RequiredScopeGranted_RunsHandler()
+    {
+        var registry = new CommandRegistry();
+        registry.Register(Descriptor("gerris.edit") with { RequiredScope = "Edit" }, (_, _, _) => Ok("ran"));
+
+        var result = await registry.InvokeAsync("gerris.edit", null, new CommandContext("mcp", scope => scope == "Edit"), CancellationToken.None);
+
+        Assert.IsTrue(result.IsSuccess);
+    }
+
+    [TestMethod]
+    public async Task InvokeAsync_ContextWithoutScopePredicate_RunsScopedCommand()
+    {
+        var registry = new CommandRegistry();
+        registry.Register(Descriptor("gerris.edit") with { RequiredScope = "Edit" }, (_, _, _) => Ok("ran"));
+
+        var result = await registry.InvokeAsync("gerris.edit", null, CommandContext.Desktop, CancellationToken.None);
+
+        Assert.IsTrue(result.IsSuccess);
+    }
+
     private static CommandDescriptor Descriptor(string id) => new(id, "Save", "File");
 
     private static ValueTask<OperationResult<JsonElement?>> Ok(string value) =>

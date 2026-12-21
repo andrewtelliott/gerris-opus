@@ -12,8 +12,8 @@ internal static class FileCreationTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("create_file", CreateFileArguments, McpToolAdapters.Sync(CreateFile)),
-        new("create_directory", CreateDirectoryArguments, McpToolAdapters.Sync(CreateDirectory)),
+        new("create_file", CreateFileArguments, McpToolAdapters.Sync(CreateFile), FileCreationToolsJson.Default.FileEntryInfo),
+        new("create_directory", CreateDirectoryArguments, McpToolAdapters.Sync(CreateDirectory), FileCreationToolsJson.Default.FileEntryInfo),
     ];
 
     private static CallToolResult CreateFile(McpToolCall call) =>
@@ -43,7 +43,9 @@ internal sealed record CreateDirectoryArgs : IWorkspaceArguments
 /// <summary>Source-generated JSON contract for the file creation tools (NativeAOT-safe; same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(CreateFileArgs))]
 [JsonSerializable(typeof(CreateDirectoryArgs))]
 [JsonSerializable(typeof(FileEntryInfo))]

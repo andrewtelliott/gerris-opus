@@ -23,9 +23,9 @@ internal static class TreeTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("get_workspace_tree", TreeArguments, McpToolAdapters.Sync(GetWorkspaceTree)),
-        new("list_files", ListArguments, McpToolAdapters.Sync(ListFiles)),
-        new("get_file_info", InfoArguments, McpToolAdapters.Sync(GetFileInfo)),
+        new("get_workspace_tree", TreeArguments, McpToolAdapters.Sync(GetWorkspaceTree), TreeToolsJson.Default.EntryPage),
+        new("list_files", ListArguments, McpToolAdapters.Sync(ListFiles), TreeToolsJson.Default.EntryPage),
+        new("get_file_info", InfoArguments, McpToolAdapters.Sync(GetFileInfo), TreeToolsJson.Default.FileEntryInfo),
     ];
 
     private static CallToolResult GetWorkspaceTree(McpToolCall call) =>
@@ -141,7 +141,9 @@ internal sealed record EntryPage(IReadOnlyList<FileEntryInfo> Entries, string? N
 /// <summary>Source-generated JSON contract for the tree and metadata tools (NativeAOT-safe; same options as <see cref="McpJsonContext"/>).</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(WorkspaceTreeArgs))]
 [JsonSerializable(typeof(ListFilesArgs))]
 [JsonSerializable(typeof(FileInfoArgs))]

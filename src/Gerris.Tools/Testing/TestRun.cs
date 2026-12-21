@@ -61,6 +61,9 @@ public sealed class TestRun
     /// <summary>The execution behind this run. Its <see cref="ExecutionOperation.Completion"/> ends the run.</summary>
     public ExecutionOperation Execution { get; }
 
+    /// <summary>True once the runner process has exited or the run was stopped; the run's snapshot no longer changes.</summary>
+    public bool IsFinished => Execution.Snapshot().State != ExecutionState.Running;
+
     /// <summary>Reads the run as it is now. Once the process has finished the result does not change.</summary>
     public TestRunSnapshot Snapshot()
     {
