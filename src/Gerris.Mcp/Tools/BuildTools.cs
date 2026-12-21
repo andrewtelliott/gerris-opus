@@ -43,12 +43,12 @@ internal static class BuildTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("list_build_configurations", ListSchema, McpToolAdapters.Sync(ListBuildConfigurations)),
-        new("build_project", StartSchema, McpToolAdapters.Sync(BuildProject)),
-        new("clean_project", StartSchema, McpToolAdapters.Sync(CleanProject)),
-        new("get_build_status", OperationSchema, McpToolAdapters.Sync(GetBuildStatus)),
-        new("get_build_diagnostics", DiagnosticsSchema, McpToolAdapters.Sync(GetBuildDiagnostics)),
-        new("cancel_build", OperationSchema, McpToolAdapters.Sync(CancelBuild)),
+        new("list_build_configurations", ListSchema, McpToolAdapters.Sync(ListBuildConfigurations), ExecutionToolsJsonContext.Default.McpPageBuildConfigurationEntry),
+        new("build_project", StartSchema, McpToolAdapters.Sync(BuildProject), ExecutionToolsJsonContext.Default.OperationStarted),
+        new("clean_project", StartSchema, McpToolAdapters.Sync(CleanProject), ExecutionToolsJsonContext.Default.OperationStarted),
+        new("get_build_status", OperationSchema, McpToolAdapters.Sync(GetBuildStatus), ExecutionToolsJsonContext.Default.OperationStatus),
+        new("get_build_diagnostics", DiagnosticsSchema, McpToolAdapters.Sync(GetBuildDiagnostics), ExecutionToolsJsonContext.Default.McpPageBuildDiagnostic),
+        new("cancel_build", OperationSchema, McpToolAdapters.Sync(CancelBuild), McpJsonContext.Default.Unit),
     ];
 
     private static CallToolResult ListBuildConfigurations(McpToolCall call) =>

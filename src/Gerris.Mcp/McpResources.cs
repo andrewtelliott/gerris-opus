@@ -317,6 +317,8 @@ public static class McpResources
         new($"{error.Code}: {error.Message}", McpErrorCode.InvalidParams);
 }
 
-[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(McpResources.ResourceEntry))]
 internal sealed partial class McpResourceJsonContext : JsonSerializerContext;

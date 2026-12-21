@@ -37,10 +37,10 @@ internal static class RunTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("run_project", StartSchema, McpToolAdapters.Sync(RunProject)),
-        new("stop_process", OperationSchema, McpToolAdapters.Sync(StopProcess)),
-        new("get_process_status", OperationSchema, McpToolAdapters.Sync(GetProcessStatus)),
-        new("get_process_output", OutputSchema, McpToolAdapters.Sync(GetProcessOutput)),
+        new("run_project", StartSchema, McpToolAdapters.Sync(RunProject), ExecutionToolsJsonContext.Default.OperationStarted),
+        new("stop_process", OperationSchema, McpToolAdapters.Sync(StopProcess), McpJsonContext.Default.Unit),
+        new("get_process_status", OperationSchema, McpToolAdapters.Sync(GetProcessStatus), ExecutionToolsJsonContext.Default.OperationStatus),
+        new("get_process_output", OutputSchema, McpToolAdapters.Sync(GetProcessOutput), ExecutionToolsJsonContext.Default.McpTextPage),
     ];
 
     private static CallToolResult RunProject(McpToolCall call) =>

@@ -216,7 +216,7 @@
     {
       "name": "build_project",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-270",
       "description": "Start a build and return its operation ID.",
       "scopes": [
@@ -225,12 +225,48 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "configurationId": {
+            "type": "string",
+            "description": "Id from list_build_configurations."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "configurationId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "configurationId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "operationId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "configurationId",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "cancel_build",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-270",
       "description": "Cancel a running build.",
       "scopes": [
@@ -239,7 +275,32 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "operationId": {
+            "type": "string",
+            "description": "Id returned by build_project or clean_project."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "operationId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "operationId"
+      ],
+      "result": {
+        "properties": []
+      }
     },
     {
       "name": "cancel_operation",
@@ -258,7 +319,7 @@
     {
       "name": "cancel_test_run",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-272",
       "description": "Cancel a running test run.",
       "scopes": [
@@ -267,12 +328,37 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "runId": {
+            "type": "string",
+            "description": "Id returned by run_tests, run_test or debug_test."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "runId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "runId"
+      ],
+      "result": {
+        "properties": []
+      }
     },
     {
       "name": "clean_project",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-270",
       "description": "Start a clean of build outputs and return its operation ID.",
       "scopes": [
@@ -281,7 +367,43 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "configurationId": {
+            "type": "string",
+            "description": "Id from list_build_configurations."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "configurationId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "configurationId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "operationId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "configurationId",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "clear_breakpoints",
@@ -766,7 +888,7 @@
     {
       "name": "debug_test",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-272",
       "description": "Run one test under the debugger.",
       "scopes": [
@@ -776,7 +898,45 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "profileId": {
+            "type": "string",
+            "description": "Id of a test configuration from list_test_configurations."
+          },
+          "testName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A test name as discover_tests lists it, or Class.Method. It must name exactly one listed test."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "profileId",
+          "testName"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "profileId",
+        "testName"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "runId",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "delete_path",
@@ -836,7 +996,7 @@
     {
       "name": "discover_tests",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-272",
       "description": "Discover the tests of a project.",
       "scopes": [
@@ -845,7 +1005,58 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "profileId": {
+            "type": "string",
+            "description": "Id of a test configuration from list_test_configurations."
+          },
+          "noBuild": {
+            "type": "boolean",
+            "description": "Run without building first. Default false."
+          },
+          "discoveryId": {
+            "type": "string",
+            "description": "discoveryId of an earlier discover_tests call. With cursor, pages that listing without discovering again; profileId is then not needed."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "discoveryId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "enable_breakpoint",
@@ -878,7 +1089,7 @@
     {
       "name": "execute_command",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-276",
       "description": "Invoke a registered non-visual command; the command\u0027s own scope is also required.",
       "scopes": [
@@ -887,7 +1098,33 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "arguments": {}
+        },
+        "required": [
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "commandId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "result",
+            "type": "object",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "find_declaration",
@@ -1013,7 +1250,7 @@
     {
       "name": "get_active_services",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-278",
       "description": "List the active shared services and providers.",
       "scopes": [
@@ -1022,7 +1259,22 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "required": [],
+      "result": {
+        "properties": [
+          {
+            "name": "services",
+            "type": "array",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_breakpoint_status",
@@ -1041,7 +1293,7 @@
     {
       "name": "get_build_diagnostics",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-270",
       "description": "Return the diagnostics a build produced, paged.",
       "scopes": [
@@ -1050,12 +1302,52 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "operationId": {
+            "type": "string",
+            "description": "Id returned by build_project or clean_project."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Cursor from a previous page of get_build_diagnostics; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "operationId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "operationId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_build_status",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-270",
       "description": "Report a build\u0027s state and result.",
       "scopes": [
@@ -1064,7 +1356,58 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "operationId": {
+            "type": "string",
+            "description": "Id returned by build_project or clean_project."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "operationId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "operationId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "operationId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "configurationId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "exitCode",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "error",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_call_stack",
@@ -1083,7 +1426,7 @@
     {
       "name": "get_capabilities",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-278",
       "description": "Report which features and providers are available.",
       "scopes": [
@@ -1092,7 +1435,32 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "required": [],
+      "result": {
+        "properties": [
+          {
+            "name": "profile",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "scopes",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "tools",
+            "type": "array",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_changed_files",
@@ -1236,7 +1604,7 @@
     {
       "name": "get_command_info",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-276",
       "description": "Describe one registered command.",
       "scopes": [
@@ -1245,7 +1613,47 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "commandId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "id",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "title",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "category",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "requiredScope",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_comments",
@@ -1857,7 +2265,7 @@
     {
       "name": "get_editor_status",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-278",
       "description": "Report the editor\u0027s host, workspace and session state.",
       "scopes": [
@@ -1866,7 +2274,52 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "required": [],
+      "result": {
+        "properties": [
+          {
+            "name": "host",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "workspaceOpen",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "workspaceTrusted",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "openDocuments",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "terminals",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "debugSessionActive",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "latestEvent",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_enclosing_node",
@@ -1938,7 +2391,7 @@
     {
       "name": "get_events",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-278",
       "description": "Return events after a sequence cursor, bounded.",
       "scopes": [
@@ -1947,7 +2400,57 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "afterSequence": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "additionalProperties": false
+      },
+      "required": [],
+      "result": {
+        "properties": [
+          {
+            "name": "events",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "lost",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "oldestRetained",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "latest",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "timedOut",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_file_diff",
@@ -2233,7 +2736,7 @@
     {
       "name": "get_language_configuration",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-276",
       "description": "Return one language definition.",
       "scopes": [
@@ -2242,7 +2745,62 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "languageId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "languageId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "languageId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "id",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "extensions",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "fileNames",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "grammar",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "hasLanguageServer",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "hasDebugAdapter",
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_language_provider_setup_guidance",
@@ -2289,7 +2847,7 @@
     {
       "name": "get_memory_usage",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-278",
       "description": "Report process memory metrics.",
       "scopes": [
@@ -2298,7 +2856,42 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "required": [],
+      "result": {
+        "properties": [
+          {
+            "name": "managedHeapBytes",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "workingSetBytes",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "gen0Collections",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "gen1Collections",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "gen2Collections",
+            "type": "number",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "get_operation_status",
@@ -2378,7 +2971,7 @@
     {
       "name": "get_process_output",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-271",
       "description": "Read a started program\u0027s captured stdout and stderr, paged.",
       "scopes": [
@@ -2387,12 +2980,52 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "processId": {
+            "type": "string",
+            "description": "Id returned by run_project."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Cursor from a previous page of get_process_output; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "processId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "processId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "text",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_process_status",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-271",
       "description": "Report a started program\u0027s state and exit code.",
       "scopes": [
@@ -2401,7 +3034,58 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "processId": {
+            "type": "string",
+            "description": "Id returned by run_project."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "processId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "processId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "operationId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "configurationId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "exitCode",
+            "type": "number",
+            "nullable": true
+          },
+          {
+            "name": "error",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_scopes",
@@ -2420,7 +3104,7 @@
     {
       "name": "get_service_diagnostics",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-278",
       "description": "Return bounded diagnostic logs of the shared services, with secrets redacted.",
       "scopes": [
@@ -2429,12 +3113,36 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "required": [],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_setting",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-276",
       "description": "Return one setting, with secrets omitted.",
       "scopes": [
@@ -2443,12 +3151,42 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "name"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "name",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "value",
+            "type": "object",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_settings",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-276",
       "description": "Return the settings, with secrets omitted.",
       "scopes": [
@@ -2457,7 +3195,31 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "required": [],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_signature_help",
@@ -2828,7 +3590,7 @@
     {
       "name": "get_test_output",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-272",
       "description": "Read the captured output of a test run, paged.",
       "scopes": [
@@ -2837,12 +3599,52 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "runId": {
+            "type": "string",
+            "description": "Id returned by run_tests, run_test or debug_test."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "runId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "runId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "text",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_test_results",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-272",
       "description": "Return structured results of a test run, paged.",
       "scopes": [
@@ -2851,12 +3653,52 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "runId": {
+            "type": "string",
+            "description": "Id returned by run_tests, run_test or debug_test."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "runId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "runId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_test_status",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-272",
       "description": "Report a test run\u0027s state.",
       "scopes": [
@@ -2865,7 +3707,63 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "runId": {
+            "type": "string",
+            "description": "Id returned by run_tests, run_test or debug_test."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "runId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "runId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "status",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "passed",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "failed",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "skipped",
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "name": "partial",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "error",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "get_transaction_status",
@@ -3197,7 +4095,7 @@
     {
       "name": "list_build_configurations",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-270",
       "description": "List the available build configurations.",
       "scopes": [
@@ -3206,12 +4104,46 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Cursor from a previous page of list_build_configurations; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_commands",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-276",
       "description": "List the registered non-visual commands.",
       "scopes": [
@@ -3220,7 +4152,31 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "required": [],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_debug_configurations",
@@ -3322,7 +4278,7 @@
     {
       "name": "list_language_configurations",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-276",
       "description": "List the language definitions.",
       "scopes": [
@@ -3331,7 +4287,31 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "required": [],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_open_documents",
@@ -3384,7 +4364,7 @@
     {
       "name": "list_projects",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-280",
       "description": "List the discovered projects and the startup project.",
       "scopes": [
@@ -3393,7 +4373,46 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Cursor from a previous page of list_projects; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "startupProject",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "truncated",
+            "type": "boolean",
+            "nullable": false
+          },
+          {
+            "name": "projects",
+            "type": "object",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "list_resources",
@@ -3412,7 +4431,7 @@
     {
       "name": "list_run_configurations",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-280",
       "description": "List the available run configurations.",
       "scopes": [
@@ -3421,7 +4440,41 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Cursor from a previous page of list_run_configurations; omit for the first page."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "list_terminals",
@@ -3440,7 +4493,7 @@
     {
       "name": "list_test_configurations",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-272",
       "description": "List the available test configurations.",
       "scopes": [
@@ -3449,7 +4502,41 @@
       "hints": [
         "ReadOnly",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor of the previous page."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "items",
+            "type": "array",
+            "nullable": false
+          },
+          {
+            "name": "nextCursor",
+            "type": "string",
+            "nullable": true
+          }
+        ]
+      }
     },
     {
       "name": "move_path",
@@ -4609,7 +5696,7 @@
     {
       "name": "run_project",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-271",
       "description": "Start a program from a run configuration.",
       "scopes": [
@@ -4618,12 +5705,48 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "configurationId": {
+            "type": "string",
+            "description": "Id from list_run_configurations."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "configurationId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "configurationId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "operationId",
+            "type": "string",
+            "nullable": false
+          },
+          {
+            "name": "configurationId",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "run_test",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-272",
       "description": "Start a run of one test and return its operation ID.",
       "scopes": [
@@ -4632,12 +5755,54 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "profileId": {
+            "type": "string",
+            "description": "Id of a test configuration from list_test_configurations."
+          },
+          "testName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A test name as discover_tests lists it, or Class.Method. It must name exactly one listed test."
+          },
+          "noBuild": {
+            "type": "boolean",
+            "description": "Run without building first. Default false."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "profileId",
+          "testName"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "profileId",
+        "testName"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "runId",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "run_tests",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-272",
       "description": "Start a test run, optionally filtered, and return its operation ID.",
       "scopes": [
@@ -4646,7 +5811,42 @@
       "hints": [
         "Destructive",
         "OpenWorld"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "profileId": {
+            "type": "string",
+            "description": "Id of a test configuration from list_test_configurations."
+          },
+          "noBuild": {
+            "type": "boolean",
+            "description": "Run without building first. Default false."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "profileId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "profileId"
+      ],
+      "result": {
+        "properties": [
+          {
+            "name": "runId",
+            "type": "string",
+            "nullable": false
+          }
+        ]
+      }
     },
     {
       "name": "save_all_documents",
@@ -4935,7 +6135,7 @@
     {
       "name": "select_startup_project",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-280",
       "description": "Select the startup project used by build, run and debug.",
       "scopes": [
@@ -4943,7 +6143,32 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of a discovered project file, relative to the workspace root. Solutions are refused."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "path"
+      ],
+      "result": {
+        "properties": []
+      }
     },
     {
       "name": "set_breakpoint",
@@ -5004,7 +6229,7 @@
     {
       "name": "set_setting",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-276",
       "description": "Change one setting.",
       "scopes": [
@@ -5012,7 +6237,29 @@
       ],
       "hints": [
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {}
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "result": {
+        "properties": []
+      }
     },
     {
       "name": "set_variable_value",
@@ -5137,7 +6384,7 @@
     {
       "name": "stop_process",
       "kind": "tool",
-      "status": "pending",
+      "status": "implemented",
       "backlogTask": "G-271",
       "description": "Terminate a started program and its child processes.",
       "scopes": [
@@ -5146,7 +6393,32 @@
       "hints": [
         "Destructive",
         "Idempotent"
-      ]
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Id from get_workspace."
+          },
+          "processId": {
+            "type": "string",
+            "description": "Id returned by run_project."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "processId"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "workspaceId",
+        "processId"
+      ],
+      "result": {
+        "properties": []
+      }
     },
     {
       "name": "switch_branch",

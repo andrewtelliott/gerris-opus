@@ -57,15 +57,15 @@ internal static class TestTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("list_test_configurations", ListConfigurationsSchema, McpToolAdapters.Sync(ListConfigurations)),
-        new("discover_tests", DiscoverSchema, (call, cancellationToken) => DiscoverTests(call, cancellationToken)),
-        new("run_tests", RunTestsSchema, McpToolAdapters.Sync(RunAll)),
-        new("run_test", RunTestSchema, (call, cancellationToken) => RunOne(call, cancellationToken)),
-        new("debug_test", DebugTestSchema, McpToolAdapters.Sync(DebugOne)),
-        new("get_test_status", RunSchema, McpToolAdapters.Sync(GetStatus)),
-        new("get_test_results", RunPageSchema, McpToolAdapters.Sync(GetResults)),
-        new("get_test_output", RunPageSchema, McpToolAdapters.Sync(GetOutput)),
-        new("cancel_test_run", RunSchema, McpToolAdapters.Sync(Cancel)),
+        new("list_test_configurations", ListConfigurationsSchema, McpToolAdapters.Sync(ListConfigurations), TestToolsJsonContext.Default.McpPageTestConfiguration),
+        new("discover_tests", DiscoverSchema, (call, cancellationToken) => DiscoverTests(call, cancellationToken), TestToolsJsonContext.Default.TestDiscoveryPage),
+        new("run_tests", RunTestsSchema, McpToolAdapters.Sync(RunAll), TestToolsJsonContext.Default.TestRunStarted),
+        new("run_test", RunTestSchema, (call, cancellationToken) => RunOne(call, cancellationToken), TestToolsJsonContext.Default.TestRunStarted),
+        new("debug_test", DebugTestSchema, McpToolAdapters.Sync(DebugOne), TestToolsJsonContext.Default.TestRunStarted),
+        new("get_test_status", RunSchema, McpToolAdapters.Sync(GetStatus), TestToolsJsonContext.Default.TestRunState),
+        new("get_test_results", RunPageSchema, McpToolAdapters.Sync(GetResults), TestToolsJsonContext.Default.McpPageTestCase),
+        new("get_test_output", RunPageSchema, McpToolAdapters.Sync(GetOutput), TestToolsJsonContext.Default.McpTextPage),
+        new("cancel_test_run", RunSchema, McpToolAdapters.Sync(Cancel), McpJsonContext.Default.Unit),
     ];
 
     private static string Schema(string properties, params string[] required) =>
@@ -490,7 +490,9 @@ internal sealed class OwnedTestRun(TestRun run, ExecutionService service, string
 /// <summary>The source-generated JSON contract for the test tools (NativeAOT-safe), same options as the other groups.</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(ListConfigurationsArgs))]
 [JsonSerializable(typeof(DiscoverTestsArgs))]
 [JsonSerializable(typeof(RunTestsArgs))]

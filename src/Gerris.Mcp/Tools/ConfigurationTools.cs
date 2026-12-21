@@ -26,14 +26,14 @@ internal static class ConfigurationTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("list_commands", PageArguments, McpToolAdapters.Sync(ListCommands)),
-        new("get_command_info", CommandArguments, McpToolAdapters.Sync(GetCommandInfo)),
-        new("execute_command", ExecuteArguments, ExecuteCommand),
-        new("get_settings", PageArguments, McpToolAdapters.Sync(GetSettings)),
-        new("get_setting", NameArguments, McpToolAdapters.Sync(GetSetting)),
-        new("set_setting", SetArguments, McpToolAdapters.Sync(SetSetting)),
-        new("list_language_configurations", PageArguments, McpToolAdapters.Sync(ListLanguages)),
-        new("get_language_configuration", LanguageArguments, McpToolAdapters.Sync(GetLanguage)),
+        new("list_commands", PageArguments, McpToolAdapters.Sync(ListCommands), ConfigurationToolsJson.Default.CommandPage),
+        new("get_command_info", CommandArguments, McpToolAdapters.Sync(GetCommandInfo), ConfigurationToolsJson.Default.CommandInfo),
+        new("execute_command", ExecuteArguments, ExecuteCommand, ConfigurationToolsJson.Default.CommandOutcome),
+        new("get_settings", PageArguments, McpToolAdapters.Sync(GetSettings), ConfigurationToolsJson.Default.SettingPage),
+        new("get_setting", NameArguments, McpToolAdapters.Sync(GetSetting), ConfigurationToolsJson.Default.SettingEntry),
+        new("set_setting", SetArguments, McpToolAdapters.Sync(SetSetting), McpJsonContext.Default.Unit),
+        new("list_language_configurations", PageArguments, McpToolAdapters.Sync(ListLanguages), ConfigurationToolsJson.Default.LanguagePage),
+        new("get_language_configuration", LanguageArguments, McpToolAdapters.Sync(GetLanguage), ConfigurationToolsJson.Default.LanguageInfo),
     ];
 
     /// <summary>
@@ -228,13 +228,13 @@ internal sealed record SettingPage(IReadOnlyList<SettingEntry> Items, string? Ne
 internal sealed record LanguagePage(IReadOnlyList<LanguageInfo> Items, string? NextCursor);
 
 /// <summary>Arguments of the paged listing tools: an optional continuation cursor.</summary>
-internal sealed record ConfigPageArgs(string? Cursor);
+internal sealed record ConfigPageArgs(string? Cursor = null);
 
 /// <summary>Arguments naming one command.</summary>
 internal sealed record CommandIdArgs(string CommandId);
 
 /// <summary>Arguments of <c>execute_command</c>: the command and its optional JSON arguments.</summary>
-internal sealed record ExecuteArgs(string CommandId, JsonElement? Arguments);
+internal sealed record ExecuteArgs(string CommandId, JsonElement? Arguments = null);
 
 /// <summary>Arguments naming one setting.</summary>
 internal sealed record NameArgs(string Name);

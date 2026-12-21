@@ -36,9 +36,9 @@ internal static class ProjectTools
 
     public static IReadOnlyList<McpToolRegistration> Registrations { get; } =
     [
-        new("list_projects", ListProjectsSchema, McpToolAdapters.Sync(ListProjects)),
-        new("list_run_configurations", ListRunConfigurationsSchema, McpToolAdapters.Sync(ListRunConfigurations)),
-        new("select_startup_project", SelectStartupProjectSchema, McpToolAdapters.Sync(SelectStartupProject)),
+        new("list_projects", ListProjectsSchema, McpToolAdapters.Sync(ListProjects), ProjectToolsJsonContext.Default.ProjectListResult),
+        new("list_run_configurations", ListRunConfigurationsSchema, McpToolAdapters.Sync(ListRunConfigurations), ProjectToolsJsonContext.Default.McpPageRunConfigurationEntry),
+        new("select_startup_project", SelectStartupProjectSchema, McpToolAdapters.Sync(SelectStartupProject), McpJsonContext.Default.Unit),
     ];
 
     private static CallToolResult ListProjects(McpToolCall call) =>
