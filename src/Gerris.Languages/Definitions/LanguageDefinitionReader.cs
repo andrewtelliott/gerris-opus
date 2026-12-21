@@ -64,6 +64,11 @@ public static class LanguageDefinitionReader
         {
             files = Directory.GetFiles(directory, "*.json");
         }
+        catch (DirectoryNotFoundException) when (origin != DefinitionOrigin.BuiltIn)
+        {
+            // Users and workspaces define languages only when they want to; without a folder there is nothing to report.
+            return [];
+        }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             diagnostics.Add(new DefinitionDiagnostic(directory, "$", OperationError.FromException(exception).Message));
