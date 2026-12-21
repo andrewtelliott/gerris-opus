@@ -98,7 +98,9 @@ public sealed class GerrisEngine : IDisposable
             : LanguageRegistry.Load(LanguageRegistry.BuiltInDirectory, LanguageRegistry.UserDirectoryIn(options.DataDirectory));
         Terminals = new TerminalService(defaultWorkingDirectory: () => Workspaces.Current?.Root.Path.Value);
         Syntax = new SyntaxService(Languages, PathOfOpenDocument);
-        Debugging = new DebugSessionManager(StartDebugAdapterAsync);
+        Debugging = new DebugSessionManager(
+            StartDebugAdapterAsync,
+            watchPermission: () => Workspaces.Current?.Root is { } root && IsTrusted(root) ? EvaluationPermission.Execute : EvaluationPermission.ReadOnly);
         DebugConfigurations = new DebugConfigurationStore(
             () => Workspaces.Current,
             new DebugAdapterCatalog(_debugAdapters.Keys.Select(type => new DebugAdapterDefinition(type, type, [], []))));

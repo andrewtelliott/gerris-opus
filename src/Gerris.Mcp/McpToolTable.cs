@@ -45,6 +45,7 @@ public static class McpToolTable
             .. DebugStackTools.Registrations,
             .. DebugVariableTools.Registrations,
             .. DebugWriteTools.Registrations,
+            .. DebugExpressionTools.Registrations,
             .. DebugEventTools.Registrations,
         ], redactor);
 }
