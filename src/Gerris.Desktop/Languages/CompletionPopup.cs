@@ -184,11 +184,14 @@ internal sealed class CompletionPopup : Popup
             return;
         }
 
-        // The accept goes through the same path as the completion application: the list must still be at the document
-        // version, and its additional edits and snippet placeholders apply in one undo step. A stale list inserts nothing.
+        // A list at the document's version goes through the completion application: its additional edits and snippet
+        // placeholders apply in one undo step. A list the typing has moved past still accepts a plain entry over the
+        // word typed since its start; any other entry inserts nothing and the refetch supplies a fresh list.
         var index = _shown[_items.SelectedIndex];
         session.Mirror.Flush();
-        var result = LanguageFeatures.ApplyCompletion(session.Document, source, index);
+        var result = source.Version == session.Document.Version.Value
+            ? LanguageFeatures.ApplyCompletion(session.Document, source, index)
+            : LanguageFeatures.ApplyStaleCompletion(session.Document, source, index, session.Selection.Caret);
         Dismiss();
         if (!result.IsSuccess)
         {

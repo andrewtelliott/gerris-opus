@@ -38,6 +38,34 @@ public sealed class LanguageUiTests
     }
 
     [TestMethod]
+    public void Completion_EnterAfterAKeystrokeBeforeTheRefetchReturns_AcceptsTheStillMatchingEntry()
+    {
+        UiSession.Run(() =>
+        {
+            var editor = new EditorHarness("");
+            var requests = 0;
+            var ui = new LanguageUi(editor.Editor, Requests(complete: (offset, _) =>
+            {
+                // The refetch after the keystroke stays pending, so Enter arrives while the list is stale.
+                requests++;
+                return requests == 1
+                    ? Task.FromResult<CompletionList?>(Completion(editor, offset, """{"items":[{"label":"println","detail":"macro","insertText":"println!()"}]}"""))
+                    : new TaskCompletionSource<CompletionList?>().Task;
+            }));
+            editor.Type("pr");
+            Settle(ui.RequestCompletionAsync(CancellationToken.None));
+
+            editor.Type("i");
+            Assert.IsTrue(ui.Completion.IsOpen, "the stale list still filters by the typed prefix");
+
+            editor.Press(Key.Enter);
+            Assert.AreEqual("println!()", editor.CoreText, "the entry is accepted from the stale list over the typed word");
+            Assert.IsFalse(ui.Completion.IsOpen);
+            editor.Close();
+        });
+    }
+
+    [TestMethod]
     public void Completion_AdditionalTextEdits_AppliesThemInOneUndoStepAndPlacesTheCaretAfterTheEntry()
     {
         UiSession.Run(() =>

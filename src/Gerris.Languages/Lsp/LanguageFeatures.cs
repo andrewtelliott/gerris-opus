@@ -173,6 +173,38 @@ public static class LanguageFeatures
     }
 
     /// <summary>
+    /// Accepts entry <paramref name="index"/> of a list that the document has moved past. Only a plain, single-line entry
+    /// with no additional edits can be taken from it: it replaces the word from the list's start to <paramref name="caret"/>.
+    /// Any other entry fails with <see cref="ErrorCodes.StaleVersion"/> and the document is unchanged; request the list again.
+    /// </summary>
+    public static OperationResult<AppliedCompletion> ApplyStaleCompletion(Document document, CompletionList list, int index, int caret)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(list);
+        if ((uint)index >= (uint)list.Entries.Count)
+        {
+            return OperationResult<AppliedCompletion>.Failure(ErrorCodes.InvalidArgument, "Completion index is out of range.");
+        }
+
+        var item = list.Outcome.Result.Items[index];
+        var plain = !item.IsSnippet && item.AdditionalTextEdits.Count == 0 && item.InsertText.IndexOfAny(['\r', '\n']) < 0;
+        if (!plain || caret < list.ReplaceStart)
+        {
+            return OperationResult<AppliedCompletion>.Failure(ErrorCodes.StaleVersion, "The completion list is behind the document; request it again.");
+        }
+
+        var edit = new TextEdit(TextRange.FromBounds(list.ReplaceStart, caret), item.InsertText);
+        var change = document.ApplyEdits(document.Version, [edit]);
+        if (!change.IsSuccess)
+        {
+            return change.Error!;
+        }
+
+        var caretOffset = list.ReplaceStart + item.InsertText.Length;
+        return OperationResult<AppliedCompletion>.Success(new AppliedCompletion(change.Value!.NewVersion.Value, caretOffset, []));
+    }
+
+    /// <summary>
     /// Applies entry <paramref name="index"/> of <paramref name="list"/> to <paramref name="document"/>: the main edit and
     /// the additional edits form one batch, one version check and one undo step. It fails with
     /// <see cref="ErrorCodes.StaleVersion"/> when the document has changed since the list was parsed.
