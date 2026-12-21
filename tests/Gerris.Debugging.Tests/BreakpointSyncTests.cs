@@ -608,6 +608,37 @@ public sealed class BreakpointSyncTests
         Assert.AreEqual("exceptionBreakpointFilters", result.Error.Details["capability"]);
     }
 
+    [TestMethod]
+    public async Task Start_StoredBreakpoint_RecordsItsVerifiedStatusFromTheStartRequest()
+    {
+        var store = new BreakpointStore(PathRules.Linux);
+        store.Add(Main, 3);
+        var adapter = new FakeDebugAdapter();
+        await using var session = NewSession(adapter);
+        session.UseBreakpoints(store);
+        var notifications = 0;
+        session.BreakpointsChanged += () => Interlocked.Increment(ref notifications);
+
+        var starting = session.StartAsync(DebugSession.SourceBreakpointsOf(store));
+        await adapter.RespondAsync(await adapter.ReceiveAsync("initialize"), """{"supportsConfigurationDoneRequest":true}""");
+        var launch = await adapter.ReceiveAsync("launch");
+        await adapter.EventAsync("initialized");
+        await adapter.RespondAsync(await adapter.ReceiveAsync("setBreakpoints"), Verified(3));
+        await adapter.RespondAsync(await adapter.ReceiveAsync("configurationDone"));
+        await adapter.RespondAsync(launch);
+        var started = await starting.WaitAsync(Patience);
+        Assert.IsTrue(started.IsSuccess, started.ToString());
+
+        // The status comes from the start's own setBreakpoints answer: no second request is sent.
+        await AssertNothingElseWasSentAsync(session, adapter);
+        var breakpoints = session.Breakpoints;
+        Assert.HasCount(1, breakpoints);
+        Assert.IsTrue(breakpoints[0].Verified);
+        Assert.AreEqual(3, breakpoints[0].Line);
+        Assert.AreEqual(3, breakpoints[0].Adapter!.Id);
+        Assert.AreNotEqual(0, Volatile.Read(ref notifications));
+    }
+
     /// <summary>
     /// Plays the adapter side of a start for an adapter with <c>supportsConfigurationDoneRequest</c> plus
     /// <paramref name="capabilities"/> (JSON members, each with a leading comma). Fails when the client sends

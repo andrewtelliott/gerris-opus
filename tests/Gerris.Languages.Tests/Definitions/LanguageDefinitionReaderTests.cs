@@ -19,7 +19,7 @@ public sealed class LanguageDefinitionReaderTests
           "comments": { "line": "//", "block": { "start": "/*", "end": "*/" } },
           "indentation": { "useTabs": true, "size": 8, "increaseAfter": ["{"], "decreaseBefore": ["}"] },
           "languageServer": { "command": "demo-ls", "args": ["--stdio", "two words"], "env": { "DEMO_LOG": "1" } },
-          "debugAdapter": { "command": "/opt/demo/bin/demo-dap", },
+          "debugAdapter": { "type": "demo", "command": "/opt/demo/bin/demo-dap", },
         }
         """;
 
@@ -50,7 +50,8 @@ public sealed class LanguageDefinitionReaderTests
         Assert.AreEqual("demo-ls", second.LanguageServer!.Command);
         CollectionAssert.AreEqual(new[] { "--stdio", "two words" }, second.LanguageServer.Arguments.ToList());
         Assert.AreEqual("1", second.LanguageServer.Environment["DEMO_LOG"]);
-        Assert.AreEqual("/opt/demo/bin/demo-dap", second.DebugAdapter!.Command);
+        Assert.AreEqual("demo", second.DebugAdapter!.Type);
+        Assert.AreEqual("/opt/demo/bin/demo-dap", second.DebugAdapter.Command);
         Assert.IsEmpty(second.DebugAdapter.Arguments);
     }
 
@@ -96,8 +97,10 @@ public sealed class LanguageDefinitionReaderTests
         ["""{ "id": "x", "languageServer": { "args": ["--stdio"] } }""", "$.languageServer"],
         ["""{ "id": "x", "languageServer": { "command": " " } }""", "languageServer.command"],
         ["""{ "id": "x", "languageServer": { "command": "ls", "args": [null] } }""", "languageServer.args[0]"],
-        ["""{ "id": "x", "debugAdapter": { "command": "dap", "env": { "A=B": "1" } } }""", "debugAdapter.env"],
-        ["""{ "id": "x", "debugAdapter": { "command": "dap", "env": { "A": null } } }""", "debugAdapter.env.A"],
+        ["""{ "id": "x", "debugAdapter": { "type": "dap", "command": "dap", "env": { "A=B": "1" } } }""", "debugAdapter.env"],
+        ["""{ "id": "x", "debugAdapter": { "type": "dap", "command": "dap", "env": { "A": null } } }""", "debugAdapter.env.A"],
+        ["""{ "id": "x", "debugAdapter": { "type": "Not A Type", "command": "dap" } }""", "debugAdapter.type"],
+        ["""{ "id": "x", "debugAdapter": { "type": "dap", "command": " " } }""", "debugAdapter.command"],
     ];
 
     [TestMethod]

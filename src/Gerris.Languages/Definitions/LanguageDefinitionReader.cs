@@ -162,7 +162,15 @@ public static class LanguageDefinitionReader
         CheckList(indentation.IncreaseAfter, "indentation.increaseAfter", unique: true, TokenProblem);
         CheckList(indentation.DecreaseBefore, "indentation.decreaseBefore", unique: true, TokenProblem);
         CheckProvider(definition.LanguageServer, "languageServer");
-        CheckProvider(definition.DebugAdapter, "debugAdapter");
+        if (definition.DebugAdapter is { } debugAdapter)
+        {
+            if (!IsIdentifier(debugAdapter.Type, "-_."))
+            {
+                Report("debugAdapter.type", $"'{debugAdapter.Type}' is not a debugger type: use 1-{MaxIdLength} characters from a-z, 0-9, '-', '_', '.', starting with a letter or digit.");
+            }
+
+            CheckProvider(debugAdapter.Provider, "debugAdapter");
+        }
         return valid;
 
         void Report(string property, string message)

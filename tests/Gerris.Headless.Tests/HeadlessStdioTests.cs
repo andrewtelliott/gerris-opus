@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Gerris.Core.Security;
 using Gerris.Engine;
 using Gerris.Headless;
@@ -692,6 +693,141 @@ public sealed class HeadlessStdioTests
 
         return Process.Start(info) ?? throw new InvalidOperationException("The host process did not start.");
     }
+
+    [TestMethod]
+    public async Task Stdio_DebugProfileUserAdapter_BreakpointStopOutputAndStopEndToEnd()
+    {
+        using var temp = TempWorkspace.Create();
+        var project = PrepareDebugProject(temp);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        using var host = StartHost("--workspace", project, "--profile", "debug", "--stdio", "--data-dir", temp.PathOf("data"));
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(host.StandardInput.BaseStream, host.StandardOutput.BaseStream),
+                null,
+                null,
+                cts.Token);
+            var workspaceId = Structured(await client.CallToolAsync("get_workspace", null, cancellationToken: cts.Token)).GetProperty("workspaceId").GetString()!;
+            var sessionId = await StartAtBreakpointAsync(client, workspaceId, cts.Token);
+
+            var stopped = await WaitForStopAsync(client, workspaceId, sessionId, cts.Token);
+            Assert.IsTrue(stopped, "The breakpoint must stop the session.");
+            var pid = PidOf(await OutputTextAsync(client, workspaceId, sessionId, cts.Token));
+            Assert.IsTrue(IsAlive(pid), "The adapter process must run while the session is stopped.");
+
+            await client.CallToolAsync(
+                "stop_debugging",
+                new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["sessionId"] = sessionId },
+                cancellationToken: cts.Token);
+            Assert.IsFalse(IsAlive(pid), "Stopping the session must end its adapter process.");
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    [TestMethod]
+    public async Task Stdio_HostExitWithSessionRunning_AdapterProcessGone()
+    {
+        using var temp = TempWorkspace.Create();
+        var project = PrepareDebugProject(temp);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        using var host = StartHost("--workspace", project, "--profile", "debug", "--stdio", "--data-dir", temp.PathOf("data"));
+        try
+        {
+            await using var client = await McpClient.CreateAsync(
+                new StreamClientTransport(host.StandardInput.BaseStream, host.StandardOutput.BaseStream),
+                null,
+                null,
+                cts.Token);
+            var workspaceId = Structured(await client.CallToolAsync("get_workspace", null, cancellationToken: cts.Token)).GetProperty("workspaceId").GetString()!;
+            var sessionId = await StartAtBreakpointAsync(client, workspaceId, cts.Token);
+            Assert.IsTrue(await WaitForStopAsync(client, workspaceId, sessionId, cts.Token));
+            var pid = PidOf(await OutputTextAsync(client, workspaceId, sessionId, cts.Token));
+
+            // End of input is the host's normal exit: the engine disposes, which must end the adapter.
+            host.StandardInput.Close();
+            await host.WaitForExitAsync(cts.Token);
+
+            Assert.AreEqual(0, host.ExitCode);
+            Assert.IsFalse(IsAlive(pid), "The host exiting must end its adapter process.");
+        }
+        finally
+        {
+            Stop(host);
+        }
+    }
+
+    /// <summary>A user adapter (the fake process in its <c>dap:</c> mode) declared in the data directory, and a trusted workspace whose
+    /// <c>.gerris/debug.json</c> launches it with a breakpoint on line 2 of <c>main.demo</c>.</summary>
+    private static string PrepareDebugProject(TempWorkspace temp)
+    {
+        temp.WriteText("data/languages/demo.json", $$"""
+            {
+              "id": "demo",
+              "name": "Demo",
+              "extensions": [".demo"],
+              "debugAdapter": { "type": "demo-dap", "command": "{{FakeProcess.ExecutablePath.Replace("\\", "\\\\")}}", "args": ["dap:demo-output"] }
+            }
+            """);
+        temp.WriteText("proj/.gerris/debug.json", "{\"configurations\":[{\"name\":\"run\",\"type\":\"demo-dap\",\"request\":\"launch\"}]}");
+        temp.WriteText("proj/main.demo", "first\nsecond\nthird\n");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DataDirectory: temp.PathOf("data")));
+        engine.Trust!.Grant(engine.Workspaces.Open(temp.PathOf("proj"), watch: false).Value.Root);
+        return temp.PathOf("proj");
+    }
+
+    /// <summary>Sets a breakpoint on line 2 of <c>main.demo</c> and starts the configuration, so the session stops there.</summary>
+    private static async Task<string> StartAtBreakpointAsync(McpClient client, string workspaceId, CancellationToken cancellationToken)
+    {
+        await client.CallToolAsync(
+            "set_breakpoint",
+            new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["path"] = "main.demo", ["line"] = 2 },
+            cancellationToken: cancellationToken);
+        var started = await client.CallToolAsync(
+            "start_debugging",
+            new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["configurationName"] = "run" },
+            cancellationToken: cancellationToken);
+        return Structured(started).GetProperty("sessions")[0].GetProperty("id").GetString()!;
+    }
+
+    /// <summary>Waits for a <c>Stopped</c> event of the session, reading event batches from the cursor onward.</summary>
+    private static async Task<bool> WaitForStopAsync(McpClient client, string workspaceId, string sessionId, CancellationToken cancellationToken)
+    {
+        long cursor = 0;
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var batch = await client.CallToolAsync(
+                "wait_for_debug_event",
+                new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["afterSequence"] = cursor, ["timeoutMs"] = 10000 },
+                cancellationToken: cancellationToken);
+            var result = Structured(batch);
+            cursor = result.GetProperty("nextCursor").GetInt64();
+            foreach (var item in result.GetProperty("events").EnumerateArray())
+            {
+                if (item.GetProperty("sessionId").GetString() == sessionId && item.GetProperty("state").GetString() == "Stopped")
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static async Task<string> OutputTextAsync(McpClient client, string workspaceId, string sessionId, CancellationToken cancellationToken)
+    {
+        var output = await client.CallToolAsync(
+            "get_debug_output",
+            new Dictionary<string, object?> { ["workspaceId"] = workspaceId, ["sessionId"] = sessionId },
+            cancellationToken: cancellationToken);
+        return string.Concat(Structured(output).GetProperty("entries").EnumerateArray().Select(entry => entry.GetProperty("text").GetString()));
+    }
+
+    /// <summary>The adapter reports its own pid as console output at launch.</summary>
+    private static int PidOf(string text) => int.Parse(Regex.Match(text, @"pid:(\d+)", RegexOptions.CultureInvariant).Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
 
     private static void Stop(Process host)
     {

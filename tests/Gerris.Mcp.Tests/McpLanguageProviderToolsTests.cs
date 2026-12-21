@@ -110,6 +110,39 @@ public sealed class McpLanguageProviderToolsTests
     }
 
     [TestMethod]
+    public async Task GetLanguageProviderSetupGuidance_MissingDebugAdapter_NamesTypeCommandAndConfigKey()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("data/languages/demo.json", """
+            {
+              "id": "demo",
+              "name": "Demo",
+              "extensions": [".demo"],
+              "debugAdapter": { "type": "demo-dap", "command": "gerris-no-such-debug-adapter" }
+            }
+            """);
+        var (engine, _) = McpExecutionTestKit.OpenTrusted(temp, "");
+        using (engine)
+        {
+            var client = await ConnectAsync(engine, temp, McpProfile.ReadOnly, cts.Token);
+            var workspaceId = await McpDocumentTestKit.WorkspaceIdAsync(client, cts.Token);
+
+            var guidance = McpExecutionTestKit.Structured(await client.CallToolAsync(
+                "get_language_provider_setup_guidance", McpExecutionTestKit.Args(workspaceId, ("languageId", "demo")), cancellationToken: cts.Token));
+
+            var adapter = guidance.GetProperty("prerequisites")[1];
+            Assert.AreEqual("debug_adapter", adapter.GetProperty("kind").GetString());
+            Assert.AreEqual("missing", adapter.GetProperty("state").GetString());
+            Assert.AreEqual("gerris-no-such-debug-adapter", adapter.GetProperty("name").GetString());
+            var message = adapter.GetProperty("message").GetString()!;
+            StringAssert.Contains(message, "'demo-dap'");
+            StringAssert.Contains(message, "gerris-no-such-debug-adapter");
+            StringAssert.Contains(message, "\"debugAdapter\"");
+        }
+    }
+
+    [TestMethod]
     public async Task GetLanguageProviderSetupGuidance_UnknownLanguage_IsNotFound()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
