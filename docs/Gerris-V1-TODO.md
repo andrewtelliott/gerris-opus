@@ -231,43 +231,43 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [x] G-204. Define execution configuration schema for build/run/test commands. Validation: Test: working directory, argument arrays, environment and command identifiers validate and round-trip. — Evidence: `docs/evidence/G-204.md`
 - [x] G-205. Implement solution/project discovery. Validation: Test: nested .sln/.slnx/.csproj and package.json discovered while ignored folders skipped. — Evidence: `docs/evidence/G-205.md`
 - [x] G-206. Implement startup project selection. Validation: Test: selection persists, deleted project invalidates selection, no solution-wide process launched accidentally. — Evidence: `docs/evidence/G-206.md`
-- [ ] G-207. Implement launchSettings.json parsing. Validation: Test: project profiles, arguments, environment and application URLs resolved; unsupported profile types explicitly rejected.
-- [ ] G-208. Implement environment and argument merging. Validation: Test: overrides follow documented precedence, secrets redacted in status/logs.
-- [ ] G-209. Implement configurable build command execution. Validation: Integration: fixture build exits with expected status and streams; cancellation stops process tree.
-- [ ] G-210. Implement build diagnostics parsing. Validation: Test: MSBuild file/line/severity/message and npm/compiler fixture diagnostics normalized; unknown output retained.
+- [x] G-207. Implement launchSettings.json parsing. Validation: Test: project profiles, arguments, environment and application URLs resolved; unsupported profile types explicitly rejected. — Evidence: `docs/evidence/G-207.md`
+- [x] G-208. Implement environment and argument merging. Validation: Test: overrides follow documented precedence, secrets redacted in status/logs. — Evidence: `docs/evidence/G-208.md`
+- [x] G-209. Implement configurable build command execution. Validation: Integration: fixture build exits with expected status and streams; cancellation stops process tree. — Evidence: `docs/evidence/G-209.md`
+- [x] G-210. Implement build diagnostics parsing. Validation: Test: MSBuild file/line/severity/message and npm/compiler fixture diagnostics normalized; unknown output retained. — Evidence: `docs/evidence/G-210.md`
 - [ ] G-211. Implement build status and output panel. Validation: UI test: start/cancel/status and diagnostic navigation use shared service.
-- [ ] G-212. Implement clean and dependency restore commands. Validation: Integration: dotnet clean/restore and npm install or ci invoked only on explicit trusted request; fixture records arguments.
-- [ ] G-213. Implement application run/stop command. Validation: Integration: launch fixture with arguments/env, capture exit and output; stop terminates only owned processes.
+- [x] G-212. Implement clean and dependency restore commands. Validation: Integration: dotnet clean/restore and npm install or ci invoked only on explicit trusted request; fixture records arguments. — Evidence: `docs/evidence/G-212.md`
+- [x] G-213. Implement application run/stop command. Validation: Integration: launch fixture with arguments/env, capture exit and output; stop terminates only owned processes. — Evidence: `docs/evidence/G-213.md`
 - [ ] G-214. Implement interactive console run and debugger terminal requests. Validation: Integration: console fixture receives stdin through terminal; output and exit observable; DAP runInTerminal handled safely.
 - [ ] G-215. Implement web launch readiness and external browser opening. Validation: Test: fake readiness probe triggers browser once only after server ready; no embedded browser.
 - [ ] G-216. Implement HTTP/HTTPS development profile handling. Validation: Integration: launch fixture on configured URLs; certificate failures reported without bypassing trust checks.
-- [ ] G-217. Implement test configuration discovery and selection. Validation: Test: configured MSTest, npm and Python runner profiles detected without starting them.
+- [x] G-217. Implement test configuration discovery and selection. Validation: Test: configured MSTest, npm and Python runner profiles detected without starting them. — Evidence: `docs/evidence/G-217.md`
 - [ ] G-218. Implement test discovery command and result parsing. Validation: Integration: real MSTest fixture lists named tests; unsupported runner capability explicit.
 - [ ] G-219. Implement run-all and filtered test execution. Validation: Integration: fixture includes pass/fail tests; filtered run executes expected test only.
-- [ ] G-220. Implement structured test result ingestion. Validation: Test: TRX and configured runner result fixtures map to pass/fail/skip, duration and failure message.
+- [x] G-220. Implement structured test result ingestion. Validation: Test: TRX and configured runner result fixtures map to pass/fail/skip, duration and failure message. — Evidence: `docs/evidence/G-220.md`
 - [ ] G-221. Implement test status, output and cancellation. Validation: Test: operation transitions and cancellation preserve partial results; outputs bounded.
 - [ ] G-222. Implement debug-test launch integration. Validation: Integration: start selected .NET test under debugger and hit breakpoint in test body; verify adapter-specific attach lifecycle.
 - [ ] G-223. Implement basic test results panel without graphical test explorer. Validation: UI test: display status, failed test and source navigation; invoke shared run command.
 - [x] G-224. Implement Git repository detection and CLI availability. Validation: Test: temporary repo detected, non-repo and missing Git return explicit status. — Evidence: `docs/evidence/G-224.md`
 - [x] G-225. Implement Git status parser. Validation: Integration: staged, unstaged, untracked and renamed files reported correctly using porcelain output. — Evidence: `docs/evidence/G-225.md`
-- [ ] G-226. Implement Git diff retrieval. Validation: Integration: staged/unstaged and commit diffs return correct patch with output cap.
-- [ ] G-227. Implement changed-file and per-file diff queries. Validation: Integration: repo fixture changes multiple files; filters and paths preserve spaces and Unicode.
-- [ ] G-228. Implement branch listing and current branch lookup. Validation: Integration: normal and detached HEAD reported correctly.
-- [ ] G-229. Implement branch creation and switching. Validation: Integration: create/switch in temporary repo; dirty conflicting switch fails without force.
-- [ ] G-230. Implement stage and unstage. Validation: Integration: selected paths update index only; other changes untouched.
-- [ ] G-231. Implement commit creation. Validation: Integration: message and selected staged changes committed; missing identity and empty commit return actionable error.
-- [ ] G-232. Implement commit and history retrieval. Validation: Integration: commit metadata and paginated history match fixture; invalid revision rejected.
+- [x] G-226. Implement Git diff retrieval. Validation: Integration: staged/unstaged and commit diffs return correct patch with output cap. — Evidence: `docs/evidence/G-226.md`
+- [x] G-227. Implement changed-file and per-file diff queries. Validation: Integration: repo fixture changes multiple files; filters and paths preserve spaces and Unicode. — Evidence: `docs/evidence/G-227.md`
+- [x] G-228. Implement branch listing and current branch lookup. Validation: Integration: normal and detached HEAD reported correctly. — Evidence: `docs/evidence/G-228.md`
+- [x] G-229. Implement branch creation and switching. Validation: Integration: create/switch in temporary repo; dirty conflicting switch fails without force. — Evidence: `docs/evidence/G-229.md`
+- [x] G-230. Implement stage and unstage. Validation: Integration: selected paths update index only; other changes untouched. — Evidence: `docs/evidence/G-230.md`
+- [x] G-231. Implement commit creation. Validation: Integration: message and selected staged changes committed; missing identity and empty commit return actionable error. — Evidence: `docs/evidence/G-231.md`
+- [x] G-232. Implement commit and history retrieval. Validation: Integration: commit metadata and paginated history match fixture; invalid revision rejected. — Evidence: `docs/evidence/G-232.md`
 - [ ] G-233. Implement basic Git panel. Validation: UI test: status/diff/stage/unstage/commit/branch actions invoke shared Git service; no automatic destructive action.
 - [x] G-234. Define MCP permission scopes and tool metadata. Validation: Test: read/edit/debug/execute/configure scopes independently grant/deny expected tools. — Evidence: `docs/evidence/G-234.md`
-- [ ] G-235. Implement MCP request context and workspace binding. Validation: Test: session bound to authorized root; cross-session or stale workspace IDs rejected.
-- [ ] G-236. Implement MCP tool registration through shared command/service methods. Validation: Test: duplicate tool IDs rejected; handlers reuse same service instances as UI.
+- [x] G-235. Implement MCP request context and workspace binding. Validation: Test: session bound to authorized root; cross-session or stale workspace IDs rejected. — Evidence: `docs/evidence/G-235.md`
+- [x] G-236. Implement MCP tool registration through shared command/service methods. Validation: Test: duplicate tool IDs rejected; handlers reuse same service instances as UI. — Evidence: `docs/evidence/G-236.md`
 - [x] G-237. Implement standardized MCP error and capability responses. Validation: Test: stale version, unsupported operation, permission denial and provider failure have stable codes. — Evidence: `docs/evidence/G-237.md`
 - [ ] G-238. Implement MCP STDIO host. Validation: Integration: official client initializes, lists tools and reads fixture; logs go to stderr only.
 - [ ] G-239. Implement local authenticated Streamable HTTP host. Validation: Integration: valid credential accepted, invalid/missing credential rejected, listener bound to loopback; origin validation tested.
 - [ ] G-240. Implement MCP session lifecycle and credential configuration. Validation: Test: session close cancels owned operations; credentials excluded from logs and stored via appropriate local protection.
-- [ ] G-241. Implement selectable MCP tool profiles. Validation: Test: programmer/read-only/debug/full profiles expose only authorized tool schemas; tools/list matches profile.
-- [ ] G-242. Implement bounded MCP response paging and continuation. Validation: Test: large output truncated with next cursor; invalid/expired cursor returns error; no unbounded serialization.
-- [ ] G-243. Implement asynchronous MCP operation registry. Validation: Test: start returns ID; poll status and cancel work; completed entries expire within cap.
+- [x] G-241. Implement selectable MCP tool profiles. Validation: Test: programmer/read-only/debug/full profiles expose only authorized tool schemas; tools/list matches profile. — Evidence: `docs/evidence/G-241.md`
+- [x] G-242. Implement bounded MCP response paging and continuation. Validation: Test: large output truncated with next cursor; invalid/expired cursor returns error; no unbounded serialization. — Evidence: `docs/evidence/G-242.md`
+- [x] G-243. Implement asynchronous MCP operation registry. Validation: Test: start returns ID; poll status and cancel work; completed entries expire within cap. — Evidence: `docs/evidence/G-243.md`
 - [ ] G-244. Implement MCP event retrieval and wait. Validation: Test: sequence cursor, timeout, cancellation and lost-event marker work across debug and workspace streams.
 - [ ] G-245. Expose MCP workspace lifecycle tools: get_workspace, open_workspace, close_workspace. Validation: Integration: authorized client opens/closes root; UI and MCP observe same workspace; root changes require explicit permission.
 - [ ] G-246. Expose MCP workspace tree and metadata tools: get_workspace_tree, list_files, get_file_info. Validation: Integration: query fixture with pagination and exclusion; traversal attempts denied.
@@ -311,7 +311,7 @@ Environment, approvals and blockers: `docs/audit/G-001-audit.md`. Per-task evide
 - [ ] G-284. Implement headless lifecycle and graceful shutdown. Validation: Integration: terminate host, verify child providers and watchers exit and no UI assembly loaded.
 - [ ] G-285. Implement desktop MCP host activation. Validation: Integration: enable server on demand; external client sees current UI buffer and debugger state; disabling releases listener.
 - [ ] G-286. Implement headless vs desktop ownership policy. Validation: Integration: connecting to desktop does not spawn second workspace engine; standalone headless creates only one engine; concurrent disk writers warned/blocked according to policy.
-- [ ] G-287. Implement workspace trust persistence. Validation: Test: new root untrusted, explicit grant persists, revoked grant stops new execution; workspace files cannot grant trust themselves.
+- [x] G-287. Implement workspace trust persistence. Validation: Test: new root untrusted, explicit grant persists, revoked grant stops new execution; workspace files cannot grant trust themselves. — Evidence: `docs/evidence/G-287.md`
 - [ ] G-288. Implement permissions enforcement at service boundary. Validation: Test: direct and indirect MCP calls cannot bypass path, scope or execution restrictions; UI uses trusted local context.
 - [ ] G-289. Implement bounded caches and idle provider shutdown policy. Validation: Test: configured cache cap enforced; idle provider disposed without losing open document state; active requests protected.
 - [ ] G-290. Implement secret redaction in diagnostics and logs. Validation: Test: configured tokens and environment secrets absent from logs, MCP output and exceptions.
