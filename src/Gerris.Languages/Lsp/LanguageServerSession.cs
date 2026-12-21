@@ -158,7 +158,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
                 }
             }
 
-            var sync = new LspDocumentSync(client, document, path);
+            var sync = new LspDocumentSync(client, document, path, error => OnSyncFault(running.Value.Connection, error));
             var opened = await sync.OpenAsync(_languageId, cancellationToken).ConfigureAwait(false);
             if (!opened.IsSuccess)
             {
@@ -379,7 +379,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
         var reopened = new List<(Tracked Tracked, LspDocumentSync Sync)>(documents.Count);
         foreach (var tracked in documents)
         {
-            var sync = new LspDocumentSync(client, tracked.Document, tracked.Path);
+            var sync = new LspDocumentSync(client, tracked.Document, tracked.Path, error => OnSyncFault(running.Connection, error));
             var opened = await sync.OpenAsync(_languageId, cancellationToken).ConfigureAwait(false);
             if (!opened.IsSuccess)
             {
@@ -431,6 +431,36 @@ public sealed class LanguageServerSession : IAsyncDisposable
         }
 
         connection.Release();
+    }
+
+    /// <summary>
+    /// Runs on a sync's pump when a change notification fails. The connection can no longer be trusted: the failure is
+    /// recorded, the documents are detached, and the server is torn down, so the next use starts a new one. A fault from a
+    /// connection this session no longer runs changes nothing.
+    /// </summary>
+    private void OnSyncFault(ServerConnection connection, OperationError error)
+    {
+        Running? running = null;
+        List<Tracked> tracked = [];
+        lock (_gate)
+        {
+            if (_running?.Connection == connection)
+            {
+                running = _running;
+                _failure = error;
+                tracked = _documents.Values.ToList();
+            }
+        }
+
+        foreach (var document in tracked)
+        {
+            document.Sync.Detach();
+        }
+
+        if (running is not null)
+        {
+            _ = Teardown(running);
+        }
     }
 
     private void OnNotification(ServerConnection connection, JsonRpcNotification notification)

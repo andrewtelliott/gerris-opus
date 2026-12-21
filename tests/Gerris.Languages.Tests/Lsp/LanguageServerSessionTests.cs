@@ -33,6 +33,48 @@ public sealed class LanguageServerSessionTests
     }
 
     [TestMethod]
+    public async Task DocumentChange_WriteFails_SetsFailureAndNextUseRestarts()
+    {
+        using var workspace = TempWorkspace.Create();
+        var root = WorkspaceRoot.Open(workspace.Root).Value;
+        var (firstClient, firstServer) = InMemoryTransport.CreatePair();
+        var (secondClient, secondServer) = InMemoryTransport.CreatePair();
+        var output = new FailingWriteStream(firstClient.Output);
+        var first = new FakeLanguageServer(firstServer);
+        var second = new FakeLanguageServer(secondServer);
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Queue<LanguageServerSession.ServerConnection> connections = new(
+        [
+            new LanguageServerSession.ServerConnection(firstClient.Input, output, () => released.TrySetResult()),
+            new LanguageServerSession.ServerConnection(secondClient.Input, secondClient.Output, () => { }),
+        ]);
+        var session = new LanguageServerSession(
+            root,
+            "plaintext",
+            default,
+            _ => Task.FromResult(OperationResult.Success(connections.Dequeue())));
+        var document = NewDocument("a");
+        var path = PathOf(workspace);
+
+        var firstUse = session.ReadyAsync(document, path, CancellationToken.None);
+        await Handshake(first, opened: true);
+        Assert.IsTrue((await firstUse).IsSuccess);
+
+        output.FailWrites = true;
+        Assert.IsTrue(document.ApplyEdits(document.Current.Version, [TextEdit.Insert(1, "x")]).IsSuccess);
+        await released.Task.WaitAsync(FakeLanguageServer.Patience);
+
+        Assert.IsFalse(session.IsRunning);
+        Assert.IsNotNull(session.Failure);
+        Assert.AreEqual(ErrorCodes.ProviderFailure, session.Failure.Code);
+
+        var secondUse = session.ReadyAsync(document, path, CancellationToken.None);
+        await Handshake(second, opened: true);
+        Assert.IsTrue((await secondUse).IsSuccess);
+        Assert.IsTrue(session.IsRunning);
+    }
+
+    [TestMethod]
     public async Task ReadyAsync_FirstUse_StartsInitializesAndOpensDocument()
     {
         using var workspace = TempWorkspace.Create();
@@ -266,6 +308,56 @@ public sealed class LanguageServerSessionTests
     private static Document NewDocument(string text) => new(TextBuffer.FromText(text), DocumentFormat.Default);
 
     private static AbsolutePath PathOf(TempWorkspace workspace) => AbsolutePath.FromOs(Path.Combine(workspace.Root, "doc.txt"));
+
+    /// <summary>A write-only stream that fails every write with <see cref="IOException"/> once <see cref="FailWrites"/> is set.</summary>
+    private sealed class FailingWriteStream(Stream inner) : Stream
+    {
+        public bool FailWrites { get; set; }
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (FailWrites)
+            {
+                throw new IOException("The test stream rejects writes.");
+            }
+
+            inner.Write(buffer, offset, count);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (FailWrites)
+            {
+                throw new IOException("The test stream rejects writes.");
+            }
+
+            return inner.WriteAsync(buffer, cancellationToken);
+        }
+    }
 
     /// <summary>Hands out one pre-made in-memory server per start, and signals each connection's release.</summary>
     private sealed class Harness
