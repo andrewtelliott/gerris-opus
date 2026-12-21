@@ -155,10 +155,27 @@ host never grants trust itself. Without a grant, `run_tests` returns `permission
 
 ### Debug
 
-The headless host configures no debug adapter (`EngineOptions.DebugAdapters` is empty there). A configuration in
-`.gerris/debug.json` is still listed, but starting it stops at `provider_unavailable` with `reason` `adapter_not_configured`,
-and no program runs. Launching needs a trusted workspace; the test grants trust as it does for `run_tests`.
-Breakpoints, stepping, continue, pause and events need a running session, so no example here reaches them.
+A debug adapter is declared by a language definition with a `debugAdapter` object (`type`, `command`, `args`). A
+configuration in `.gerris/debug.json` names that type. Save this definition as `demo.json` in the `languages` folder of
+the data directory the host runs with (`--data-dir`):
+
+```jsonc
+{
+  "id": "demo",
+  "name": "Demo",
+  "extensions": [".demo"],
+  "debugAdapter": {
+    "type": "demo",
+    "command": "/absolute/path/to/your/debug-adapter",
+    "args": ["--interpreter=vscode"]
+  }
+}
+```
+
+Put your real debug adapter in `command` (an absolute path) and the arguments it needs to speak DAP over stdio in `args`.
+The documentation test replaces both with the fake debug adapter in `Gerris.FakeProcess`, so these examples run without a
+real adapter installed. Launching needs a trusted workspace; the test grants trust as it does for `run_tests`.
+Breakpoints, stepping, continue, pause and events need a program to step through, so no example here reaches them.
 
 The `debug` profile cannot edit. The configuration file is therefore written under `full`, which has the Edit scope.
 
@@ -167,7 +184,7 @@ The `debug` profile cannot edit. The configuration file is therefore written und
 ```
 
 ```json
-{"tool": "create_file", "profile": "full", "arguments": {"workspaceId": "$workspaceId", "path": ".gerris/debug.json", "text": "{\"configurations\":[{\"name\":\"run\",\"type\":\"fake\",\"request\":\"launch\"}]}\n"}}
+{"tool": "create_file", "profile": "full", "arguments": {"workspaceId": "$workspaceId", "path": ".gerris/debug.json", "text": "{\"configurations\":[{\"name\":\"run\",\"type\":\"demo\",\"request\":\"launch\"}]}\n"}}
 ```
 
 ```json
@@ -179,7 +196,15 @@ The `debug` profile cannot edit. The configuration file is therefore written und
 ```
 
 ```json
-{"tool": "start_debugging", "profile": "debug", "arguments": {"workspaceId": "$workspaceId", "configurationName": "run"}, "expectError": "provider_unavailable", "expect": {"details.reason": "adapter_not_configured"}}
+{"tool": "start_debugging", "profile": "debug", "arguments": {"workspaceId": "$workspaceId", "configurationName": "run"}, "capture": {"sessionId": "sessions.0.id"}}
+```
+
+```json
+{"tool": "list_debug_sessions", "profile": "debug", "arguments": {"workspaceId": "$workspaceId"}, "expect": {"items.0.name": "run", "items.0.type": "demo"}}
+```
+
+```json
+{"tool": "stop_debugging", "profile": "debug", "arguments": {"workspaceId": "$workspaceId", "sessionId": "$sessionId"}}
 ```
 
 ```json

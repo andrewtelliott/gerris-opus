@@ -1,6 +1,7 @@
 {
   "id": "csharp",
   "languageServer": { "command": "csharp-ls", "args": [] },
+  "debugAdapter": { "type": "coreclr", "command": "netcoredbg", "args": ["--interpreter=vscode"] },
   "name": "C#",
   "extensions": [".cs", ".csx"],
   "grammar": "c-sharp",

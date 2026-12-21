@@ -42,6 +42,14 @@ Targeted filter: `FullyQualifiedName~DebugAdapterEndToEndTests|FullyQualifiedNam
 - Results: `Gerris.Languages.Tests` Passed 757, Failed 0; `Gerris.Architecture.Tests` Passed 94, Failed 0; `Gerris.Mcp.Tests` Passed 533, Failed 0. Zero build warnings.
 - Not covered: a language whose type is undeclared yet is named by a launch configuration. `ProviderDiagnostics` describes declared adapters per language; the undeclared-type case is the engine's `ProviderUnavailable` above.
 
+## Documented debug example (point 5)
+
+- `docs/mcp.md` "Debug" now declares a user language definition in a `jsonc` block (not executed as a doc example). `McpDocExamplesTests` writes that block to `languages/demo.json` in the data directory, with `command` and `args` replaced by `FakeProcess` in `dap:` mode, before any host starts. The reader's real adapter is what `command` takes in real use; the test does not run it.
+- The debug examples run against the real host: `create_file` writes `.gerris/debug.json`, `start_debugging` captures `sessions.0.id`, `list_debug_sessions` shows `run`/`demo`, `stop_debugging` takes the captured id, and the list is empty again. The `not_found` example still runs last.
+- `docs/install.md` "Configure a debug adapter" describes the `debugAdapter` keys. The built-in `csharp` (`coreclr`: `netcoredbg --interpreter=vscode`, README https://github.com/Samsung/netcoredbg) and `python` (`python`: `python3 -m debugpy.adapter`, https://github.com/microsoft/debugpy, `src/debugpy/adapter/__main__.py`) entries are not verified by running (B2).
+- Results: `Gerris.Headless.Tests` Passed 44, Failed 0 (`McpDocExamplesTests` 2 of 2). `Gerris.Languages.Tests` Passed 757, Failed 0; `Gerris.Architecture.Tests` Passed 94, Failed 0. Zero build warnings.
+- Targeted filter: `FullyQualifiedName~McpDocExamplesTests`
+
 ## Platform checks not run
 
 - Windows x64/ARM64: not run (B5).

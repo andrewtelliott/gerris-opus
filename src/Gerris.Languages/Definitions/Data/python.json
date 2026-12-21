@@ -1,6 +1,7 @@
 {
   "id": "python",
   "languageServer": { "command": "pyright-langserver", "args": ["--stdio"] },
+  "debugAdapter": { "type": "python", "command": "python3", "args": ["-m", "debugpy.adapter"] },
   "name": "Python",
   "extensions": [".py", ".pyi", ".pyw"],
   "grammar": "python",

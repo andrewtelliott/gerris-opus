@@ -74,6 +74,18 @@ Each language is served by an external provider command named in its definition 
 
 Languages marked "none" have grammar or syntax support only; no provider runs for them.
 
+## Configure a debug adapter
+
+A language definition declares its debug adapter in a `debugAdapter` object with three keys: `type` (the name a
+configuration in `.gerris/debug.json` uses), `command` (the adapter executable, found on `PATH` when it is not absolute),
+and `args` (the arguments that make it speak the Debug Adapter Protocol over stdio). The built-in `csharp` and `python`
+definitions declare `coreclr` and `python`. Their commands are not verified by running (B2): netcoredbg's
+`--interpreter=vscode` mode is documented in its README (https://github.com/Samsung/netcoredbg), and debugpy's adapter
+runs over stdio when started with `python3 -m debugpy.adapter` (https://github.com/microsoft/debugpy, `src/debugpy/adapter/__main__.py`).
+To use a different adapter, or one installed elsewhere, put your own `debugAdapter` in a definition under the
+`languages` folder of the data directory; a definition there with the same `type` is rejected. Put your real adapter
+there, with an absolute `command` if it is not on `PATH`.
+
 ## Unsupported capabilities
 
 - **Razor and Blazor**: no Razor language server (B1). C# editing uses `csharp-ls`, which has no Razor support.
