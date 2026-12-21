@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Gerris.Core.Commands;
@@ -16,6 +17,9 @@ internal sealed class DebugToolbar : StackPanel
     private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
     private readonly List<(Button Button, DebugAction Action)> _buttons = [];
     private readonly TextBlock _message = new();
+    private readonly ComboBox _configurations = new() { MinWidth = 160 };
+    private readonly Button _start = new() { Content = "Start", IsEnabled = false };
+    private readonly Button _trust = new() { Content = "Trust Workspace", IsVisible = false };
     private DebugSession? _watched;
 
     /// <summary>Creates the toolbar and follows the engine's debug sessions until <see cref="Detach"/>.</summary>
@@ -34,6 +38,13 @@ internal sealed class DebugToolbar : StackPanel
             Children.Add(button);
         }
 
+        _configurations.DropDownOpened += (_, _) => LoadConfigurations();
+        _configurations.SelectionChanged += (_, _) => _start.IsEnabled = _configurations.SelectedItem is string;
+        _start.Click += (_, _) => _ = StartSelectedAsync();
+        _trust.Click += (_, _) => TrustWorkspace();
+        Children.Add(_configurations);
+        Children.Add(_start);
+        Children.Add(_trust);
         Children.Add(_message);
         _engine.Debugging.Changed += OnDebugChanged;
         Watch();
@@ -57,7 +68,7 @@ internal sealed class DebugToolbar : StackPanel
     /// terminated nothing is valid. The stepping, continue and pause rules are the session state machine's; restart
     /// needs a live session that is running or stopped; stop is valid for any live session.
     /// </summary>
-    internal static bool IsEnabled(DebugSessionState? state, DebugAction action)
+    internal static bool CanRun(DebugSessionState? state, DebugAction action)
     {
         if (state is null or DebugSessionState.Terminated)
         {
@@ -118,6 +129,47 @@ internal sealed class DebugToolbar : StackPanel
         _message.Text = result.IsSuccess ? string.Empty : result.Error.Message;
     }
 
+    /// <summary>Lists the named configurations of the open workspace; compounds are not startable here.</summary>
+    private void LoadConfigurations()
+    {
+        var names = _engine.DebugConfigurations.Current.Entries
+            .Where(entry => entry.Configuration is not null)
+            .Select(entry => entry.Name)
+            .ToList();
+        _configurations.ItemsSource = names;
+        _message.Text = names.Count == 0
+            ? "No debug configuration: add one to .gerris/debug.json in the workspace."
+            : string.Empty;
+    }
+
+    private async Task StartSelectedAsync()
+    {
+        if (_configurations.SelectedItem is not string name)
+        {
+            return;
+        }
+
+        using var arguments = JsonDocument.Parse($$"""{"name":"{{JsonEncodedText.Encode(name)}}"}""");
+        var result = await _engine.Commands.InvokeAsync(DebugCommands.Start, arguments.RootElement, CommandContext.Desktop, CancellationToken.None);
+        _message.Text = result.IsSuccess ? string.Empty : result.Error.Message;
+        _trust.IsVisible = !result.IsSuccess && result.Error.Details is { } details
+            && details.TryGetValue("reason", out var reason) && reason == "workspace_untrusted";
+    }
+
+    /// <summary>Grants trust to the open workspace. A user action only: no command exposes it, so MCP cannot grant trust.</summary>
+    private void TrustWorkspace()
+    {
+        var root = _engine.Workspaces.Current?.Root;
+        if (root is null || _engine.Trust is null)
+        {
+            return;
+        }
+
+        var granted = _engine.Trust.Grant(root);
+        _trust.IsVisible = !granted.IsSuccess;
+        _message.Text = granted.IsSuccess ? "Workspace trusted. Press Start again." : granted.Error.Message;
+    }
+
     // Session events arrive on the adapter's read loop, so every change is handed to the UI thread first.
     private void OnDebugChanged() => _dispatcher.Post(() =>
     {
@@ -152,7 +204,7 @@ internal sealed class DebugToolbar : StackPanel
         var state = _engine.Debugging.Active?.Session.State;
         foreach (var (button, action) in _buttons)
         {
-            button.IsEnabled = IsEnabled(state, action);
+            button.IsEnabled = CanRun(state, action);
         }
     }
 }

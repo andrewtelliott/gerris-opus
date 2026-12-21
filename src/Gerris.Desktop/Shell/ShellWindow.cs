@@ -85,7 +85,6 @@ internal sealed class ShellWindow : Window
         Tabs = new EditorTabs(engine, Editor);
         Breakpoints = new BreakpointGutter(engine, Tabs, Editor);
         Toolbar = new DebugToolbar(engine);
-        DebugCommands.Register(engine.Commands, engine.Debugging);
         Navigation = new NavigationController(engine, Tabs, Editor);
         QuickOpen = new QuickOpenPopup(engine, Navigation, Editor);
         Files = new FileCommands(engine, Tabs, Editor, dialogs ?? new WindowShellDialogs(this));

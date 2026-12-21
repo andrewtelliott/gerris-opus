@@ -54,8 +54,10 @@ public sealed class ShellWindowTests
             var app = (App)Application.Current!;
             using var engine = app.Engine;
             var services = engine.DescribeServices().ToList();
+            var commandsBeforeLaunch = engine.Commands.List().Select(command => command.Id).ToList();
 
             var shell = Launch(app);
+            var commandsAfterLaunch = engine.Commands.List().Select(command => command.Id).ToList();
             Assert.IsNull(engine.Workspaces.Current, "launching the shell must not open a workspace on its own");
 
             var workspace = engine.Workspaces.Open(temp.Root).Value;
@@ -70,7 +72,7 @@ public sealed class ShellWindowTests
             Assert.IsNull(engine.Debugging.Active, "no debug session was started");
             Assert.IsEmpty(engine.Terminals.List(), "no shell was started");
             Assert.IsEmpty(workspace.Documents.OpenDocuments);
-            Assert.IsTrue(engine.Commands.List().All(command => command.UiOnly), "the shell registers its own view commands only");
+            Assert.IsTrue(commandsAfterLaunch.Except(commandsBeforeLaunch).All(id => engine.Commands.Find(id)!.UiOnly), "the shell registers its own view commands only");
             Assert.AreEqual(0, engine.Events.Latest, "nothing was published: no provider started, stopped or failed");
             var perWorkspace = new[] { nameof(engine.Execution), nameof(engine.Breakpoints) };
             CollectionAssert.AreEqual(

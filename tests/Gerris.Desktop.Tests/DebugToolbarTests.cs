@@ -34,7 +34,7 @@ public sealed class DebugToolbarTests
     {
         foreach (var action in Enum.GetValues<DebugToolbar.DebugAction>())
         {
-            Assert.IsFalse(DebugToolbar.IsEnabled(null, action), action.ToString());
+            Assert.IsFalse(DebugToolbar.CanRun(null, action), action.ToString());
         }
     }
 
@@ -43,7 +43,7 @@ public sealed class DebugToolbarTests
     {
         foreach (var action in Enum.GetValues<DebugToolbar.DebugAction>())
         {
-            Assert.IsFalse(DebugToolbar.IsEnabled(DebugSessionState.Terminated, action), action.ToString());
+            Assert.IsFalse(DebugToolbar.CanRun(DebugSessionState.Terminated, action), action.ToString());
         }
     }
 
@@ -52,7 +52,7 @@ public sealed class DebugToolbarTests
     {
         foreach (var action in Enum.GetValues<DebugToolbar.DebugAction>())
         {
-            Assert.AreEqual(action == DebugToolbar.DebugAction.Stop, DebugToolbar.IsEnabled(DebugSessionState.Starting, action), action.ToString());
+            Assert.AreEqual(action == DebugToolbar.DebugAction.Stop, DebugToolbar.CanRun(DebugSessionState.Starting, action), action.ToString());
         }
     }
 
@@ -62,7 +62,7 @@ public sealed class DebugToolbarTests
         foreach (var action in Enum.GetValues<DebugToolbar.DebugAction>())
         {
             var expected = action is DebugToolbar.DebugAction.Pause or DebugToolbar.DebugAction.Restart or DebugToolbar.DebugAction.Stop;
-            Assert.AreEqual(expected, DebugToolbar.IsEnabled(DebugSessionState.Running, action), action.ToString());
+            Assert.AreEqual(expected, DebugToolbar.CanRun(DebugSessionState.Running, action), action.ToString());
         }
     }
 
@@ -72,7 +72,7 @@ public sealed class DebugToolbarTests
         foreach (var action in Enum.GetValues<DebugToolbar.DebugAction>())
         {
             var expected = action is not DebugToolbar.DebugAction.Pause;
-            Assert.AreEqual(expected, DebugToolbar.IsEnabled(DebugSessionState.Stopped, action), action.ToString());
+            Assert.AreEqual(expected, DebugToolbar.CanRun(DebugSessionState.Stopped, action), action.ToString());
         }
     }
 
@@ -82,7 +82,7 @@ public sealed class DebugToolbarTests
         using var temp = TempWorkspace.Create();
         WithShell(temp, (shell, _) =>
         {
-            var buttons = shell.Toolbar.Children.OfType<Button>().ToList();
+            var buttons = shell.Toolbar.Children.OfType<Button>().Where(button => button.IsVisible).ToList();
 
             Assert.IsTrue(buttons.Count > 0);
             Assert.IsTrue(buttons.All(button => !button.IsEnabled));

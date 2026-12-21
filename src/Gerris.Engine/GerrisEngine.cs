@@ -82,6 +82,11 @@ public sealed class GerrisEngine : IDisposable
             new DebugAdapterCatalog(_debugAdapters.Keys.Select(type => new DebugAdapterDefinition(type, type, [], []))));
         LanguageServers = new LanguageServerHost();
         Git = new GitCli();
+        DebugCommands.Register(
+            Commands,
+            Debugging,
+            name => DebugConfigurations.Current.Entries.FirstOrDefault(entry => entry.Name == name)?.Configuration,
+            () => Breakpoints);
     }
 
     public EngineOptions Options { get; }

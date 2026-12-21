@@ -1,16 +1,21 @@
 using System.Text.Json;
 using Gerris.Core.Commands;
 using Gerris.Core.Results;
+using Gerris.Debugging.Breakpoints;
 
 namespace Gerris.Debugging;
 
 /// <summary>
-/// Run-control commands on the active debug session, in the engine's command registry. The debug toolbar and MCP
-/// invoke these same commands. Each fails with <c>invalid_state</c> when no session is active; the session itself
-/// decides which requests its current state allows.
+/// Debug commands in the engine's command registry. The debug toolbar and MCP invoke these same commands.
+/// Run-control commands act on the active session and fail with <c>invalid_state</c> when there is none; the
+/// session itself decides which requests its current state allows. <see cref="Start"/> takes the configuration
+/// name as argument <c>name</c>.
 /// </summary>
 public static class DebugCommands
 {
+    /// <summary>Starts a session for the debug configuration named by argument <c>name</c>.</summary>
+    public const string Start = "gerris.debug.start";
+
     /// <summary>Continues all threads of the active session.</summary>
     public const string Continue = "gerris.debug.continue";
 
@@ -33,21 +38,52 @@ public static class DebugCommands
     public const string Stop = "gerris.debug.stop";
 
     /// <summary>
-    /// Registers the commands. A command id that is already registered keeps its first registration, as
+    /// Registers the commands. <paramref name="configurationNamed"/> resolves a configuration name, and
+    /// <paramref name="breakpoints"/> is read at each start, so a session started after a workspace opens follows
+    /// that workspace's breakpoint store. A command id that is already registered keeps its first registration, as
     /// <see cref="CommandRegistry.Register"/> does.
     /// </summary>
-    public static void Register(CommandRegistry commands, DebugSessionManager debugging)
+    public static void Register(
+        CommandRegistry commands,
+        DebugSessionManager debugging,
+        Func<string, DebugConfiguration?> configurationNamed,
+        Func<BreakpointStore?> breakpoints)
     {
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(debugging);
+        ArgumentNullException.ThrowIfNull(configurationNamed);
+        ArgumentNullException.ThrowIfNull(breakpoints);
 
-        Add(commands, debugging, Continue, "Continue", (active, ct) => active.Session.ContinueAsync(cancellationToken: ct));
-        Add(commands, debugging, Pause, "Pause", (active, ct) => active.Session.PauseAsync(cancellationToken: ct));
-        Add(commands, debugging, StepOver, "Step Over", (active, ct) => active.Session.StepOverAsync(cancellationToken: ct));
-        Add(commands, debugging, StepIn, "Step Into", (active, ct) => active.Session.StepInAsync(cancellationToken: ct));
-        Add(commands, debugging, StepOut, "Step Out", (active, ct) => active.Session.StepOutAsync(cancellationToken: ct));
-        Add(commands, debugging, Restart, "Restart Debugging", (active, ct) => debugging.RestartAsync(active.Id, ct));
-        Add(commands, debugging, Stop, "Stop Debugging", (active, _) => debugging.TerminateAsync(active.Id));
+        commands.Register(new CommandDescriptor(Start, "Start Debugging", "Debug", RequiredScope: "debug"), async (_, arguments, cancellationToken) =>
+        {
+            if (arguments is not { ValueKind: JsonValueKind.Object } args
+                || !args.TryGetProperty("name", out var nameElement)
+                || nameElement.ValueKind != JsonValueKind.String)
+            {
+                return OperationResult<JsonElement?>.Failure(ErrorCodes.InvalidArgument, "Argument 'name' (the debug configuration name) is required.");
+            }
+
+            var name = nameElement.GetString()!;
+            var configuration = configurationNamed(name);
+            if (configuration is null)
+            {
+                return OperationResult<JsonElement?>.Failure(ErrorCodes.NotFound, $"No debug configuration named '{name}'.");
+            }
+
+            var store = breakpoints();
+            var started = store is null
+                ? await debugging.StartAsync(configuration, (IReadOnlyList<SourceBreakpoints>?)null, cancellationToken).ConfigureAwait(false)
+                : await debugging.StartAsync(configuration, store, cancellationToken).ConfigureAwait(false);
+            return AsResult(started);
+        });
+
+        Add(commands, debugging, Continue, "Continue", "debug", (active, ct) => active.Session.ContinueAsync(cancellationToken: ct));
+        Add(commands, debugging, Pause, "Pause", "debug", (active, ct) => active.Session.PauseAsync(cancellationToken: ct));
+        Add(commands, debugging, StepOver, "Step Over", "debug", (active, ct) => active.Session.StepOverAsync(cancellationToken: ct));
+        Add(commands, debugging, StepIn, "Step Into", "debug", (active, ct) => active.Session.StepInAsync(cancellationToken: ct));
+        Add(commands, debugging, StepOut, "Step Out", "debug", (active, ct) => active.Session.StepOutAsync(cancellationToken: ct));
+        Add(commands, debugging, Restart, "Restart Debugging", "debug", (active, ct) => debugging.RestartAsync(active.Id, ct));
+        Add(commands, debugging, Stop, "Stop Debugging", "debug", (active, _) => debugging.TerminateAsync(active.Id));
     }
 
     private static void Add<T>(
@@ -55,8 +91,9 @@ public static class DebugCommands
         DebugSessionManager debugging,
         string id,
         string title,
+        string scope,
         Func<ManagedDebugSession, CancellationToken, Task<OperationResult<T>>> run) =>
-        commands.Register(new CommandDescriptor(id, title, "Debug"), async (_, _, cancellationToken) =>
+        commands.Register(new CommandDescriptor(id, title, "Debug", RequiredScope: scope), async (_, _, cancellationToken) =>
         {
             var active = debugging.Active;
             if (active is null)
@@ -64,9 +101,11 @@ public static class DebugCommands
                 return OperationResult<JsonElement?>.Failure(ErrorCodes.InvalidState, "No debug session is active.");
             }
 
-            var result = await run(active, cancellationToken).ConfigureAwait(false);
-            return result.IsSuccess
-                ? OperationResult.Success<JsonElement?>(null)
-                : OperationResult<JsonElement?>.Failure(result.Error);
+            return AsResult(await run(active, cancellationToken).ConfigureAwait(false));
         });
+
+    private static OperationResult<JsonElement?> AsResult<T>(OperationResult<T> result) =>
+        result.IsSuccess
+            ? OperationResult.Success<JsonElement?>(null)
+            : OperationResult<JsonElement?>.Failure(result.Error);
 }
