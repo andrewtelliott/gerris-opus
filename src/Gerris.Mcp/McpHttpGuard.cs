@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 
-namespace Gerris.Headless;
+namespace Gerris.Mcp;
 
 /// <summary>
 /// Admission rules of the loopback HTTP host (G-239). A request is refused with 403 when its Host or Origin is not the

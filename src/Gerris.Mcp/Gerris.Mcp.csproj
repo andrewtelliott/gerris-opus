@@ -6,6 +6,8 @@
   <ItemGroup>
     <!-- Official MCP C# SDK (Apache-2.0); version pinned in Directory.Packages.props (G-011). -->
     <PackageReference Include="ModelContextProtocol" />
+    <!-- Streamable HTTP endpoint shared by the headless and desktop hosts (G-239, G-285). -->
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
   </ItemGroup>
   <ItemGroup>
     <!-- G-292: the race suite reaches internal gates (syntax completion, LSP reply handling) without test-only seams. -->

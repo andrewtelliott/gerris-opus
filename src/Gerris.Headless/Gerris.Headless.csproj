@@ -10,6 +10,6 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Streamable HTTP endpoint for the local host (G-239); version pinned in Directory.Packages.props. -->
-    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <!-- none: the HTTP host lives in Gerris.Mcp -->
   </ItemGroup>
 </Project>

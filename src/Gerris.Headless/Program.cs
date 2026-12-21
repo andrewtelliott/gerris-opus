@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -10,12 +9,6 @@ using System.Text.Json.Serialization;
 using Gerris.Core.Security;
 using Gerris.Engine;
 using Gerris.Mcp;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using ModelContextProtocol;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Gerris.Headless.Tests")]
 
@@ -84,6 +77,15 @@ public static class Program
 
         // Every line the host writes to stderr passes through this redactor, so configured and environment secrets stay out of logs.
         var redactor = new SecretRedactor([], EnvironmentVariables());
+        // Refused, not waited for: a root another host has open could receive conflicting saves from two editors (G-286).
+        var ownership = WorkspaceOwnerLock.Acquire(options.DataDirectory ?? WorkspaceOwnerLock.DefaultFolder, Path.GetFullPath(options.Workspace), "headless");
+        if (!ownership.IsSuccess)
+        {
+            Console.Error.WriteLine(redactor.Redact($"gerris-headless: {ownership.Error!.Message}"));
+            return 1;
+        }
+
+        using var owner = ownership.Value;
         using var engine = HeadlessHost.CreateEngine(options.DataDirectory);
         var opened = engine.Workspaces.Open(Path.GetFullPath(options.Workspace));
         if (!opened.IsSuccess)
@@ -132,7 +134,7 @@ public static class Program
             }
             else
             {
-                await ServeHttpAsync(options.Port, token, engine, root.Path.Value, options.Profile, registry, operations, stop.Token).ConfigureAwait(false);
+                await McpHttpHost.RunAsync(options.Port, token, engine, root.Path.Value, options.Profile, registry, operations, url => Console.Error.WriteLine($"gerris-headless: MCP at {url}"), stop.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -155,75 +157,6 @@ public static class Program
         await server.RunAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Serves Streamable HTTP on the loopback interface only. <see cref="LoopbackHttpGuard"/> admits a request only with a
-    /// loopback Host and Origin and the bearer credential. No logging provider is registered, so stderr carries only the
-    /// redacted lines the host writes itself and stdout stays free of anything but protocol.
-    /// </summary>
-    /// <param name="onStarted">Invoked once the listener is accepting connections; tests use it to wait for readiness.</param>
-    internal static async Task ServeHttpAsync(int port, string token, GerrisEngine engine, string root, McpProfile profile, McpToolRegistry registry, McpOperations operations, CancellationToken cancellationToken, Action? onStarted = null)
-    {
-        var expected = Encoding.UTF8.GetBytes(token);
-        // An empty builder reads no appsettings.json, environment or command-line configuration: a repository used as
-        // the working directory cannot widen the listener. The only endpoint is the loopback port set here.
-        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
-        builder.WebHost.UseKestrelCore().ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port));
-        builder.Services.AddRouting();
-        builder.Services.AddMcpServer().WithHttpTransport(transport =>
-        {
-            // The SDK defaults to stateless per-request sessions for the 2026-07-28 revision, which would give every
-            // request a new owner and cancel each operation when its call returns. Operations need a session that persists.
-            transport.SessionMode = ModelContextProtocol.AspNetCore.HttpServerSessionMode.Stateful;
-            // Each MCP session owns its own McpSession, so closing one client's session cancels only its operations.
-            transport.ConfigureSessionOptions = (context, server, _) =>
-            {
-                var session = new Gerris.Mcp.McpSession(engine, new McpSessionOptions(root, profile));
-                context.Items[SessionItem] = session;
-                McpServerFactory.Configure(server, session, registry);
-                return Task.CompletedTask;
-            };
-#pragma warning disable MCPEXP002 // RunSessionHandler is the only hook that observes a session's end; closing it cancels that client's operations.
-            transport.RunSessionHandler = async (context, server, ct) =>
-            {
-                var session = (Gerris.Mcp.McpSession)context.Items[SessionItem]!;
-                try
-                {
-                    await server.RunAsync(ct).ConfigureAwait(false);
-                }
-                finally
-                {
-                    session.Close(operations);
-                }
-            };
-#pragma warning restore MCPEXP002
-        });
-
-        await using var app = builder.Build();
-        app.Use(async (context, next) =>
-        {
-            if (LoopbackHttpGuard.Refuse(context.Request, expected) is { } status)
-            {
-                context.Response.StatusCode = status;
-                if (status == StatusCodes.Status401Unauthorized)
-                {
-                    context.Response.Headers["WWW-Authenticate"] = "Bearer";
-                }
-
-                return;
-            }
-
-            await next(context).ConfigureAwait(false);
-        });
-        app.MapMcp("/mcp");
-        app.Lifetime.ApplicationStarted.Register(() =>
-        {
-            Console.Error.WriteLine($"gerris-headless: MCP at {app.Urls.First()}/mcp");
-            onStarted?.Invoke();
-        });
-        await ((IHost)app).RunAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    private const string SessionItem = "gerris.headless.session";
 
     private static void RequestStop(PosixSignalContext context, CancellationTokenSource stop)
     {

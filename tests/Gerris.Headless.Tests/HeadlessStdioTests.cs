@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Gerris.Core.Security;
+using Gerris.Engine;
 using Gerris.Headless;
 using Gerris.TestKit;
 using ModelContextProtocol.Client;
@@ -153,6 +154,20 @@ public sealed class HeadlessStdioTests
             .ToArray();
     }
 
+    [TestMethod]
+    public void Serve_WorkspaceOwnedByAnotherHost_ExitsOneNamingTheOwner()
+    {
+        using var temp = TempWorkspace.Create();
+        using var data = TempWorkspace.Create("headless-data");
+        using var held = WorkspaceOwnerLock.Acquire(data.Root, temp.Root, "desktop").Value;
+        using var host = StartHost("--workspace", temp.Root, "--stdio", "--data-dir", data.Root);
+
+        Assert.IsTrue(host.WaitForExit(60_000));
+        var stderr = host.StandardError.ReadToEnd();
+        Assert.AreEqual(1, host.ExitCode);
+        StringAssert.Contains(stderr, "already open in the desktop host");
+    }
+
     /// <summary>Starts the built host with the same runtime that runs the tests; stdout and stderr are the pipes.</summary>
     private static Process StartHost(params string[] arguments) => StartHost(new Dictionary<string, string>(), arguments);
 
@@ -172,7 +187,7 @@ public sealed class HeadlessStdioTests
         }
 
         info.ArgumentList.Add(typeof(Program).Assembly.Location);
-        foreach (var argument in arguments)
+        foreach (var argument in arguments.Contains("--data-dir") ? arguments : [.. arguments, "--data-dir", TempWorkspace.Create("headless-data").Root])
         {
             info.ArgumentList.Add(argument);
         }
