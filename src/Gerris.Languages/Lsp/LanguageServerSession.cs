@@ -85,7 +85,15 @@ public sealed class LanguageServerSession : IAsyncDisposable
         _reset = reset ?? (() => Task.FromResult(OperationResult.Success(Unit.Value)));
         _time = time ?? TimeProvider.System;
         _lastActivity = _time.GetUtcNow();
+        _diagnostics.Changed += OnDiagnosticsChanged;
     }
+
+    /// <summary>
+    /// Raised when a document's published diagnostics change: a publish, or a clear on close, restart, an unrequested exit,
+    /// or disposal. It runs on the thread that made the change, outside the session's lock. Read the result through
+    /// <c>LanguageFeatures.DiagnosticEntriesOf</c>.
+    /// </summary>
+    public event Action<AbsolutePath>? DiagnosticsChanged;
 
     /// <summary>True while a server is running and initialized.</summary>
     public bool IsRunning
@@ -440,6 +448,8 @@ public sealed class LanguageServerSession : IAsyncDisposable
             tracked.Sync.Detach();
         }
 
+        ClearDiagnostics(documents);
+
         if (restartCause is null)
         {
             await running.Client.ShutdownAsync(ShutdownTimeout).ConfigureAwait(false);
@@ -454,6 +464,31 @@ public sealed class LanguageServerSession : IAsyncDisposable
     /// <summary>The diagnostics the server last published for the document at <paramref name="path"/>; empty when none.</summary>
     internal IReadOnlyList<LspDiagnostic> DiagnosticsFor(AbsolutePath path) =>
         _diagnostics.For(new LspDocumentUri(LspFileUri.ToUri(path), path));
+
+    /// <summary>The position encoding of the open document at <paramref name="path"/>; UTF-16 when it is not open.</summary>
+    internal Gerris.Core.Text.PositionEncoding EncodingOf(AbsolutePath path)
+    {
+        lock (_gate)
+        {
+            return _documents.TryGetValue(KeyOf(path), out var tracked) ? tracked.Sync.Encoding : Gerris.Core.Text.PositionEncoding.Utf16;
+        }
+    }
+
+    private void OnDiagnosticsChanged(LspDocumentUri uri)
+    {
+        if (uri.FilePath is { } path)
+        {
+            DiagnosticsChanged?.Invoke(path);
+        }
+    }
+
+    private void ClearDiagnostics(IEnumerable<Tracked> documents)
+    {
+        foreach (var tracked in documents)
+        {
+            _diagnostics.Clear(new LspDocumentUri(LspFileUri.ToUri(tracked.Path), tracked.Path));
+        }
+    }
 
     /// <summary>Asks the server to shut down, then ends the connection. Documents are detached without <c>didClose</c>.</summary>
     public async ValueTask DisposeAsync()
@@ -482,6 +517,8 @@ public sealed class LanguageServerSession : IAsyncDisposable
             {
                 document.Sync.Detach();
             }
+
+            ClearDiagnostics(tracked);
 
             if (running is not null)
             {
@@ -612,6 +649,8 @@ public sealed class LanguageServerSession : IAsyncDisposable
         {
             document.Sync.Detach();
         }
+
+        ClearDiagnostics(tracked);
 
         // A retiring connection is given back by its teardown, which retires it. Releasing it here first would
         // return a dying server to its host as a live one.

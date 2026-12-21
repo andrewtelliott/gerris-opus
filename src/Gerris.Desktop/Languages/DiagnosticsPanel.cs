@@ -55,7 +55,11 @@ internal sealed class DiagnosticsPanel : UserControl
         _all = diagnostics.ToList();
         _snapshot = snapshot;
         Refresh();
+        Shown?.Invoke();
     }
+
+    /// <summary>Raised after each <see cref="Show"/> applies its list; tests wait on it for the shown rows.</summary>
+    internal event Action? Shown;
 
     private void Refresh()
     {

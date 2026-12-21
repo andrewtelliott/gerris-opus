@@ -462,9 +462,41 @@ public static class LanguageFeatures
             return normalized.Error!;
         }
 
+        return OperationResult<IReadOnlyList<DiagnosticEntry>>.Success(EntriesOf(document.Snapshot, normalized.Value!.Diagnostics, encoding));
+    }
+
+    /// <summary>
+    /// The diagnostics the session last published for <paramref name="path"/>, as ranges of <paramref name="document"/>.
+    /// Empty when none; this never starts a server. A diagnostic whose range is no longer in the document is left out.
+    /// </summary>
+    public static IReadOnlyList<DiagnosticEntry> DiagnosticEntriesOf(LanguageServerSession session, Document document, AbsolutePath path)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(document);
+        var positions = new UnitPositions(document, path, session.EncodingOf(path), openSnapshot: null);
         var snapshot = document.Snapshot;
-        var entries = new List<DiagnosticEntry>(normalized.Value!.Diagnostics.Count);
-        foreach (var diagnostic in normalized.Value.Diagnostics)
+        var entries = new List<DiagnosticEntry>();
+        foreach (var diagnostic in session.DiagnosticsFor(path))
+        {
+            var (start, end) = positions.Range(path, diagnostic.Range);
+            if (start.CharacterUnknown || end.CharacterUnknown
+                || TextCoordinates.ToOffset(snapshot, new LinePosition(start.Line, start.Character), PositionEncoding.Utf16) is not { IsSuccess: true } startOffset
+                || TextCoordinates.ToOffset(snapshot, new LinePosition(end.Line, end.Character), PositionEncoding.Utf16) is not { IsSuccess: true } endOffset
+                || !TextRange.TryFromBounds(startOffset.Value, endOffset.Value, out var range))
+            {
+                continue;
+            }
+
+            entries.Add(new DiagnosticEntry(ToSeverity(diagnostic.Severity), diagnostic.Message, range));
+        }
+
+        return entries;
+    }
+
+    private static List<DiagnosticEntry> EntriesOf(TextSnapshot snapshot, IEnumerable<LspDiagnostic> diagnostics, PositionEncoding encoding)
+    {
+        var entries = new List<DiagnosticEntry>();
+        foreach (var diagnostic in diagnostics)
         {
             var range = LspPositionConversion.ToTextRange(snapshot, diagnostic.Range, encoding);
             if (range.IsSuccess)
@@ -473,7 +505,7 @@ public static class LanguageFeatures
             }
         }
 
-        return OperationResult<IReadOnlyList<DiagnosticEntry>>.Success(entries);
+        return entries;
     }
 
     private static DiagnosticSeverity ToSeverity(int severity) => severity switch

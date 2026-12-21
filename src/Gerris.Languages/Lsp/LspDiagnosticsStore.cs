@@ -15,6 +15,12 @@ internal sealed class LspDiagnosticsStore
     private readonly Dictionary<string, IReadOnlyList<LspDiagnostic>> _byUri = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// Raised after a document's set is stored, or after a close forgets a set that existed. It runs on the calling thread
+    /// (the reader, for a publish) and outside the lock.
+    /// </summary>
+    public event Action<LspDocumentUri>? Changed;
+
+    /// <summary>
     /// Stores a publish, replacing the document's previous set. Returns false, storing nothing, when the publish carries a
     /// version older than <paramref name="currentVersion"/>. A null <paramref name="currentVersion"/> (document not open)
     /// accepts any publish.
@@ -32,6 +38,7 @@ internal sealed class LspDiagnosticsStore
             _byUri[result.Uri.Uri.AbsoluteUri] = set;
         }
 
+        Changed?.Invoke(result.Uri);
         return true;
     }
 
@@ -47,9 +54,15 @@ internal sealed class LspDiagnosticsStore
     /// <summary>Forgets the document's diagnostics, as <c>didClose</c> requires.</summary>
     public void Clear(LspDocumentUri uri)
     {
+        bool removed;
         lock (_gate)
         {
-            _byUri.Remove(uri.Uri.AbsoluteUri);
+            removed = _byUri.Remove(uri.Uri.AbsoluteUri);
+        }
+
+        if (removed)
+        {
+            Changed?.Invoke(uri);
         }
     }
 
