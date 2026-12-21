@@ -125,7 +125,7 @@ public static partial class EmbeddedRegionFinder
     [GeneratedRegex(@"@(?:code|functions)\s*\{")]
     private static partial Regex CodeBlockStart();
 
-    [GeneratedRegex(@"^[ \t]*@(?:page|using|inherits|inject|model|layout|attribute|namespace|implements|typeparam|rendermode)\b[^\r\n]*", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^[ \t]*@(?:page|using|inherits|inject|model|layout|attribute|namespace|implements|typeparam|rendermode)(?>[ \t]+)(?!\()[^\r\n]*", RegexOptions.Multiline)]
     private static partial Regex DirectiveLine();
 
     private static bool IsRazorCode(string type) => type.StartsWith("razor_", StringComparison.Ordinal) && type != "razor_comment";

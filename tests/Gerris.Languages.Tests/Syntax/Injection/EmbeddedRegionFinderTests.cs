@@ -180,6 +180,36 @@ public sealed class EmbeddedRegionFinderTests
     }
 
     [TestMethod]
+    public async Task Find_RazorUsingStatement_KeepsItsCSharpAndMarkup()
+    {
+        const string text = "@using (var f = X()) { <b>t</b> }";
+
+        var regions = await FindAsync("razor", text);
+
+        AssertRegions(new[] { "c-sharp: using (var f = X()) { ", "c-sharp:  }" }, Describe(text, regions));
+    }
+
+    [TestMethod]
+    public async Task Find_RazorUsingDirective_ProducesNoRegion()
+    {
+        const string text = "@using System.Linq\n<p>x</p>";
+
+        var regions = await FindAsync("razor", text);
+
+        CollectionAssert.AreEqual(Array.Empty<string>(), Describe(text, regions));
+    }
+
+    [TestMethod]
+    public async Task Find_RazorModelExpressionAtLineStart_KeepsItsCSharp()
+    {
+        const string text = "@model.Title\n<p>x</p>";
+
+        var regions = await FindAsync("razor", text);
+
+        AssertRegions(new[] { "c-sharp: model.Title" }, Describe(text, regions));
+    }
+
+    [TestMethod]
     public async Task Find_RazorCodeBlock_YieldsTheBodyInsideTheBraces()
     {
         const string text = "@code {\n    void M() { }\n}\n";
