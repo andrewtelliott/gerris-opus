@@ -342,7 +342,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
         }
 
         await running.Client.CloseAsync(restartCause).ConfigureAwait(false);
-        running.Connection.Release();
+        running.Connection.Retire();
     }
 
     /// <summary>The diagnostics the server last published for the document at <paramref name="path"/>; empty when none.</summary>

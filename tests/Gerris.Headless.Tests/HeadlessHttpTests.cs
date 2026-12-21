@@ -303,7 +303,7 @@ public sealed class HeadlessHttpTests
         }
 
         info.ArgumentList.Add(typeof(Program).Assembly.Location);
-        foreach (var argument in new[] { "--workspace", workspace, "--profile", "readonly", "--http", "--token-file", tokenPath, "--port", "0" })
+        foreach (var argument in new[] { "--workspace", workspace, "--profile", "readonly", "--http", "--token-file", tokenPath, "--port", "0", "--data-dir", TempWorkspace.Create("headless-data").Root })
         {
             info.ArgumentList.Add(argument);
         }

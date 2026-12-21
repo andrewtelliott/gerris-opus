@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Threading;
-using Gerris.TestKit;
 
 namespace Gerris.Desktop.Tests;
 
@@ -15,13 +14,7 @@ public static class UiSession
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
 
-    /// <summary>Per-user files (the engine's recovery journal included) go to a temp folder, never the real user folder.</summary>
-    private static readonly TempWorkspace UserFolder = TempWorkspace.Create();
-    private static readonly Lazy<HeadlessUnitTestSession> Session = new(() =>
-    {
-        UserData.FolderOverride = UserFolder.Root;
-        return HeadlessUnitTestSession.StartNew(typeof(UiSession));
-    });
+    private static readonly Lazy<HeadlessUnitTestSession> Session = new(() => HeadlessUnitTestSession.StartNew(typeof(UiSession)));
 
     /// <summary>The real application class on the headless platform (found by <see cref="HeadlessUnitTestSession"/> by name).</summary>
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions());

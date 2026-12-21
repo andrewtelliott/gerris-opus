@@ -15,5 +15,5 @@ public static class Program
 public static class DesktopHost
 {
     public static GerrisEngine CreateEngine(string? dataDirectory = null) =>
-        GerrisEngine.Create(new EngineOptions(EngineHost.Desktop, DataDirectory: dataDirectory ?? UserData.Folder));
+        GerrisEngine.Create(new EngineOptions(EngineHost.Desktop, DataDirectory: dataDirectory ?? UserDataFolder.Path));
 }

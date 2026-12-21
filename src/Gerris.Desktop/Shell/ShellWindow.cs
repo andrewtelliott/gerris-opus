@@ -108,6 +108,15 @@ internal sealed class ShellWindow : Window
         bottom.AddTab("search", "SEARCH", Search);
         Git = new GitPanel(engine, Editor);
         bottom.AddTab("git", "GIT", Git);
+        // The MCP endpoint is off until started here; the owner watch holds the workspace lock while it is open (G-285, G-286).
+        var mcp = new Gerris.Desktop.Mcp.McpServerHost(engine, Path.Combine(UserDataFolder.Path, "mcp.token"));
+        var ownership = new WorkspaceOwnership(engine, UserDataFolder.Path);
+        bottom.AddTab("mcp", "MCP", new Gerris.Desktop.Mcp.McpServerPanel(engine, mcp, ownership));
+        Closed += (_, _) =>
+        {
+            mcp.Dispose();
+            ownership.Dispose();
+        };
         // Added last, so TERMINAL is the selected tab at start. Its shell is started only by its own New Terminal.
         bottom.AddTab("terminal", "TERMINAL", new TerminalPanel(engine.Terminals, new PlatformTextClipboard(this)));
         BottomPanel = bottom;
