@@ -106,6 +106,79 @@ public sealed class LanguageHelpTests
     }
 
     [TestMethod]
+    public void CtrlSpace_TrustedUserLanguageServer_OffersTheItemAtTheCaret()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.demo", "");
+        WriteUserLanguage(temp, server: true);
+        UiSession.RunAsync(async () =>
+        {
+            using var engine = Create(temp);
+            Assert.IsTrue(engine.Trust!.Grant(engine.Workspaces.Current!.Root).IsSuccess);
+            var shell = new ShellWindow(engine, new FakeShellDialogs());
+            shell.Show();
+            UiSession.Pump();
+            Assert.IsTrue(shell.Tabs.Open("a.demo").IsSuccess);
+            shell.Editor.TextArea.Focus();
+
+            shell.KeyPress(Key.Space, RawInputModifiers.Control, PhysicalKey.None, null);
+            UiSession.Pump();
+            await shell.Language.LastRequest.WaitAsync(Timeout);
+            UiSession.Pump();
+
+            Assert.IsTrue(shell.Language.Ui.Completion.IsOpen, "Ctrl+Space asks the server for completion at the caret");
+            shell.Close();
+        });
+    }
+
+    [TestMethod]
+    public void ProgrammaticOpen_UntrustedLanguage_ShowsStatusWithoutTyping()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.demo", "");
+        WriteUserLanguage(temp, server: true);
+        UiSession.RunAsync(async () =>
+        {
+            using var engine = Create(temp);
+            var shell = new ShellWindow(engine, new FakeShellDialogs());
+            shell.Show();
+            UiSession.Pump();
+            Assert.IsFalse(shell.Language.StatusLine.IsVisible);
+
+            Assert.IsTrue(shell.Tabs.Open("a.demo").IsSuccess);
+            UiSession.Pump();
+
+            Assert.IsTrue(shell.Language.StatusLine.IsVisible, "opening the file by program shows why there is no help");
+            shell.Close();
+        });
+    }
+
+    [TestMethod]
+    public void TrustChanged_AfterShellCloses_LeavesItsStatusAlone()
+    {
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.demo", "");
+        WriteUserLanguage(temp, server: true);
+        UiSession.RunAsync(async () =>
+        {
+            using var engine = Create(temp);
+            var shell = new ShellWindow(engine, new FakeShellDialogs());
+            shell.Show();
+            UiSession.Pump();
+            Assert.IsTrue(shell.Tabs.Open("a.demo").IsSuccess);
+            UiSession.Pump();
+            Assert.IsTrue(shell.Language.StatusLine.IsVisible);
+            shell.Close();
+            UiSession.Pump();
+
+            Assert.IsTrue(engine.Trust!.Grant(engine.Workspaces.Current!.Root).IsSuccess);
+            UiSession.Pump();
+
+            Assert.IsTrue(shell.Language.StatusLine.IsVisible, "a closed shell is not refreshed by later trust changes");
+        });
+    }
+
+    [TestMethod]
     public void Trust_GrantedForTheFolder_StatusLineHides()
     {
         using var temp = TempWorkspace.Create();

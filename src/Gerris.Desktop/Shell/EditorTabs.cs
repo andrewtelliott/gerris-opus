@@ -160,6 +160,9 @@ internal sealed class EditorTabs : Decorator
     /// <summary>Raised when the user picks another tab in the strip, before the editor switches away from the active one.</summary>
     public event Action? UserActivating;
 
+    /// <summary>Raised after <see cref="Active"/> changes, whether the user picked the tab or a program opened it.</summary>
+    public event Action? ActiveChanged;
+
     /// <summary>The tabs in strip order.</summary>
     public IReadOnlyList<EditorTab> Tabs => _tabs;
 
@@ -361,6 +364,7 @@ internal sealed class EditorTabs : Decorator
         }
 
         Active = tab;
+        ActiveChanged?.Invoke();
         if (tab is null)
         {
             _editor.CloseDocument();

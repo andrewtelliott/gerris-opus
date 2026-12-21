@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Gerris.Core.Documents;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
+using Gerris.Core.Workspaces;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Git;
 using Gerris.Desktop.Shell;
@@ -21,7 +22,7 @@ namespace Gerris.Desktop.Languages;
 /// document has no language help when its folder is not trusted. A language without a server shows nothing: no
 /// process starts and no popup opens.
 /// </summary>
-internal sealed class LanguageHelp
+internal sealed class LanguageHelp : IDisposable
 {
     public const string UntrustedMessage = "Language help is off: this folder is not trusted, so its language server does not start.";
 
@@ -30,6 +31,7 @@ internal sealed class LanguageHelp
     private readonly CodeEditor _editor;
     private readonly TextBlock _message = new() { VerticalAlignment = VerticalAlignment.Center, Text = UntrustedMessage };
     private int _hoverOffset = -1;
+    private bool _disposed;
 
     /// <summary>Completion, hover and signature help over the editor, and the DIAGNOSTICS panel.</summary>
     public LanguageUi Ui { get; }
@@ -63,13 +65,58 @@ internal sealed class LanguageHelp
         };
         editor.AddHandler(InputElement.TextInputEvent, OnTextInput, RoutingStrategies.Tunnel);
         editor.TextArea.PointerMoved += OnPointerMoved;
-        tabs.UserActivating += Refresh;
-        engine.Workspaces.CurrentChanged += _ => Dispatcher.UIThread.Post(Refresh);
+        tabs.ActiveChanged += Refresh;
+        engine.Workspaces.CurrentChanged += OnWorkspaceChanged;
         if (engine.Trust is { } trust)
         {
-            trust.Changed += _ => Dispatcher.UIThread.Post(Refresh);
+            trust.Changed += OnTrustChanged;
         }
     }
+
+    /// <summary>The command that asks for completion at the caret; Ctrl+Space is bound to it on both platforms.</summary>
+    public const string TriggerCompletionCommand = "gerris.edit.trigger-completion";
+
+    /// <summary>Asks for completion at the caret of the active document; fails when no document is open.</summary>
+    internal OperationResult<Unit> TriggerCompletion()
+    {
+        if (_tabs.Active is null)
+        {
+            return OperationResult<Unit>.Failure(ErrorCodes.InvalidState, "Open a file first.");
+        }
+
+        LastRequest = Ui.RequestCompletionAsync(CancellationToken.None);
+        return OperationResult.Success();
+    }
+
+    /// <summary>
+    /// Unsubscribes from the engine, the tabs and the editor, so a closed shell is not called or kept alive by them.
+    /// A refresh already posted when this runs does nothing.
+    /// </summary>
+    public void Dispose()
+    {
+        _disposed = true;
+        _editor.RemoveHandler(InputElement.TextInputEvent, OnTextInput);
+        _editor.TextArea.PointerMoved -= OnPointerMoved;
+        _tabs.ActiveChanged -= Refresh;
+        _engine.Workspaces.CurrentChanged -= OnWorkspaceChanged;
+        if (_engine.Trust is { } trust)
+        {
+            trust.Changed -= OnTrustChanged;
+        }
+    }
+
+    private void OnWorkspaceChanged(Workspace? _) => RefreshLater();
+
+    private void OnTrustChanged(WorkspaceRoot _) => RefreshLater();
+
+    // The owner or trust can change on any thread; the status line is UI.
+    private void RefreshLater() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_disposed)
+        {
+            Refresh();
+        }
+    });
 
     /// <summary>Shows the status line when the active document's language has a server but its folder is not trusted.</summary>
     internal void Refresh() => StatusLine.IsVisible = Untrusted();
