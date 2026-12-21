@@ -12,6 +12,7 @@ using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Desktop.Commands;
+using Gerris.Desktop.Debugging;
 using Gerris.Desktop.Dialogs;
 using Gerris.Desktop.Editing;
 using Gerris.Desktop.Explorer;
@@ -118,6 +119,7 @@ internal sealed class ShellWindow : Window
         var bottom = new BottomTabs { Name = "BottomPanel" };
         Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
         bottom.AddTab("search", "SEARCH", Search);
+        bottom.AddTab("debug", "DEBUG", new DebugPanel(engine, Tabs, Editor));
         Git = new GitPanel(engine, Editor);
         bottom.AddTab("git", "GIT", Git);
         // The MCP endpoint is off until started here; the owner watch holds the workspace lock while it is open (G-285, G-286).
