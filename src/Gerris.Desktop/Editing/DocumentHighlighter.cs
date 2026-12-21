@@ -3,13 +3,17 @@ using Gerris.Core.Results;
 using Gerris.Core.Text;
 using Gerris.Languages.Definitions;
 using Gerris.Languages.Highlighting;
+using Gerris.Languages.Providers;
 using Gerris.Languages.Syntax;
 using Gerris.Languages.Syntax.Injection;
 
 namespace Gerris.Desktop.Editing;
 
-/// <summary>The shared highlighting services an editor uses: the parser, the tree query and the TextMate tokenizer.</summary>
-internal sealed record EditorHighlighting(Func<Document, CancellationToken, Task<OperationResult<SyntaxLease>>> Lease, SyntaxParser Parser, TreeSitterHighlighter TreeSitter, FallbackHighlighter Fallback);
+/// <summary>
+/// The shared highlighting services an editor uses: the parser, the tree query and the TextMate tokenizer. Workspace
+/// is read each time a language is selected; its trust decision decides whether a workspace's own grammar is used.
+/// </summary>
+internal sealed record EditorHighlighting(Func<Document, CancellationToken, Task<OperationResult<SyntaxLease>>> Lease, SyntaxParser Parser, TreeSitterHighlighter TreeSitter, FallbackHighlighter Fallback, Func<ProviderWorkspace?> Workspace);
 
 /// <summary>
 /// The highlight spans of one open document, for the colorizer. Tree-sitter spans cover the visible range: the
@@ -75,12 +79,13 @@ internal sealed class DocumentHighlighter : IDisposable
     /// <summary>
     /// Sets the language. The selection is computed on the thread pool; a language set while it runs replaces it, and
     /// the superseded result is dropped. A new language discards the results still running and the TextMate spans.
+    /// <paramref name="workspace"/> is the trust decision for a grammar the language's workspace ships; null means untrusted.
     /// </summary>
-    public async Task SetLanguageAsync(LanguageDefinition? language)
+    public async Task SetLanguageAsync(LanguageDefinition? language, ProviderWorkspace? workspace)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var generation = ++_generation;
-        var selection = language is null ? null : await Task.Run(() => _fallback.Select(language));
+        var selection = language is null ? null : await Task.Run(() => _fallback.Select(language, workspace));
         if (_disposed || generation != _generation)
         {
             return;
