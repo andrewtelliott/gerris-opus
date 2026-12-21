@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Gerris.Desktop.Recovery;
 using Gerris.Desktop.Shell;
 
 namespace Gerris.Desktop.Dialogs;
@@ -24,6 +25,9 @@ internal interface IShellDialogs
 
     /// <summary>Whether the user agrees to replace what is on disk with the editor's version.</summary>
     Task<bool> ConfirmOverwriteAsync(string message);
+
+    /// <summary>What to do with the recoverable unsaved text of the workspace that just opened; dismissing answers Later.</summary>
+    Task<RecoveryDecision> AskRecoveryAsync(IReadOnlyList<string> files);
 
     /// <summary>Tells the user an action failed; returns once they dismiss it.</summary>
     Task ShowErrorAsync(string message);
@@ -54,6 +58,15 @@ internal sealed class WindowShellDialogs(Window owner) : IShellDialogs
 
     public async Task<bool> ConfirmOverwriteAsync(string message) =>
         await ChooseAsync("Replace File", message, ("Replace", true), ("Cancel", false)) ?? false;
+
+    public async Task<RecoveryDecision> AskRecoveryAsync(IReadOnlyList<string> files) =>
+        await ChooseAsync(
+            "Recover Unsaved Changes",
+            "Unsaved text from an earlier session was found for:\n\n" + string.Join('\n', files) +
+            "\n\nRestore it into the editor, discard it, or decide later?",
+            ("Restore", RecoveryDecision.Restore),
+            ("Discard", RecoveryDecision.Discard),
+            ("Later", RecoveryDecision.Later)) ?? RecoveryDecision.Later;
 
     public async Task ShowErrorAsync(string message)
     {

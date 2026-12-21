@@ -325,6 +325,52 @@ public sealed class LanguageServerHostTests
         Assert.AreEqual(2, launcher.Starts);
     }
 
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task Retire_FiftyTimesInARow_NeverHandsOutTheRetiredProcessAndNeverCountsACrash()
+    {
+        using var workspace = TempWorkspace.Create();
+        var launcher = new Launcher();
+        var time = new FakeTimeProvider();
+        await using var host = new LanguageServerHost(new LanguageServerHostOptions { IdleTimeout = Idle }, time, launcher.Start);
+        var root = Trusted(workspace);
+
+        for (var round = 1; round <= 50; round++)
+        {
+            var lease = await AcquireAsync(host, root, "sleep-forever");
+
+            // Each acquire after a retire starts a fresh process: the retired one is never handed out again.
+            Assert.AreEqual(round, launcher.Starts);
+            Assert.IsFalse(lease.Process.HasExited);
+            lease.Retire();
+        }
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task RestartAsync_ServerRefusedAsCrashLoop_ClearsRefusalAndNextAcquireStarts()
+    {
+        using var workspace = TempWorkspace.Create();
+        var launcher = new Launcher();
+        var time = new FakeTimeProvider();
+        var options = new LanguageServerHostOptions { MaxRestarts = 2, RestartWindow = TimeSpan.FromMinutes(2) };
+        await using var host = new LanguageServerHost(options, time, launcher.Start);
+        var root = Trusted(workspace);
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            using var lease = await AcquireAsync(host, root, "err:boom", "exit:9");
+            Assert.AreEqual(9, await lease.Process.Exited.WaitAsync(Patience));
+        }
+
+        var refused = await host.AcquireAsync(Server("err:boom", "exit:9"), DefinitionOrigin.User, root).WaitAsync(Patience);
+        Assert.IsFalse(refused.IsSuccess);
+
+        Assert.IsTrue((await host.RestartAsync(Server("err:boom", "exit:9"), DefinitionOrigin.User, root)).IsSuccess);
+        using var started = await AcquireAsync(host, root, "err:boom", "exit:9");
+        Assert.AreEqual(4, launcher.Starts);
+    }
+
     private static ProviderCommand Server(params string[] operations) => new(FakeProcess.ExecutablePath, operations);
 
     private static ProviderWorkspace Trusted(TempWorkspace workspace) => new(WorkspaceRoot.Open(workspace.Root).Value, IsTrusted: true);

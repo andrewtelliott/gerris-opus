@@ -89,6 +89,18 @@ internal sealed class JsonRpcConnection : IAsyncDisposable
     }
 
     /// <summary>Starts the read loop. Call once.</summary>
+    /// <summary>Requests sent or queued and not yet answered, failed or cancelled.</summary>
+    internal int PendingRequests
+    {
+        get
+        {
+            lock (_pending)
+            {
+                return _pending.Count;
+            }
+        }
+    }
+
     public void Start() => _readLoop = Task.Run(ReadLoopAsync);
 
     /// <summary>
@@ -147,9 +159,12 @@ internal sealed class JsonRpcConnection : IAsyncDisposable
         return await SendAsync(null, new JsonRpcNotification(method, parameters), cancellationToken).ConfigureAwait(false);
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync() => CloseAsync("closed");
+
+    /// <summary>Closes the connection; pending requests fail with <c>reason=disconnected</c> and this <paramref name="cause"/>.</summary>
+    internal async ValueTask CloseAsync(string cause)
     {
-        Close(new OperationError(ErrorCodes.Cancelled, "The language server connection was closed.", new Dictionary<string, string> { ["reason"] = "disconnected", ["cause"] = "closed" }));
+        Close(new OperationError(ErrorCodes.Cancelled, "The language server connection was closed.", new Dictionary<string, string> { ["reason"] = "disconnected", ["cause"] = cause }));
         await _readLoop.ConfigureAwait(false);
         _channel.Dispose();
     }

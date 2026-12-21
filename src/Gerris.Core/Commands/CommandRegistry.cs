@@ -44,6 +44,12 @@ public sealed partial class CommandRegistry
                 $"Command id '{descriptor.Id}' must be dot-separated lowercase segments (e.g. 'gerris.file.save').");
         }
 
+        if (!descriptor.UiOnly && string.IsNullOrWhiteSpace(descriptor.RequiredScope))
+        {
+            return OperationResult<Unit>.Failure(ErrorCodes.InvalidArgument,
+                $"Command '{descriptor.Id}' must declare a RequiredScope unless it is UiOnly.");
+        }
+
         lock (_gate)
         {
             if (!_commands.TryAdd(descriptor.Id, (descriptor, handler)))
@@ -93,9 +99,14 @@ public sealed partial class CommandRegistry
                 return OperationResult<JsonElement?>.Failure(ErrorCodes.NotFound, $"Unknown command '{id}'.");
             }
 
-            if (descriptor.RequiredScope is { } scope && !allows(scope))
+            if (string.IsNullOrWhiteSpace(descriptor.RequiredScope))
             {
-                return OperationResult<JsonElement?>.Failure(ErrorCodes.PermissionDenied, $"Command '{id}' needs the '{scope}' scope.");
+                return OperationResult<JsonElement?>.Failure(ErrorCodes.PermissionDenied, $"Command '{id}' declares no scope, so restricted callers cannot run it.");
+            }
+
+            if (!allows(descriptor.RequiredScope))
+            {
+                return OperationResult<JsonElement?>.Failure(ErrorCodes.PermissionDenied, $"Command '{id}' needs the '{descriptor.RequiredScope}' scope.");
             }
         }
 

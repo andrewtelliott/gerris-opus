@@ -61,11 +61,13 @@ public sealed class TerminalService : IDisposable
     }
 
     /// <summary>
-    /// Starts a shell in a new pseudo-terminal and selects the new session. <c>limit_exceeded</c> at
+    /// Starts a shell in a new pseudo-terminal. The new session becomes <see cref="Selected"/> only when
+    /// <paramref name="select"/> is true; otherwise the selection stays as it was (none stays none), so an agent
+    /// starting a shell never moves the user's input to it. <c>limit_exceeded</c> at
     /// <see cref="MaxSessions"/>, <c>invalid_argument</c> for an invalid size, <c>invalid_state</c> after disposal;
     /// launch failures (<c>not_found</c>, …) are passed through.
     /// </summary>
-    public OperationResult<TerminalSession> Create(TerminalStartOptions? options = null)
+    public OperationResult<TerminalSession> Create(TerminalStartOptions? options = null, bool select = true)
     {
         options ??= new TerminalStartOptions();
         var size = options.Size ?? TerminalSize.Default;
@@ -112,7 +114,10 @@ public sealed class TerminalService : IDisposable
             if (!disposed)
             {
                 _sessions.Add(session);
-                _selected = session;
+                if (select)
+                {
+                    _selected = session;
+                }
             }
         }
 

@@ -1,5 +1,6 @@
 {
   "id": "csharp",
+  "languageServer": { "command": "csharp-ls", "args": [] },
   "name": "C#",
   "extensions": [".cs", ".csx"],
   "grammar": "c-sharp",

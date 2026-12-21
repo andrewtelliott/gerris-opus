@@ -53,10 +53,26 @@ public sealed class WorkspaceTrustStore
     }
 
     /// <summary>Persists a grant for <paramref name="root"/>; granting an already trusted workspace changes nothing.</summary>
-    public OperationResult<Unit> Grant(WorkspaceRoot root) => Change(root, grant: true);
+    public OperationResult<Unit> Grant(WorkspaceRoot root) => Notify(root, Change(root, grant: true));
 
     /// <summary>Persists the removal of a grant; revoking an untrusted workspace changes nothing.</summary>
-    public OperationResult<Unit> Revoke(WorkspaceRoot root) => Change(root, grant: false);
+    public OperationResult<Unit> Revoke(WorkspaceRoot root) => Notify(root, Change(root, grant: false));
+
+    /// <summary>
+    /// Raised after a grant or revoke for a root succeeds, once the store's lock is released, so a handler may read the
+    /// store. Raised even when nothing changed; handlers check <see cref="IsTrusted"/>.
+    /// </summary>
+    public event Action<WorkspaceRoot>? Changed;
+
+    private OperationResult<Unit> Notify(WorkspaceRoot root, OperationResult<Unit> result)
+    {
+        if (result.IsSuccess)
+        {
+            Changed?.Invoke(root);
+        }
+
+        return result;
+    }
 
     private OperationResult<Unit> Change(WorkspaceRoot root, bool grant)
     {

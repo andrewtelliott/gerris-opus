@@ -5,6 +5,7 @@ using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Engine;
 using Gerris.Tools.Execution;
+using Gerris.Tools.Terminals;
 using Gerris.Tools.Testing;
 
 namespace Gerris.Mcp;
@@ -48,6 +49,11 @@ public sealed class McpSession : IDisposable
     private readonly string _authorizedKey;
     private readonly Lock _gate = new();
     private readonly McpTransactions _transactions = new();
+    private readonly McpOperations _operations = new(TimeProvider.System, TimeSpan.FromMinutes(10));
+
+    /// <summary>The background operations this session started (G-278); disposed by <see cref="Dispose"/>.</summary>
+    internal McpOperations Operations => _operations;
+
     // Ids only: a remembered id names a workspace that may be closed, so it must not keep that workspace alive.
     private readonly HashSet<string> _issued = new(StringComparer.Ordinal);
     private readonly Queue<string> _issueOrder = new();
@@ -94,6 +100,10 @@ public sealed class McpSession : IDisposable
     internal McpOwnedRuns<ExecutionTools.OwnedExecution> Runs { get; } =
         new(run => run.Operation.Snapshot().State != ExecutionState.Running);
 
+    /// <summary>Terminals this session started (G-275), by session-owned id. Other terminals, including the user's, are not observable here; closing one ends its shell.</summary>
+    internal McpOwnedRuns<TerminalSession> OwnedTerminals { get; } =
+        new(session => session.State == TerminalState.Closed, session => session.Close());
+
     /// <summary>Owner key this session starts <see cref="McpOperations"/> work under; <see cref="Close"/> cancels it.</summary>
     public string Owner { get; } = Mint();
 
@@ -115,12 +125,14 @@ public sealed class McpSession : IDisposable
     public void Dispose()
     {
         _transactions.Dispose();
+        _operations.Dispose();
         foreach (var run in Runs.RemoveAll(this))
         {
             run.Stop();
         }
 
         TestRuns.ReleaseOwnedBy(this);
+        OwnedTerminals.ReleaseOwnedBy(this);
     }
 
     /// <summary>Describes the current workspace and issues (or reissues) its id to this session.</summary>

@@ -157,22 +157,30 @@ public sealed class EngineCompositionTests
     }
 
     [TestMethod]
-    public void Debugging_LaunchInTrustedWorkspace_PassesTrustGateToAdapterStart()
+    public void Debugging_LaunchInTrustedWorkspace_StartsAdapterProcessAndTerminateAllCancelsStart()
     {
         using var temp = TempWorkspace.Create();
         temp.WriteText("proj/a.txt", "x");
         Directory.CreateDirectory(temp.PathOf("data"));
+        // The fake adapter starts and then never speaks DAP, so the launch stays in its handshake until ended.
         using var engine = GerrisEngine.Create(new EngineOptions(
             EngineHost.Headless,
             DataDirectory: temp.PathOf("data"),
-            DebugAdapters: Adapters(temp.PathOf("missing-adapter"))));
+            DebugAdapters: new Dictionary<string, ProviderCommand> { ["fake"] = new ProviderCommand(FakeProcess.ExecutablePath, ["sleep-forever"]) }));
         var workspace = engine.Workspaces.Open(temp.PathOf("proj")).Value;
         engine.Trust!.Grant(workspace.Root);
+        var catalog = new DebugAdapterCatalog([new DebugAdapterDefinition("fake", "Fake", [], [])]);
+        var configuration = DebugConfiguration.Parse("{\"name\":\"run\",\"type\":\"fake\",\"request\":\"launch\"}", catalog).Value;
 
-        var result = StartLaunch(engine);
+        var starting = engine.Debugging.StartAsync(configuration);
+        // Bounded window: a missing executable or a refused launch would have completed the start by now.
+        var stillStarting = !starting.Wait(TimeSpan.FromMilliseconds(500));
+        engine.Debugging.TerminateAllAsync().GetAwaiter().GetResult();
+        var result = starting.GetAwaiter().GetResult();
 
-        Assert.IsNotNull(result.Error);
-        Assert.AreNotEqual(ErrorCodes.PermissionDenied, result.Error.Code);
+        Assert.IsTrue(stillStarting);
+        Assert.AreEqual(ErrorCodes.Cancelled, result.Error!.Code);
+        Assert.AreEqual("terminated", result.Error.Details!["reason"]);
     }
 
     [TestMethod]
@@ -221,13 +229,14 @@ public sealed class EngineCompositionTests
     public void DebugConfigurations_InvalidEntry_DiagnosticAndValidEntryKept()
     {
         using var temp = TempWorkspace.Create();
-        temp.WriteText("proj/.gerris/debug.json", "{\"configurations\":[{\"name\":\"run\",\"type\":\"fake\",\"request\":\"launch\"},{\"name\":\"bad\",\"type\":\"unknown\",\"request\":\"launch\"}]}");
+        temp.WriteText("proj/.gerris/debug.json", "{\"configurations\":[{\"name\":\"run\",\"type\":\"fake\",\"request\":\"launch\"},{\"name\":\"bad\",\"type\":\"fake\",\"request\":\"explode\"},{\"name\":\"elsewhere\",\"type\":\"unregistered\",\"request\":\"launch\"}]}");
         using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DebugAdapters: Adapters("unused")));
         engine.Workspaces.Open(temp.PathOf("proj"));
 
         var result = engine.DebugConfigurations.Current;
 
-        Assert.AreEqual("run", result.Entries.Single().Name);
+        // An entry whose adapter is not registered stays listed; starting it reports the missing adapter.
+        CollectionAssert.AreEqual(new[] { "run", "elsewhere" }, result.Entries.Select(entry => entry.Name).ToArray());
         Assert.AreEqual("$.configurations[1]", result.Diagnostics.Single().Path);
     }
 

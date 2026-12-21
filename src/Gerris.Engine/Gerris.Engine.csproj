@@ -7,7 +7,10 @@
     <ProjectReference Include="..\Gerris.Debugging\Gerris.Debugging.csproj" />
     <ProjectReference Include="..\Gerris.Tools\Gerris.Tools.csproj" />
   </ItemGroup>
+  <!-- The debug adapter process seam (EngineOptions.AdapterProcessStarter) is reached by the MCP and desktop test suites. -->
   <ItemGroup>
+    <InternalsVisibleTo Include="Gerris.Mcp.Tests" />
+    <InternalsVisibleTo Include="Gerris.Desktop.Tests" />
     <!-- G-292: the race suite reaches internal gates (syntax completion, LSP reply handling) without test-only seams. -->
     <InternalsVisibleTo Include="Gerris.Architecture.Tests" />
   </ItemGroup>

@@ -51,6 +51,59 @@ public sealed class TerminalPanelTests
     }
 
     [TestMethod]
+    public void NewTerminalButton_MovesTheKeyboardToTheNewScreen()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+
+            Click(Named<Button>(harness.Panel, "NewTerminal")!);
+
+            Assert.IsTrue(harness.Panel.Display.IsFocused);
+        });
+    }
+
+    [TestMethod]
+    public void AgentCreate_SelectedScreenAndFocusStayPut_TabIsShown()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+            var user = harness.Service.Create().Value;
+            var newButton = Named<Button>(harness.Panel, "NewTerminal")!;
+            newButton.Focus();
+            UiSession.Pump();
+            Assert.IsTrue(newButton.IsFocused);
+
+            var agent = harness.Service.Create(select: false).Value;
+            UiSession.Pump();
+
+            Assert.AreSame(user, harness.Service.Selected);
+            Assert.AreSame(user, harness.Panel.Display.Session);
+            Assert.IsNotNull(Named<Border>(harness.Panel, $"Tab-{agent.Id}"));
+            Assert.IsTrue(newButton.IsFocused);
+            Assert.IsFalse(harness.Panel.Display.IsFocused);
+        });
+    }
+
+    [TestMethod]
+    public void AgentCreate_NothingSelected_ShowsTheTabAndLeavesTheScreenEmpty()
+    {
+        UiSession.Run(() =>
+        {
+            using var harness = new PanelHarness();
+
+            var agent = harness.Service.Create(select: false).Value;
+            UiSession.Pump();
+
+            Assert.IsNull(harness.Service.Selected);
+            Assert.IsNull(harness.Panel.Display.Session);
+            Assert.IsNotNull(Named<Border>(harness.Panel, $"Tab-{agent.Id}"));
+            Assert.AreEqual("No terminal. Press + to start a shell.", Status(harness.Panel).Text);
+        });
+    }
+
+    [TestMethod]
     public void SelectAndCloseButtons_SwitchTheScreenAndEndTheSession()
     {
         UiSession.Run(() =>
