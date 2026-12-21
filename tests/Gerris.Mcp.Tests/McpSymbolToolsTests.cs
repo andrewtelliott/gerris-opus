@@ -45,6 +45,31 @@ public sealed class McpSymbolToolsTests
     }
 
     [TestMethod]
+    public async Task GetDocumentSymbols_Utf8Server_ReportsUtf16Columns()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var temp = TempWorkspace.Create();
+        temp.WriteText("proj/a.demo", "é😀x\n");
+        temp.CreateDirectory("data");
+        WriteUserLanguage(temp, "demoUtf8");
+        using var engine = GerrisEngine.Create(new EngineOptions(EngineHost.Headless, DataDirectory: temp.PathOf("data")));
+        var workspace = engine.Workspaces.Open(temp.PathOf("proj"), watch: false).Value!;
+        Assert.IsTrue(engine.Trust!.Grant(workspace.Root).IsSuccess);
+        var session = new McpSession(engine, new McpSessionOptions(temp.PathOf("proj"), McpProfile.Programmer));
+        await using var client = await McpTestHost.ConnectAsync(session, McpToolTable.CreateRegistry(), cts.Token);
+        var workspaceId = await WorkspaceIdAsync(client, cts.Token);
+
+        var result = await client.CallToolAsync("get_document_symbols", Args(workspaceId, "a.demo"), cancellationToken: cts.Token);
+
+        Assert.IsFalse(result.IsError == true);
+        var item = Structured(result).GetProperty("items")[0];
+        // The server counts UTF-8 bytes: its "x" is at bytes 6 to 7, which is UTF-16 columns 3 to 4 after "é😀".
+        Assert.AreEqual(3, item.GetProperty("start").GetProperty("character").GetInt32());
+        Assert.AreEqual(4, item.GetProperty("end").GetProperty("character").GetInt32());
+        Assert.IsFalse(item.GetProperty("start").GetProperty("characterUnknown").GetBoolean());
+    }
+
+    [TestMethod]
     public async Task GetDocumentSymbols_UntrustedWorkspace_ReturnsPermissionDenied()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -153,6 +178,7 @@ public sealed class McpSymbolToolsTests
         Assert.IsTrue(item.GetProperty("isExternal").GetBoolean());
         Assert.AreEqual(JsonValueKind.Null, item.GetProperty("path").ValueKind);
         Assert.IsFalse(Structured(result).GetRawText().Contains("elsewhere", StringComparison.Ordinal));
+        Assert.IsTrue(item.GetProperty("start").GetProperty("characterUnknown").GetBoolean());
     }
 
     [TestMethod]
@@ -290,9 +316,9 @@ public sealed class McpSymbolToolsTests
 
     private const int SymbolFeatureMaxQueryLength = 256;
 
-    private static void WriteUserLanguage(TempWorkspace temp)
+    private static void WriteUserLanguage(TempWorkspace temp, string label = "demoItem")
     {
-        var server = $", \"languageServer\": {{ \"command\": {JsonSerializer.Serialize(FakeProcess.ExecutablePath)}, \"args\": [\"lsp:demoItem\"] }}";
+        var server = $", \"languageServer\": {{ \"command\": {JsonSerializer.Serialize(FakeProcess.ExecutablePath)}, \"args\": [\"lsp:{label}\"] }}";
         temp.WriteText("data/languages/demo.json", $"{{ \"id\": \"demo\", \"name\": \"Demo\", \"extensions\": [\".demo\"]{server} }}");
         temp.WriteText("data/languages/demo.tmLanguage.json", """{ "scopeName": "source.demo", "patterns": [] }""");
     }

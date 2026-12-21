@@ -16,6 +16,8 @@ internal static class LspMode
     public static void Run(Stream input, Stream output, string label)
     {
         var encodedLabel = JsonEncodedText.Encode(label).ToString();
+        var positionEncoding = label == Utf8Label ? "\"positionEncoding\":\"utf-8\"," : string.Empty;
+        var rangeJson = label == Utf8Label ? Utf8Range : Range;
         var text = string.Empty;
         var uri = string.Empty;
         while (ReadFrame(input) is { } payload)
@@ -43,7 +45,7 @@ internal static class LspMode
                     // A document whose text starts with "diagnostic-target" gets one error diagnostic, sent before any reply.
                     if (text.StartsWith("diagnostic-target", StringComparison.Ordinal))
                     {
-                        WriteFrame(output, $"{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":{JsonSerializer.Serialize(uri)},\"diagnostics\":[{{\"range\":{Range},\"severity\":1,\"source\":\"demo\",\"message\":\"broken\"}}]}}}}");
+                        WriteFrame(output, $"{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":{JsonSerializer.Serialize(uri)},\"diagnostics\":[{{\"range\":{rangeJson},\"severity\":1,\"source\":\"demo\",\"message\":\"broken\"}}]}}}}");
                     }
                 }
 
@@ -52,21 +54,30 @@ internal static class LspMode
 
             var result = method switch
             {
-                "initialize" => """{"capabilities":{"textDocumentSync":1,"completionProvider":{},"hoverProvider":true,"signatureHelpProvider":{},"definitionProvider":true,"declarationProvider":true,"implementationProvider":true,"typeDefinitionProvider":true,"referencesProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true}}""",
+                "initialize" => $"{{\"capabilities\":{{{positionEncoding}{CapabilityFields}}}}}",
                 "textDocument/completion" => $"{{\"isIncomplete\":false,\"items\":[{{\"label\":\"{encodedLabel}\"}}]}}",
                 "textDocument/hover" => $"{{\"contents\":{{\"kind\":\"plaintext\",\"value\":{JsonSerializer.Serialize(text)}}}}}",
                 "textDocument/signatureHelp" => $"{{\"signatures\":[{{\"label\":{JsonSerializer.Serialize(text)}}}],\"activeSignature\":0}}",
-                "textDocument/definition" or "textDocument/declaration" or "textDocument/implementation" or "textDocument/typeDefinition" or "textDocument/references" => $"[{{\"uri\":{JsonSerializer.Serialize(TargetUri(text, uri))},\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\"line\":0,\"character\":3}}}}}}]",
-                "textDocument/documentSymbol" => $"[{{\"name\":\"Demo\",\"kind\":12,\"range\":{Range},\"selectionRange\":{Range}}}]",
-                "workspace/symbol" => $"[{{\"name\":\"Demo\",\"kind\":12,\"location\":{{\"uri\":{JsonSerializer.Serialize(TargetUri(text, uri))},\"range\":{Range}}}}}]",
+                "textDocument/definition" or "textDocument/declaration" or "textDocument/implementation" or "textDocument/typeDefinition" or "textDocument/references" => $"[{{\"uri\":{JsonSerializer.Serialize(TargetUri(text, uri))},\"range\":{rangeJson}}}]",
+                "textDocument/documentSymbol" => $"[{{\"name\":\"Demo\",\"kind\":12,\"range\":{rangeJson},\"selectionRange\":{rangeJson}}}]",
+                "workspace/symbol" => $"[{{\"name\":\"Demo\",\"kind\":12,\"location\":{{\"uri\":{JsonSerializer.Serialize(TargetUri(text, uri))},\"range\":{rangeJson}}}}}]",
                 _ => "null",
             };
             WriteFrame(output, $"{{\"jsonrpc\":\"2.0\",\"id\":{id.GetRawText()},\"result\":{result}}}");
         }
     }
 
-    // The range every answer names: the first three characters of line 0.
+    // The label that negotiates UTF-8 positions. Its answers name the "x" of "é😀x": UTF-8 columns 6 to 7, which
+    // are UTF-16 columns 3 to 4.
+    private const string Utf8Label = "demoUtf8";
+
+    private const string Utf8Range = "{\"start\":{\"line\":0,\"character\":6},\"end\":{\"line\":0,\"character\":7}}";
+
+    // The range every other label names: the first three characters of line 0.
     private const string Range = "{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":3}}";
+
+    // The capabilities every label advertises; the Utf8Label prepends its position encoding.
+    private const string CapabilityFields = "\"textDocumentSync\":1,\"completionProvider\":{},\"hoverProvider\":true,\"signatureHelpProvider\":{},\"definitionProvider\":true,\"declarationProvider\":true,\"implementationProvider\":true,\"typeDefinitionProvider\":true,\"referencesProvider\":true,\"documentSymbolProvider\":true,\"workspaceSymbolProvider\":true";
 
     // The location answered by definition/references: the document itself, or a file outside any workspace when the
     // text starts with "outside-target" (so a test can ask for an external target by editing the document).

@@ -48,8 +48,11 @@ public enum NavigationKind
     References,
 }
 
-/// <summary>A zero-based line and a character in the server's position encoding (UTF-16 unless the server negotiated another).</summary>
-public readonly record struct SourcePosition(int Line, int Character);
+/// <summary>
+/// A zero-based line and a zero-based UTF-16 column, the unit the edit tools use. <see cref="CharacterUnknown"/> is set
+/// when the position's column could not be converted (the file was unreadable): the line is then exact and the character is 0.
+/// </summary>
+public readonly record struct SourcePosition(int Line, int Character, bool CharacterUnknown = false);
 
 /// <summary>
 /// A location a server reported. <see cref="Path"/> is the path relative to the workspace root when the target is a file
@@ -71,7 +74,7 @@ public sealed record SymbolItem(string Name, int Kind, string? ContainerName, st
 /// <summary>The symbols of one request, at the document's <see cref="Version"/>. <see cref="DroppedItems"/> counts entries the server sent that could not be read.</summary>
 public sealed record SymbolList(long Version, IReadOnlyList<SymbolItem> Items, int DroppedItems);
 
-/// <summary>A diagnostic the server published for a document. <see cref="Start"/> and <see cref="End"/> are the raw LSP range.</summary>
+/// <summary>A diagnostic the server published for a document. <see cref="Start"/> and <see cref="End"/> are UTF-16 positions.</summary>
 public sealed record ServerDiagnostic(DiagnosticSeverity Severity, string Message, string? Code, string? Source, SourcePosition Start, SourcePosition End);
 
 /// <summary>
@@ -184,10 +187,11 @@ public static class LanguageFeatures
             return locations.Error!;
         }
 
+        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16);
         var items = new List<NavigationLocation>(locations.Value!.Items.Count);
         foreach (var item in locations.Value.Items)
         {
-            items.Add(NavigationOf(item, root));
+            items.Add(NavigationOf(item, root, positions));
         }
 
         return OperationResult<NavigationList>.Success(new NavigationList(document.Version.Value, items, locations.Value.DroppedItems));
@@ -202,22 +206,17 @@ public static class LanguageFeatures
         _ => LocationKind.References,
     };
 
-    private static NavigationLocation NavigationOf(FeatureLocation item, WorkspaceRoot root)
+    private static NavigationLocation NavigationOf(FeatureLocation item, WorkspaceRoot root, UnitPositions positions)
     {
         var location = item.Location;
-        var range = location.Range;
         string? relative = null;
         if (!item.IsExternal && location.Target.FilePath is { } file && file.TryGetRelativeTo(root.Path, root.Rules, out var inside))
         {
             relative = inside.Value;
         }
 
-        return new NavigationLocation(
-            location.Target.Uri.ToString(),
-            relative,
-            item.IsExternal,
-            new SourcePosition(range.Start.Line, range.Start.Character),
-            new SourcePosition(range.End.Line, range.End.Character));
+        var (start, end) = positions.Range(location.Target.FilePath, location.Range);
+        return new NavigationLocation(location.Target.Uri.ToString(), relative, item.IsExternal, start, end);
     }
 
     /// <summary>Requests the symbols of a document from a running session at the document's current version.</summary>
@@ -233,7 +232,8 @@ public static class LanguageFeatures
         }
 
         var set = await SymbolFeature.DocumentSymbolsAsync(client.Value!, document, path, root, cancellationToken).ConfigureAwait(false);
-        return set.IsSuccess ? OperationResult<SymbolList>.Success(SymbolListOf(set.Value!, document.Version.Value, root, path)) : set.Error!;
+        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16);
+        return set.IsSuccess ? OperationResult<SymbolList>.Success(SymbolListOf(set.Value!, document.Version.Value, root, path, positions)) : set.Error!;
     }
 
     /// <summary>
@@ -252,44 +252,53 @@ public static class LanguageFeatures
         }
 
         var set = await SymbolFeature.WorkspaceSymbolsAsync(client.Value!, root, query, cancellationToken).ConfigureAwait(false);
-        return set.IsSuccess ? OperationResult<SymbolList>.Success(SymbolListOf(set.Value!, document.Version.Value, root, null)) : set.Error!;
+        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16);
+        return set.IsSuccess ? OperationResult<SymbolList>.Success(SymbolListOf(set.Value!, document.Version.Value, root, null, positions)) : set.Error!;
     }
 
     /// <summary>
-    /// The diagnostics the server last published for <paramref name="path"/>. Empty when the session has none, including
-    /// before the server starts; this never starts a server.
+    /// The diagnostics the server last published for <paramref name="path"/>, with positions in UTF-16 columns of the
+    /// document's current text. Empty without a running server: nothing is published before one starts, so this never starts one.
     /// </summary>
-    public static IReadOnlyList<ServerDiagnostic> ServerDiagnosticsOf(LanguageServerSession session, AbsolutePath path)
+    public static async Task<OperationResult<IReadOnlyList<ServerDiagnostic>>> DiagnosticsAsync(LanguageServerSession session, Document document, AbsolutePath path, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(document);
+        if (!session.IsRunning)
+        {
+            return OperationResult<IReadOnlyList<ServerDiagnostic>>.Success([]);
+        }
+
+        var client = await session.ReadyAsync(document, path, cancellationToken).ConfigureAwait(false);
+        if (!client.IsSuccess)
+        {
+            return client.Error!;
+        }
+
         var published = session.DiagnosticsFor(path);
+        var positions = new UnitPositions(document, path, client.Value!.Capabilities?.PositionEncoding ?? PositionEncoding.Utf16);
         var items = new List<ServerDiagnostic>(published.Count);
         foreach (var diagnostic in published)
         {
-            items.Add(new ServerDiagnostic(
-                ToSeverity(diagnostic.Severity),
-                diagnostic.Message,
-                diagnostic.Code,
-                diagnostic.Source,
-                new SourcePosition(diagnostic.Range.Start.Line, diagnostic.Range.Start.Character),
-                new SourcePosition(diagnostic.Range.End.Line, diagnostic.Range.End.Character)));
+            var (start, end) = positions.Range(path, diagnostic.Range);
+            items.Add(new ServerDiagnostic(ToSeverity(diagnostic.Severity), diagnostic.Message, diagnostic.Code, diagnostic.Source, start, end));
         }
 
-        return items;
+        return OperationResult<IReadOnlyList<ServerDiagnostic>>.Success(items);
     }
 
-    private static SymbolList SymbolListOf(SymbolSet set, long version, WorkspaceRoot root, AbsolutePath? documentPath)
+    private static SymbolList SymbolListOf(SymbolSet set, long version, WorkspaceRoot root, AbsolutePath? documentPath, UnitPositions positions)
     {
         var items = new List<SymbolItem>(set.Items.Count);
         foreach (var entry in set.Items)
         {
-            items.Add(SymbolOf(entry, root, documentPath));
+            items.Add(SymbolOf(entry, root, documentPath, positions));
         }
 
         return new SymbolList(version, items, set.DroppedItems);
     }
 
-    private static SymbolItem SymbolOf(SymbolEntry entry, WorkspaceRoot root, AbsolutePath? documentPath)
+    private static SymbolItem SymbolOf(SymbolEntry entry, WorkspaceRoot root, AbsolutePath? documentPath, UnitPositions positions)
     {
         var file = entry.Document?.FilePath ?? documentPath;
         string? relative = null;
@@ -302,8 +311,9 @@ public static class LanguageFeatures
         SourcePosition? end = null;
         if (entry.Range is { } range)
         {
-            start = new SourcePosition(range.Start.Line, range.Start.Character);
-            end = new SourcePosition(range.End.Line, range.End.Character);
+            var (from, to) = positions.Range(file, range);
+            start = from;
+            end = to;
         }
 
         return new SymbolItem(entry.Name, entry.Kind, entry.ContainerName, relative, entry.IsExternal, entry.Depth, start, end);
