@@ -59,6 +59,7 @@ internal sealed class ExplorerTree : DockPanel
             ItemsSource = _rows,
             ItemTemplate = new FuncDataTemplate<ExplorerRow>(static (row, _) => RowView(row)),
             SelectionMode = SelectionMode.Single,
+            Background = Brushes.Transparent,
         };
         // handledEventsToo: the list's own arrow handling would otherwise mark Right and Left as handled before the explorer sees them.
         _list.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
@@ -532,8 +533,7 @@ internal sealed class ExplorerTree : DockPanel
 
     private static ExplorerRow EntryRow(TreeNode node)
     {
-        var marker = !node.IsDirectory ? "  " : node.Expanded ? "▾ " : "▸ ";
-        var text = marker + node.Name + (node.OpenError is null ? string.Empty : " — " + node.OpenError);
+        var text = node.Name + (node.OpenError is null ? string.Empty : " — " + node.OpenError);
         return new ExplorerRow(RowKind.Entry, node, node.Depth, text, isError: node.OpenError is not null);
     }
 
@@ -550,7 +550,7 @@ internal sealed class ExplorerTree : DockPanel
         var text = new TextBlock
         {
             Text = row.Text,
-            Margin = new Thickness(Math.Max(row.Depth, 0) * 12 + 4, 1, 4, 1),
+            Margin = new Thickness(4, 1, 4, 1),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         if (row.IsError)
@@ -559,6 +559,20 @@ internal sealed class ExplorerTree : DockPanel
             text.Foreground = Brushes.IndianRed;
         }
 
-        return text;
+        // A fixed-width arrow column on every row keeps file and folder names aligned; only folders draw an arrow.
+        var arrow = new TextBlock
+        {
+            Text = row.Kind == RowKind.Entry && row.Node.IsDirectory ? (row.Node.Expanded ? "▾" : "▸") : string.Empty,
+            Width = 12,
+            FontSize = 10,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+        };
+        DockPanel.SetDock(arrow, Dock.Left);
+        return new DockPanel
+        {
+            Margin = new Thickness(Math.Max(row.Depth, 0) * 12 + 4, 0, 0, 0),
+            Children = { arrow, text },
+        };
     }
 }

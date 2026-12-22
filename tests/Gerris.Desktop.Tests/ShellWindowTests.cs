@@ -87,6 +87,26 @@ public sealed class ShellWindowTests
     }
 
     [TestMethod]
+    public void OpenFolderBlock_NoFolder_ShowsOnlyWhileNoFolderIsOpen()
+    {
+        using var temp = TempWorkspace.Create();
+        var root = temp.CreateDirectory("webshop");
+        UiSession.Run(() =>
+        {
+            var app = (App)Application.Current!;
+            using var engine = app.Engine;
+            var shell = Launch(app);
+            var openFolder = shell.ExplorerPane.GetVisualDescendants().OfType<Button>().Single(button => (string?)button.Content == "Open Folder");
+            Assert.IsTrue(openFolder.IsEffectivelyVisible);
+
+            Task.Run(() => engine.Workspaces.Open(root, watch: false)).Wait();
+            UiSession.Pump();
+
+            Assert.IsFalse(openFolder.IsEffectivelyVisible);
+        });
+    }
+
+    [TestMethod]
     public void WorkspaceOpenedAndClosedOnAnotherThread_ShellFollowsTheSharedEngine()
     {
         using var temp = TempWorkspace.Create();
@@ -96,7 +116,7 @@ public sealed class ShellWindowTests
             var app = (App)Application.Current!;
             using var engine = app.Engine;
             var shell = Launch(app);
-            var label = shell.ExplorerPane.GetVisualDescendants().OfType<TextBlock>().Last();
+            var label = shell.ExplorerPane.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "WorkspaceLabel");
             Assert.AreEqual("No folder open", label.Text);
 
             Task.Run(() => engine.Workspaces.Open(root, watch: false)).Wait();

@@ -94,6 +94,20 @@ public sealed class DebugToolbarTests
     }
 
     [TestMethod]
+    public void Toolbar_NoSession_ShowsOnlyStartAndTheConfiguration()
+    {
+        using var temp = TempWorkspace.Create();
+        WithShell(temp, (shell, _) =>
+        {
+            var visibleButtons = shell.Toolbar.Children.OfType<Button>().Where(button => button.IsVisible).ToList();
+
+            Assert.AreEqual("Start", Assert.ContainsSingle(visibleButtons).Content);
+            Assert.IsTrue(shell.Toolbar.Children.OfType<ComboBox>().Single().IsVisible);
+            return Task.CompletedTask;
+        });
+    }
+
+    [TestMethod]
     public void DebugCommands_Registered_AreMcpVisible()
     {
         using var temp = TempWorkspace.Create();

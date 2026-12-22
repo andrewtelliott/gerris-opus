@@ -75,6 +75,9 @@ internal sealed class ShellWindow : Window
 
     private const double SashThickness = 6;
 
+    /// <summary>The height of the editor tab row and the explorer header, so their text sits on one baseline.</summary>
+    internal const double FrameRowHeight = 34;
+
     private readonly GerrisEngine _engine;
     private readonly IShellDialogs _dialogs;
     private readonly ShortcutMap _shortcuts;
@@ -82,8 +85,10 @@ internal sealed class ShellWindow : Window
     private readonly BuiltMenu _menu;
     private readonly WorkspaceCommands _folders;
     private readonly LanguageHelp _language;
-    private readonly Button _openFolderButton = new() { Content = "Open Folder", Margin = new Thickness(12, 4) };
-    private readonly TextBlock _workspaceLabel = new() { Margin = new Thickness(12, 4), TextTrimming = TextTrimming.CharacterEllipsis };
+    private static readonly string OpenFolderShortcut = new KeyGesture(Key.O, Application.Current!.PlatformSettings!.HotkeyConfiguration.CommandModifiers | KeyModifiers.Shift).ToString();
+    private readonly Button _openFolderButton = new() { Content = "Open Folder", HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly StackPanel _emptyFolder;
+    private readonly TextBlock _workspaceLabel = new() { Name = "WorkspaceLabel", Margin = new Thickness(12, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ColumnDefinition _explorerColumn = new(260, GridUnitType.Pixel) { MinWidth = ExplorerMinWidth };
     private readonly RowDefinition _bottomRow = new(200, GridUnitType.Pixel) { MinHeight = BottomPanelMinHeight };
 
@@ -125,21 +130,25 @@ internal sealed class ShellWindow : Window
         Tabs.ConfirmClose = Files.ConfirmCloseAsync;
         _language = new LanguageHelp(engine, Tabs, Editor, RunCommand);
         Explorer = new ExplorerTree(engine, Tabs, Editor);
-        ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel, _openFolderButton));
-        _openFolderButton.Click += (_, _) => RunCommand(OpenFolderCommand);
-        // The debug toolbar shares the tab row, so it adds no height above the editor. The tabs get two thirds of the
-        // row; the toolbar scrolls sideways in the rest rather than squeezing the tabs away.
-        var tabRow = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,*") };
-        Place(tabRow, Tabs, column: 0, row: 0);
-        Place(tabRow, new ScrollViewer
+        _emptyFolder = new StackPanel
         {
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            Content = Toolbar,
-        }, column: 1, row: 0);
-        DockPanel.SetDock(tabRow, Dock.Top);
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 4,
+            Children =
+            {
+                _openFolderButton,
+                new TextBlock { Text = OpenFolderShortcut, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center },
+            },
+        };
+        ExplorerPane = Region("ExplorerPane", "EXPLORER", ExplorerBody(Explorer, _workspaceLabel, _emptyFolder));
+        _openFolderButton.Click += (_, _) => RunCommand(OpenFolderCommand);
+        // Editor tabs and the explorer header share one 34 px row; the debug toolbar gets a row of its own.
+        Tabs.Height = FrameRowHeight;
+        DockPanel.SetDock(Tabs, Dock.Top);
+        DockPanel.SetDock(Toolbar, Dock.Top);
         DockPanel.SetDock(_language.StatusLine, Dock.Bottom);
-        EditorArea = new DockPanel { Name = "EditorArea", Children = { tabRow, _language.StatusLine, Editor } };
+        EditorArea = new DockPanel { Name = "EditorArea", Children = { Tabs, Toolbar, _language.StatusLine, Editor } };
         var bottom = new BottomTabs { Name = "BottomPanel" };
         Search = new SearchPanel(engine.Workspaces, Tabs, Editor);
         bottom.AddTab("search", "SEARCH", Search);
@@ -161,7 +170,8 @@ internal sealed class ShellWindow : Window
             ownership.Dispose();
         };
         // Added last, so TERMINAL is the selected tab at start. Its shell is started only by its own New Terminal.
-        bottom.AddTab("terminal", "TERMINAL", new TerminalPanel(engine.Terminals, new PlatformTextClipboard(this)));
+        var terminal = new TerminalPanel(engine.Terminals, new PlatformTextClipboard(this));
+        bottom.AddTab("terminal", "TERMINAL", terminal, terminal.TabBar);
         BottomPanel = bottom;
 
         // The sashes lie over the edge of the pane they resize, so the regions stay directly adjacent.
@@ -653,26 +663,31 @@ internal sealed class ShellWindow : Window
         var name = root is null ? null : Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
         Title = name is null ? "Gerris" : $"{name} — Gerris";
         _workspaceLabel.Text = name ?? "No folder open";
-        _openFolderButton.IsVisible = root is null;
+        _workspaceLabel.IsVisible = root is not null;
+        _emptyFolder.IsVisible = root is null;
         ToolTip.SetTip(_workspaceLabel, root);
     }
 
-    /// <summary>The explorer's body: the tree fills it and the workspace name sits last, under the header.</summary>
-    private static Grid ExplorerBody(Control tree, Control label, Control openFolder)
+    /// <summary>The explorer's body: the folder name sits under the header, the tree fills the rest, and with no folder open a centred Open Folder with its shortcut sits over the tree.</summary>
+    private static Grid ExplorerBody(Control tree, Control label, Control emptyFolder)
     {
-        var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto") };
-        grid.Children.Add(tree);
-        grid.Children.Add(openFolder);
+        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         grid.Children.Add(label);
-        Grid.SetRow(tree, 0);
-        Grid.SetRow(label, 1);
-        Grid.SetRow(openFolder, 2);
+        grid.Children.Add(tree);
+        grid.Children.Add(emptyFolder);
+        Grid.SetRow(label, 0);
+        Grid.SetRow(tree, 1);
+        Grid.SetRow(emptyFolder, 1);
         return grid;
     }
 
     private static DockPanel Region(string name, string title, Control body)
     {
-        var header = new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(12, 8, 12, 4) };
+        var header = new Border
+        {
+            Height = FrameRowHeight,
+            Child = new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0) },
+        };
         DockPanel.SetDock(header, Dock.Top);
         return new DockPanel { Name = name, Children = { header, body } };
     }

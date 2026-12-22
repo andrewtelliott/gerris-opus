@@ -220,10 +220,15 @@ internal sealed class DebugToolbar : StackPanel
 
     private void Refresh()
     {
-        var state = _engine.Debugging.Active?.Session.State;
+        var active = _engine.Debugging.Active;
+        var state = active?.Session.State;
         foreach (var (button, action) in _buttons)
         {
+            button.IsVisible = active is not null;
             button.IsEnabled = CanRun(state, action);
         }
+
+        _configurations.IsVisible = active is null;
+        _start.IsVisible = active is null;
     }
 }
