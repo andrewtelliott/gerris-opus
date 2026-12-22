@@ -58,10 +58,10 @@ internal sealed class DebugPanel : Grid
     private static DockPanel Column(string heading, Control content)
     {
         var column = new DockPanel();
-        var title = new TextBlock { Text = heading, FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8, 6, 8, 4) };
+        var title = new TextBlock { Text = heading, FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8, 2, 8, 0) };
         DockPanel.SetDock(title, Dock.Top);
         column.Children.Add(title);
-        column.Children.Add(new ScrollViewer { Content = content, Padding = new Thickness(0, 0, 8, 8) });
+        column.Children.Add(new ScrollViewer { Content = content, Padding = new Thickness(0, 0, 8, 0) });
         return column;
     }
 

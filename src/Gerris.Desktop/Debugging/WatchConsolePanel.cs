@@ -33,8 +33,8 @@ internal sealed class WatchConsolePanel : DockPanel
     private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
     private readonly TextBox _watchInput = new() { Name = "WatchInput", PlaceholderText = "Add expression, Enter" };
     private readonly ListBox _watches = new() { Name = "WatchList", MaxHeight = 32 };
-    private readonly TextBox _consoleInput = new() { Name = "ConsoleInput", PlaceholderText = "Evaluate expression, Enter" };
-    private readonly TextBox _console = new() { Name = "ConsoleOutput", IsReadOnly = true, AcceptsReturn = true, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MinHeight = 32, MaxHeight = 160 };
+    private readonly TextBox _consoleInput = new() { Name = "ConsoleInput", PlaceholderText = "Evaluate expression, Enter", MinHeight = 24 };
+    private readonly TextBox _console = new() { Name = "ConsoleOutput", IsReadOnly = true, AcceptsReturn = true, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MinHeight = 24, MaxHeight = 160 };
     private readonly TextBlock _status = new() { Name = "WatchStatus", FontSize = 11, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly Button _trust = new() { Name = "WatchTrust", Content = "Trust this folder", IsVisible = false };
     private DebugSession? _watchSession;
@@ -233,7 +233,7 @@ internal sealed class WatchConsolePanel : DockPanel
 
     private static TextBlock Heading(string text)
     {
-        var heading = new TextBlock { Text = text, FontSize = 11, FontWeight = Avalonia.Media.FontWeight.SemiBold, Margin = new Thickness(0, 4, 0, 2) };
+        var heading = new TextBlock { Text = text, FontSize = 11, FontWeight = Avalonia.Media.FontWeight.SemiBold, Margin = new Thickness(0, 2, 0, 0) };
         DockPanel.SetDock(heading, Dock.Top);
         return heading;
     }
