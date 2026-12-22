@@ -6,11 +6,13 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Gerris.Core.Commands;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
+using Gerris.Desktop.Appearance;
 using Gerris.Desktop.Editing;
 using Gerris.Engine;
 using Gerris.Tools.Git;
@@ -687,12 +689,13 @@ internal sealed class GitPanel : DockPanel
     {
         List<DiffLine> lines;
         string? note;
+        var variant = ActualThemeVariant ?? Application.Current?.ActualThemeVariant ?? ThemeVariant.Light;
         try
         {
             var patch = await Task.Run(
                 () => GitWorkspaceView.PatchAsync(_git, root, scope, null, paths, workspace is not null && _engine.IsTrusted(workspace), ct),
                 ct).ConfigureAwait(false);
-            lines = patch.IsSuccess ? ToDiffLines(patch.Value.Text) : [];
+            lines = patch.IsSuccess ? ToDiffLines(patch.Value.Text, variant) : [];
             note = !patch.IsSuccess ? patch.Error.Message : lines.Count == 0 ? NoTextChanges : null;
         }
         catch (OperationCanceledException)
@@ -728,14 +731,14 @@ internal sealed class GitPanel : DockPanel
     }
 
     /// <summary>Turns a patch into coloured lines, capped at <see cref="MaxDiffLines"/> with a note for the rest.</summary>
-    private static List<DiffLine> ToDiffLines(string text)
+    private static List<DiffLine> ToDiffLines(string text, ThemeVariant variant)
     {
         var all = text.Split('\n');
         var count = Math.Min(all.Length, MaxDiffLines);
         var lines = new List<DiffLine>(count + 1);
         for (var i = 0; i < count; i++)
         {
-            lines.Add(new DiffLine(all[i], BrushFor(all[i])));
+            lines.Add(new DiffLine(all[i], BrushFor(all[i], variant)));
         }
         if (all.Length > count)
         {
@@ -744,12 +747,12 @@ internal sealed class GitPanel : DockPanel
         return lines;
     }
 
-    private static IBrush? BrushFor(string line) => line switch
+    private static IBrush? BrushFor(string line, ThemeVariant variant) => line switch
     {
         _ when line.StartsWith("+++", StringComparison.Ordinal) || line.StartsWith("---", StringComparison.Ordinal) => Brushes.Gray,
-        _ when line.StartsWith('+') => Brushes.Green,
-        _ when line.StartsWith('-') => Brushes.Red,
-        _ when line.StartsWith("@@", StringComparison.Ordinal) => Brushes.SteelBlue,
+        _ when line.StartsWith('+') => DiffPalette.BrushOf(DiffRole.Added, variant),
+        _ when line.StartsWith('-') => DiffPalette.BrushOf(DiffRole.Removed, variant),
+        _ when line.StartsWith("@@", StringComparison.Ordinal) => DiffPalette.BrushOf(DiffRole.HunkHeader, variant),
         _ => null,
     };
 

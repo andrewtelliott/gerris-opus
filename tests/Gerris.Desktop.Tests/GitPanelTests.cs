@@ -2,8 +2,12 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Gerris.Core.Commands;
+using Gerris.Desktop.Appearance;
 using Gerris.Desktop.Git;
 using Gerris.Desktop.Shell;
 using Gerris.Engine;
@@ -77,6 +81,36 @@ public sealed class GitPanelTests
             ShellTesting.Settle(shell);
 
             CollectionAssert.AreEqual(Array.Empty<string>(), ShellTesting.UnpaintedText(shell.Git).ToArray());
+        });
+    }
+
+    [TestMethod]
+    public void SelectUnstaged_DarkTheme_AddedLinePaintsWithDiffPalette()
+    {
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+        temp.WriteText("a.txt", "one\ntwo\n");
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            shell.BottomPanel.Select("git");
+            ShellTesting.Settle(shell);
+            shell.RequestedThemeVariant = ThemeVariant.Dark;
+            ShellTesting.Settle(shell);
+            await WaitUntilAsync(shell.Git, () => shell.Git.UnstagedKeys.Count > 0);
+            shell.Git.SelectUnstaged("a.txt");
+            await WaitUntilAsync(shell.Git, () => shell.Git.DiffLines.Any(line => line == "+two"));
+            shell.BottomPanel.Select("git");
+            ShellTesting.Settle(shell);
+
+            var lines = shell.Git.DiffLines.ToList();
+            var diff = shell.Git.GetVisualDescendants().OfType<ListBox>().Single(list => list.ItemCount == lines.Count);
+            diff.ScrollIntoView(lines.IndexOf("+two"));
+            ShellTesting.Settle(shell);
+
+            var added = shell.Git.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "+two");
+            var expected = (ISolidColorBrush)DiffPalette.BrushOf(DiffRole.Added, ThemeVariant.Dark);
+            Assert.AreEqual(expected.Color, ((ISolidColorBrush)added.Foreground!).Color);
         });
     }
 
