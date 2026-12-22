@@ -21,6 +21,7 @@ internal sealed class DiagnosticsPanel : UserControl
     private readonly CodeEditor _editor;
     private readonly ComboBox _filter = new() { ItemsSource = FilterLabels, SelectedIndex = 0 };
     private readonly ListBox _list = new();
+    private readonly TextBlock _empty = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Avalonia.Thickness(8, 4), IsVisible = false };
     private List<DiagnosticEntry> _all = [];
     private List<DiagnosticEntry> _visible = [];
     private TextSnapshot? _snapshot;
@@ -30,7 +31,15 @@ internal sealed class DiagnosticsPanel : UserControl
     public DiagnosticsPanel(CodeEditor editor)
     {
         _editor = editor;
-        Content = new StackPanel { Children = { _filter, _list } };
+        Content = new StackPanel
+        {
+            Children =
+            {
+                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { new TextBlock { Text = "Severity", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }, _filter } },
+                _list,
+                _empty,
+            },
+        };
         Avalonia.Automation.AutomationProperties.SetName(_filter, "Severity filter");
         _filter.SelectionChanged += (_, _) => Refresh();
         _list.SelectionChanged += (_, _) => Navigate();
@@ -70,6 +79,8 @@ internal sealed class DiagnosticsPanel : UserControl
         {
             _visible = _all.Where(entry => entry.Severity <= threshold).ToList();
             _list.ItemsSource = _visible.Select(entry => Format(entry, _snapshot!)).ToList();
+            _empty.Text = _all.Count == 0 ? "No problems in open files." : "No problems match this severity.";
+            _empty.IsVisible = _visible.Count == 0;
         }
         finally
         {

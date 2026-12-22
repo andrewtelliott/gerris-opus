@@ -62,6 +62,25 @@ public sealed class GitPanelTests
     }
 
     [TestMethod]
+    public void SelectUnstaged_UnchangedDiffLine_IsPainted()
+    {
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+        temp.WriteText("a.txt", "one\ntwo\n");
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.UnstagedKeys.Count > 0);
+            shell.Git.SelectUnstaged("a.txt");
+            await WaitUntilAsync(shell.Git, () => shell.Git.DiffLines.Any(line => line == " one"));
+            shell.BottomPanel.Select("git");
+            ShellTesting.Settle(shell);
+
+            CollectionAssert.AreEqual(Array.Empty<string>(), ShellTesting.UnpaintedText(shell.Git).ToArray());
+        });
+    }
+
+    [TestMethod]
     public void StageButton_UntrackedSelected_StagesFile()
     {
         using var temp = TempWorkspace.Create();
