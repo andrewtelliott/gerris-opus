@@ -83,6 +83,8 @@ internal sealed class SearchPanel : DockPanel
         Avalonia.Automation.AutomationProperties.SetName(Query, "Search text");
         Avalonia.Automation.AutomationProperties.SetName(MatchCase, "Match case");
         Avalonia.Automation.AutomationProperties.SetName(Regex, "Regular expression");
+        ToolTip.SetTip(MatchCase, "Match case");
+        ToolTip.SetTip(Regex, "Regular expression");
         SearchButton = new Button { Content = "Search" };
         CancelButton = new Button { Content = "Cancel", IsEnabled = false };
         Replacement = new TextBox { PlaceholderText = "Replace with", MinWidth = 160 };

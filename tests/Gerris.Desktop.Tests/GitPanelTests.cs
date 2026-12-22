@@ -2,8 +2,12 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Gerris.Core.Commands;
+using Gerris.Desktop.Appearance;
 using Gerris.Desktop.Git;
 using Gerris.Desktop.Shell;
 using Gerris.Engine;
@@ -58,6 +62,55 @@ public sealed class GitPanelTests
 
             CollectionAssert.Contains(shell.Git.DiffLines.ToList(), "-one");
             CollectionAssert.Contains(shell.Git.DiffLines.ToList(), "+two");
+        });
+    }
+
+    [TestMethod]
+    public void SelectUnstaged_UnchangedDiffLine_IsPainted()
+    {
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+        temp.WriteText("a.txt", "one\ntwo\n");
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.UnstagedKeys.Count > 0);
+            shell.Git.SelectUnstaged("a.txt");
+            await WaitUntilAsync(shell.Git, () => shell.Git.DiffLines.Any(line => line == " one"));
+            shell.BottomPanel.Select("git");
+            ShellTesting.Settle(shell);
+
+            CollectionAssert.AreEqual(Array.Empty<string>(), ShellTesting.UnpaintedText(shell.Git).ToArray());
+        });
+    }
+
+    [TestMethod]
+    public void SelectUnstaged_DarkTheme_AddedLinePaintsWithDiffPalette()
+    {
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+        temp.WriteText("a.txt", "one\ntwo\n");
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            shell.BottomPanel.Select("git");
+            ShellTesting.Settle(shell);
+            shell.RequestedThemeVariant = ThemeVariant.Dark;
+            ShellTesting.Settle(shell);
+            await WaitUntilAsync(shell.Git, () => shell.Git.UnstagedKeys.Count > 0);
+            shell.Git.SelectUnstaged("a.txt");
+            await WaitUntilAsync(shell.Git, () => shell.Git.DiffLines.Any(line => line == "+two"));
+            shell.BottomPanel.Select("git");
+            ShellTesting.Settle(shell);
+
+            var lines = shell.Git.DiffLines.ToList();
+            var diff = shell.Git.GetVisualDescendants().OfType<ListBox>().Single(list => list.ItemCount == lines.Count);
+            diff.ScrollIntoView(lines.IndexOf("+two"));
+            ShellTesting.Settle(shell);
+
+            var added = shell.Git.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "+two");
+            var expected = (ISolidColorBrush)DiffPalette.BrushOf(DiffRole.Added, ThemeVariant.Dark);
+            Assert.AreEqual(expected.Color, ((ISolidColorBrush)added.Foreground!).Color);
         });
     }
 
@@ -119,19 +172,17 @@ public sealed class GitPanelTests
     }
 
     [TestMethod]
-    public void CommitButton_NothingStaged_ShowsGitReasonAndKeepsMessage()
+    public void CommitButton_NothingStaged_IsDisabledAndKeepsMessage()
     {
         using var temp = TempWorkspace.Create();
         InitRepo(temp.Root);
 
         WithShell(temp.Root, async (shell, _) =>
         {
-            await WaitUntilAsync(shell.Git, () => shell.Git.SummaryText == "main");
+            await WaitUntilAsync(shell.Git, () => shell.Git.SummaryText == "Branch: main");
             shell.Git.CommitMessage = "Nothing here";
-            shell.Git.CommitButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitUntilAsync(shell.Git, () => shell.Git.MessageText.Length > 0);
 
-            StringAssert.Contains(shell.Git.MessageText, "nothing", StringComparison.OrdinalIgnoreCase);
+            Assert.IsFalse(shell.Git.CommitButton.IsEnabled);
             Assert.AreEqual("Nothing here", shell.Git.CommitMessage);
         });
     }
@@ -189,7 +240,7 @@ public sealed class GitPanelTests
         {
             await WaitUntilAsync(shell.Git, () => shell.Git.SummaryText == "Not in a Git repository");
 
-            Assert.AreEqual(string.Empty, shell.Git.MessageText);
+            StringAssert.Contains(shell.Git.MessageText, "Git repository");
             Assert.AreEqual(0, shell.Git.StagedKeys.Count);
         });
     }
@@ -245,7 +296,7 @@ public sealed class GitPanelTests
     }
 
     [TestMethod]
-    public void Actions_Repository_AreEnabledAfterLoad()
+    public void Actions_CleanRepository_AreDisabledUntilTheyCanAct()
     {
         using var temp = TempWorkspace.Create();
         InitRepo(temp.Root);
@@ -254,11 +305,28 @@ public sealed class GitPanelTests
         {
             await WaitUntilAsync(shell.Git, () => shell.Git.StatusLoaded);
 
-            Assert.IsTrue(shell.Git.StageButton.IsEnabled);
-            Assert.IsTrue(shell.Git.UnstageButton.IsEnabled);
-            Assert.IsTrue(shell.Git.CommitButton.IsEnabled);
-            Assert.IsTrue(shell.Git.SwitchButton.IsEnabled);
+            Assert.IsFalse(shell.Git.StageButton.IsEnabled);
+            Assert.IsFalse(shell.Git.UnstageButton.IsEnabled);
+            Assert.IsFalse(shell.Git.CommitButton.IsEnabled);
+            Assert.IsFalse(shell.Git.SwitchButton.IsEnabled);
+            Assert.IsFalse(shell.Git.CreateButton.IsEnabled);
+
+            shell.Git.NewBranchName = "feature";
             Assert.IsTrue(shell.Git.CreateButton.IsEnabled);
+        });
+    }
+
+    [TestMethod]
+    public void Refresh_CleanRepository_ShowsWorkingTreeClean()
+    {
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.StatusLoaded);
+
+            Assert.AreEqual("Working tree clean.", shell.Git.MessageText);
         });
     }
 
@@ -300,8 +368,8 @@ public sealed class GitPanelTests
             shell.Git.TrustButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitUntilAsync(shell.Git, () => !shell.Git.TrustButton.IsVisible);
 
-            Assert.AreEqual("main", shell.Git.SummaryText);
-            Assert.IsTrue(shell.Git.CommitButton.IsEnabled);
+            Assert.AreEqual("Branch: main", shell.Git.SummaryText);
+            Assert.AreEqual("Working tree clean.", shell.Git.MessageText);
             Assert.IsTrue(engine.IsTrusted(engine.Workspaces.Current!.Root));
             shell.Close();
         });

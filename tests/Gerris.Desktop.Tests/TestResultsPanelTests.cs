@@ -14,7 +14,7 @@ namespace Gerris.Desktop.Tests;
 [TestCategory("UI")]
 public sealed class TestResultsPanelTests
 {
-    private const string InitialStatus = "No test run has started yet.";
+    private const string InitialStatus = "No test run yet. Run starts the test project found in this workspace.";
 
     [TestMethod]
     public void RunButton_NoTestProject_InvokesSharedRunCommandAndShowsReason()

@@ -6,11 +6,13 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Gerris.Core.Commands;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
+using Gerris.Desktop.Appearance;
 using Gerris.Desktop.Editing;
 using Gerris.Engine;
 using Gerris.Tools.Git;
@@ -42,6 +44,13 @@ internal sealed class GitPanel : DockPanel
     /// <summary>Most files diffed in one request, which bounds the pathspec list handed to git.</summary>
     public const int MaxDiffPaths = 200;
 
+    private const string GitHint = "Open a folder inside a Git repository to see its changes, branches and commits.";
+    private const string DiffHint = "Select a changed file to see its diff.";
+    private const string NoDiffHint = "No diff: open a folder in a Git repository.";
+    private const string NoTextChanges = "No textual changes in the selected files.";
+    private const string NewBranchKey = "\u0000new-branch";
+    private static readonly GitItem NewBranchItem = new(NewBranchKey, "New branch…");
+
     private static readonly FontFamily Monospace = new("monospace");
     private static readonly FuncDataTemplate<GitItem> ItemTemplate = new((item, _) => new TextBlock
     {
@@ -59,22 +68,22 @@ internal sealed class GitPanel : DockPanel
     private readonly CodeEditor _editor;
     private readonly GitCli _git;
     private readonly TextBlock _summary = new() { FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _message = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _message = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly TextBlock _stagedHeader = new();
     private readonly TextBlock _unstagedHeader = new();
     private readonly TextBlock _untrackedHeader = new();
-    private readonly TextBlock _branchHeader = new();
-    private readonly TextBlock _diffNote = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _diffNote = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly ListBox _staged = ItemList();
     private readonly ListBox _unstaged = ItemList();
     private readonly ListBox _untracked = ItemList();
-    private readonly ListBox _branches = ItemList(SelectionMode.Single);
+    private readonly ComboBox _branches = new() { ItemTemplate = ItemTemplate, MinWidth = 180 };
     private readonly ListBox _diff = new()
     {
         ItemTemplate = new FuncDataTemplate<DiffLine>((line, _) => DiffRow(line)),
     };
     private readonly TextBox _commitMessage = new() { AcceptsReturn = true, MinHeight = 60, PlaceholderText = "Commit message" };
     private readonly TextBox _newBranch = new() { PlaceholderText = "New branch name" };
+    private readonly StackPanel _newBranchRow = new() { Orientation = Orientation.Horizontal, Spacing = 6, IsVisible = false };
 
     private Workspace? _workspace;
     private GitView _view = GitView.NoFolder;
@@ -98,6 +107,7 @@ internal sealed class GitPanel : DockPanel
     {
         Avalonia.Automation.AutomationProperties.SetName(_commitMessage, "Commit message");
         Avalonia.Automation.AutomationProperties.SetName(_newBranch, "New branch name");
+        Avalonia.Automation.AutomationProperties.SetName(_branches, "Branch");
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(editor);
         _engine = engine;
@@ -143,7 +153,8 @@ internal sealed class GitPanel : DockPanel
     internal IReadOnlyList<string> UntrackedKeys => Keys(_untracked);
 
     /// <summary>The local branch names currently shown, in display order.</summary>
-    internal IReadOnlyList<string> BranchKeys => Keys(_branches);
+    internal IReadOnlyList<string> BranchKeys =>
+        (_branches.ItemsSource as IEnumerable<GitItem> ?? Array.Empty<GitItem>()).Where(item => item.Key != NewBranchKey).Select(item => item.Key).ToList();
 
     /// <summary>Lines currently shown in the diff pane.</summary>
     internal IReadOnlyList<string> DiffLines => _diff.ItemsSource is IEnumerable<DiffLine> lines ? lines.Select(l => l.Text).ToList() : [];
@@ -184,7 +195,7 @@ internal sealed class GitPanel : DockPanel
     internal void SelectUntracked(params string[] keys) => Select(_untracked, keys);
 
     /// <inheritdoc cref="SelectStaged"/>
-    internal void SelectBranch(string key) => Select(_branches, [key]);
+    internal void SelectBranch(string key) => _branches.SelectedItem = (_branches.ItemsSource as IEnumerable<GitItem>)?.FirstOrDefault(item => item.Key == key);
 
     /// <summary>Stops following the workspace and file changes, and releases the Git directory watch.</summary>
     public void Detach()
@@ -274,7 +285,7 @@ internal sealed class GitPanel : DockPanel
         Selected(_unstaged, _untracked),
         Selected(_staged),
         _commitMessage.Text ?? string.Empty,
-        (_branches.SelectedItem as GitItem)?.Key,
+        SwitchTarget(),
         _newBranch.Text?.Trim() ?? string.Empty,
         _workspace?.Root);
 
@@ -509,7 +520,7 @@ internal sealed class GitPanel : DockPanel
         switch (repo.State)
         {
             case GitRepositoryState.NotARepository:
-                return GitView.Unavailable(root, "Not in a Git repository", null);
+                return GitView.Unavailable(root, "Not in a Git repository", GitHint);
             case GitRepositoryState.GitMissing:
                 return GitView.Unavailable(root, "Git is not installed", null);
             case GitRepositoryState.Failed:
@@ -563,7 +574,7 @@ internal sealed class GitPanel : DockPanel
         }
 
         var head = status.Value.Branch;
-        var summary = head.Head ?? "(unknown branch)";
+        var summary = "Branch: " + (head.Head ?? "unknown");
         if (head.Ahead > 0 || head.Behind > 0)
         {
             summary += $"  ahead {head.Ahead}, behind {head.Behind}";
@@ -589,22 +600,21 @@ internal sealed class GitPanel : DockPanel
         {
             _summary.Text = view.Summary;
             TrustButton.IsVisible = view.NeedsTrust;
-            SetActionsEnabled(view.IsRepository);
             StatusLoaded = view.Root is not null;
-            _message.Text = _actionError ?? _watchError ?? view.Message ?? string.Empty;
+            SetNote(_message, _actionError ?? _watchError ?? view.Message ?? CleanMessage(view));
             _stagedHeader.Text = Header("Staged", view.Staged);
             _unstagedHeader.Text = Header("Unstaged", view.Unstaged);
             _untrackedHeader.Text = Header("Untracked", view.Untracked);
-            _branchHeader.Text = Header("Branches", view.Branches);
             SetItems(_staged, view.Staged.Items);
             SetItems(_unstaged, view.Unstaged.Items);
             SetItems(_untracked, view.Untracked.Items);
-            SetItems(_branches, view.Branches.Items);
+            SetBranches(view.Branches.Items);
         }
         finally
         {
             _applying--;
         }
+        UpdateActions();
         UpdateWatch(view.GitDirectory);
         ShowDiff(_diffScope, Selected(_diffScope == GitDiffScope.Staged ? _staged : _unstaged));
         Applied?.Invoke();
@@ -652,7 +662,7 @@ internal sealed class GitPanel : DockPanel
         }
         _diffCts?.Cancel();
         _diffGeneration++;
-        SetDiff([], Selected(_untracked).Count == 0 ? null : "Untracked files have no diff. Stage them to see their changes.");
+            SetDiff([], Selected(_untracked).Count == 0 ? DiffHint : "Untracked files have no diff. Stage them to see their changes.");
     }
 
     private void ShowDiff(GitDiffScope scope, IReadOnlyList<string> paths)
@@ -663,7 +673,7 @@ internal sealed class GitPanel : DockPanel
         var workspace = _workspace?.Root;
         if (root is null || paths.Count == 0)
         {
-            SetDiff([], null);
+            SetDiff([], _view.IsRepository ? DiffHint : NoDiffHint);
             return;
         }
         if (paths.Count > MaxDiffPaths)
@@ -679,13 +689,14 @@ internal sealed class GitPanel : DockPanel
     {
         List<DiffLine> lines;
         string? note;
+        var variant = ActualThemeVariant ?? Application.Current?.ActualThemeVariant ?? ThemeVariant.Light;
         try
         {
             var patch = await Task.Run(
                 () => GitWorkspaceView.PatchAsync(_git, root, scope, null, paths, workspace is not null && _engine.IsTrusted(workspace), ct),
                 ct).ConfigureAwait(false);
-            lines = patch.IsSuccess ? ToDiffLines(patch.Value.Text) : [];
-            note = patch.IsSuccess ? null : patch.Error.Message;
+            lines = patch.IsSuccess ? ToDiffLines(patch.Value.Text, variant) : [];
+            note = !patch.IsSuccess ? patch.Error.Message : lines.Count == 0 ? NoTextChanges : null;
         }
         catch (OperationCanceledException)
         {
@@ -703,7 +714,7 @@ internal sealed class GitPanel : DockPanel
     private void SetDiff(List<DiffLine> lines, string? note)
     {
         _diff.ItemsSource = lines;
-        _diffNote.Text = note ?? string.Empty;
+        SetNote(_diffNote, note);
         Applied?.Invoke();
     }
 
@@ -720,14 +731,14 @@ internal sealed class GitPanel : DockPanel
     }
 
     /// <summary>Turns a patch into coloured lines, capped at <see cref="MaxDiffLines"/> with a note for the rest.</summary>
-    private static List<DiffLine> ToDiffLines(string text)
+    private static List<DiffLine> ToDiffLines(string text, ThemeVariant variant)
     {
         var all = text.Split('\n');
         var count = Math.Min(all.Length, MaxDiffLines);
         var lines = new List<DiffLine>(count + 1);
         for (var i = 0; i < count; i++)
         {
-            lines.Add(new DiffLine(all[i], BrushFor(all[i])));
+            lines.Add(new DiffLine(all[i], BrushFor(all[i], variant)));
         }
         if (all.Length > count)
         {
@@ -736,12 +747,12 @@ internal sealed class GitPanel : DockPanel
         return lines;
     }
 
-    private static IBrush? BrushFor(string line) => line switch
+    private static IBrush? BrushFor(string line, ThemeVariant variant) => line switch
     {
         _ when line.StartsWith("+++", StringComparison.Ordinal) || line.StartsWith("---", StringComparison.Ordinal) => Brushes.Gray,
-        _ when line.StartsWith('+') => Brushes.Green,
-        _ when line.StartsWith('-') => Brushes.Red,
-        _ when line.StartsWith("@@", StringComparison.Ordinal) => Brushes.SteelBlue,
+        _ when line.StartsWith('+') => DiffPalette.BrushOf(DiffRole.Added, variant),
+        _ when line.StartsWith('-') => DiffPalette.BrushOf(DiffRole.Removed, variant),
+        _ when line.StartsWith("@@", StringComparison.Ordinal) => DiffPalette.BrushOf(DiffRole.HunkHeader, variant),
         _ => null,
     };
 
@@ -779,9 +790,14 @@ internal sealed class GitPanel : DockPanel
         RefreshButton = MakeButton("Refresh", RefreshCommand);
         TrustButton = MakeButton("Trust this folder", TrustFolderCommand);
         TrustButton.IsVisible = false;
+        SwitchButton = MakeButton("Switch", SwitchBranchCommand);
+        CreateButton = MakeButton("Create", CreateBranchCommand);
+        _newBranchRow.Children.Add(_newBranch);
+        _newBranchRow.Children.Add(CreateButton);
         var header = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2, Margin = new Thickness(8, 4) };
-        var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _summary, RefreshButton, TrustButton } };
+        var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _summary, _branches, SwitchButton, RefreshButton, TrustButton } };
         header.Children.Add(top);
+        header.Children.Add(_newBranchRow);
         header.Children.Add(_message);
         DockPanel.SetDock(header, Dock.Top);
         return header;
@@ -792,25 +808,30 @@ internal sealed class GitPanel : DockPanel
         StageButton = MakeButton("Stage", StageCommand);
         UnstageButton = MakeButton("Unstage", UnstageCommand);
         CommitButton = MakeButton("Commit", CommitCommand);
-        SwitchButton = MakeButton("Switch", SwitchBranchCommand);
-        CreateButton = MakeButton("Create", CreateBranchCommand);
-        SetActionsEnabled(false);
+        UpdateActions();
 
         _commitMessage.KeyDown += OnCommitBoxKeyDown;
         _newBranch.KeyDown += OnNewBranchKeyDown;
-        _staged.SelectionChanged += (_, _) => OnSelectionChanged(GitDiffScope.Staged, _staged);
-        _unstaged.SelectionChanged += (_, _) => OnSelectionChanged(GitDiffScope.Unstaged, _unstaged);
-        _untracked.SelectionChanged += (_, _) => OnUntrackedSelectionChanged();
+        _commitMessage.PropertyChanged += OnTextPropertyChanged;
+        _newBranch.PropertyChanged += OnTextPropertyChanged;
+        _staged.SelectionChanged += (_, _) => { UpdateActions(); OnSelectionChanged(GitDiffScope.Staged, _staged); };
+        _unstaged.SelectionChanged += (_, _) => { UpdateActions(); OnSelectionChanged(GitDiffScope.Unstaged, _unstaged); };
+        _untracked.SelectionChanged += (_, _) => { UpdateActions(); OnUntrackedSelectionChanged(); };
+        _branches.SelectionChanged += (_, _) =>
+        {
+            _newBranchRow.IsVisible = _branches.SelectedItem is GitItem { Key: NewBranchKey };
+            UpdateActions();
+        };
 
         var changes = new StackPanel
         {
             Spacing = 4,
             Children =
             {
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { StageButton, UnstageButton } },
                 _stagedHeader, _staged,
                 _unstagedHeader, _unstaged,
                 _untrackedHeader, _untracked,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { StageButton, UnstageButton } },
             },
         };
         var commit = new StackPanel
@@ -820,9 +841,6 @@ internal sealed class GitPanel : DockPanel
             {
                 _commitMessage,
                 CommitButton,
-                _branchHeader, _branches,
-                _newBranch,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { SwitchButton, CreateButton } },
             },
         };
         _diffNote.Margin = new Thickness(4);
@@ -846,15 +864,54 @@ internal sealed class GitPanel : DockPanel
         return grid;
     }
 
-    /// <summary>Repository actions stay disabled until a status shows a repository, so a click is never silently ignored.</summary>
-    private void SetActionsEnabled(bool enabled)
+    /// <summary>
+    /// An action is enabled only when it can act now: a repository, a selection it applies to, or the text it needs.
+    /// A click on a disabled action is never silently ignored, because the action shows its reason in the message line.
+    /// </summary>
+    private void UpdateActions()
     {
-        StageButton.IsEnabled = enabled;
-        UnstageButton.IsEnabled = enabled;
-        CommitButton.IsEnabled = enabled;
-        SwitchButton.IsEnabled = enabled;
-        CreateButton.IsEnabled = enabled;
+        var repository = _view.IsRepository;
+        StageButton.IsEnabled = repository && Selected(_unstaged, _untracked).Count > 0;
+        UnstageButton.IsEnabled = repository && Selected(_staged).Count > 0;
+        CommitButton.IsEnabled = repository && _view.Staged.Total > 0 && !string.IsNullOrWhiteSpace(_commitMessage.Text);
+        SwitchButton.IsEnabled = repository && SwitchTarget() is not null;
+        CreateButton.IsEnabled = repository && !string.IsNullOrWhiteSpace(_newBranch.Text);
     }
+
+    private void OnTextPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == TextBox.TextProperty)
+        {
+            UpdateActions();
+        }
+    }
+
+    /// <summary>The branch to switch to: a selected branch other than the current one; null otherwise.</summary>
+    private string? SwitchTarget() =>
+        _branches.SelectedItem is GitItem { Key: not NewBranchKey } item && !item.Label.StartsWith("* ", StringComparison.Ordinal) ? item.Key : null;
+
+    /// <summary>Replaces the branch choices, keeping "New branch…" selected while the user is naming a branch; otherwise selects the current branch.</summary>
+    private void SetBranches(IReadOnlyList<GitItem> items)
+    {
+        var all = items.Append(NewBranchItem).ToList();
+        if (_branches.ItemsSource is IReadOnlyList<GitItem> old && old.SequenceEqual(all))
+        {
+            return;
+        }
+        var naming = _branches.SelectedItem is GitItem { Key: NewBranchKey };
+        _branches.ItemsSource = all;
+        _branches.SelectedItem = naming ? NewBranchItem : items.FirstOrDefault(item => item.Label.StartsWith("* ", StringComparison.Ordinal));
+    }
+
+    /// <summary>A text line that is hidden when empty, so an empty panel leaves no blank band.</summary>
+    private static void SetNote(TextBlock block, string? text)
+    {
+        block.Text = text ?? string.Empty;
+        block.IsVisible = !string.IsNullOrEmpty(text);
+    }
+
+    private static string? CleanMessage(GitView view) =>
+        view.IsRepository && view.Staged.Total + view.Unstaged.Total + view.Untracked.Total == 0 ? "Working tree clean." : null;
 
     private Button MakeButton(string text, string commandId)
     {
@@ -968,7 +1025,7 @@ internal sealed class GitPanel : DockPanel
         GitGroup Branches,
         bool NeedsTrust = false)
     {
-        public static readonly GitView NoFolder = Unavailable(null, "No folder is open", null);
+        public static readonly GitView NoFolder = Unavailable(null, "No folder is open", GitHint);
 
         public static GitView Unavailable(string? root, string summary, string? message) =>
             new(root, false, null, null, summary, message, GitGroup.Empty, GitGroup.Empty, GitGroup.Empty, GitGroup.Empty);

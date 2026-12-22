@@ -172,7 +172,7 @@ internal sealed class BuildPanel : Grid
         if (latest is null)
         {
             _start.IsEnabled = true;
-            _status.Text = _trusted ? "No build has run yet." : UntrustedMessage;
+            _status.Text = _trusted ? "No build yet. Build commands come from .gerris/execution.json." : UntrustedMessage;
             return;
         }
 

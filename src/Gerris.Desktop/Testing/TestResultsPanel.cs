@@ -176,7 +176,7 @@ internal sealed class TestResultsPanel : Grid
         if (latest is null)
         {
             _runButton.IsEnabled = true;
-            _status.Text = _trusted ? "No test run has started yet." : UntrustedMessage;
+            _status.Text = _trusted ? "No test run yet. Run starts the test project found in this workspace." : UntrustedMessage;
             return;
         }
 
