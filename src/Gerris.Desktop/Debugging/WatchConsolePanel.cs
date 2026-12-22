@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -30,10 +31,10 @@ internal sealed class WatchConsolePanel : DockPanel
     private readonly GerrisEngine _engine;
     private readonly DebugSelection _selection;
     private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
-    private readonly TextBox _watchInput = new() { Name = "WatchInput", PlaceholderText = "Watch expression" };
-    private readonly ListBox _watches = new() { Name = "WatchList" };
-    private readonly TextBox _consoleInput = new() { Name = "ConsoleInput", PlaceholderText = "Evaluate expression" };
-    private readonly TextBox _console = new() { Name = "ConsoleOutput", IsReadOnly = true, AcceptsReturn = true, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    private readonly TextBox _watchInput = new() { Name = "WatchInput", PlaceholderText = "Add expression, Enter" };
+    private readonly ListBox _watches = new() { Name = "WatchList", MaxHeight = 32 };
+    private readonly TextBox _consoleInput = new() { Name = "ConsoleInput", PlaceholderText = "Evaluate expression, Enter" };
+    private readonly TextBox _console = new() { Name = "ConsoleOutput", IsReadOnly = true, AcceptsReturn = true, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MinHeight = 32, MaxHeight = 160 };
     private readonly TextBlock _status = new() { Name = "WatchStatus", FontSize = 11, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly Button _trust = new() { Name = "WatchTrust", Content = "Trust this folder", IsVisible = false };
     private DebugSession? _watchSession;
@@ -52,12 +53,20 @@ internal sealed class WatchConsolePanel : DockPanel
 
         var watchRow = new DockPanel();
         DockPanel.SetDock(_watchInput, Dock.Top);
+        watchRow.Children.Add(Heading("Watch"));
         watchRow.Children.Add(_watchInput);
         watchRow.Children.Add(_watches);
 
+        var prompt = new DockPanel();
+        var glyph = new TextBlock { Text = ">", Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(glyph, Dock.Left);
+        prompt.Children.Add(glyph);
+        prompt.Children.Add(_consoleInput);
+
         var consoleRow = new DockPanel();
-        DockPanel.SetDock(_consoleInput, Dock.Top);
-        consoleRow.Children.Add(_consoleInput);
+        DockPanel.SetDock(prompt, Dock.Bottom);
+        consoleRow.Children.Add(Heading("Console"));
+        consoleRow.Children.Add(prompt);
         consoleRow.Children.Add(_console);
 
         var body = new StackPanel();
@@ -221,6 +230,13 @@ internal sealed class WatchConsolePanel : DockPanel
     }
 
     private void ShowStatus(string message) => _status.Text = message;
+
+    private static TextBlock Heading(string text)
+    {
+        var heading = new TextBlock { Text = text, FontSize = 11, FontWeight = Avalonia.Media.FontWeight.SemiBold, Margin = new Thickness(0, 4, 0, 2) };
+        DockPanel.SetDock(heading, Dock.Top);
+        return heading;
+    }
 
     private static void Submit(KeyEventArgs e, TextBox box, Action<string> submit)
     {
