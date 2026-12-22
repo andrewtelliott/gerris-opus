@@ -119,19 +119,17 @@ public sealed class GitPanelTests
     }
 
     [TestMethod]
-    public void CommitButton_NothingStaged_ShowsGitReasonAndKeepsMessage()
+    public void CommitButton_NothingStaged_IsDisabledAndKeepsMessage()
     {
         using var temp = TempWorkspace.Create();
         InitRepo(temp.Root);
 
         WithShell(temp.Root, async (shell, _) =>
         {
-            await WaitUntilAsync(shell.Git, () => shell.Git.SummaryText == "main");
+            await WaitUntilAsync(shell.Git, () => shell.Git.SummaryText == "Branch: main");
             shell.Git.CommitMessage = "Nothing here";
-            shell.Git.CommitButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await WaitUntilAsync(shell.Git, () => shell.Git.MessageText.Length > 0);
 
-            StringAssert.Contains(shell.Git.MessageText, "nothing", StringComparison.OrdinalIgnoreCase);
+            Assert.IsFalse(shell.Git.CommitButton.IsEnabled);
             Assert.AreEqual("Nothing here", shell.Git.CommitMessage);
         });
     }
@@ -189,7 +187,7 @@ public sealed class GitPanelTests
         {
             await WaitUntilAsync(shell.Git, () => shell.Git.SummaryText == "Not in a Git repository");
 
-            Assert.AreEqual(string.Empty, shell.Git.MessageText);
+            StringAssert.Contains(shell.Git.MessageText, "Git repository");
             Assert.AreEqual(0, shell.Git.StagedKeys.Count);
         });
     }
@@ -245,7 +243,7 @@ public sealed class GitPanelTests
     }
 
     [TestMethod]
-    public void Actions_Repository_AreEnabledAfterLoad()
+    public void Actions_CleanRepository_AreDisabledUntilTheyCanAct()
     {
         using var temp = TempWorkspace.Create();
         InitRepo(temp.Root);
@@ -254,11 +252,28 @@ public sealed class GitPanelTests
         {
             await WaitUntilAsync(shell.Git, () => shell.Git.StatusLoaded);
 
-            Assert.IsTrue(shell.Git.StageButton.IsEnabled);
-            Assert.IsTrue(shell.Git.UnstageButton.IsEnabled);
-            Assert.IsTrue(shell.Git.CommitButton.IsEnabled);
-            Assert.IsTrue(shell.Git.SwitchButton.IsEnabled);
+            Assert.IsFalse(shell.Git.StageButton.IsEnabled);
+            Assert.IsFalse(shell.Git.UnstageButton.IsEnabled);
+            Assert.IsFalse(shell.Git.CommitButton.IsEnabled);
+            Assert.IsFalse(shell.Git.SwitchButton.IsEnabled);
+            Assert.IsFalse(shell.Git.CreateButton.IsEnabled);
+
+            shell.Git.NewBranchName = "feature";
             Assert.IsTrue(shell.Git.CreateButton.IsEnabled);
+        });
+    }
+
+    [TestMethod]
+    public void Refresh_CleanRepository_ShowsWorkingTreeClean()
+    {
+        using var temp = TempWorkspace.Create();
+        InitRepo(temp.Root);
+
+        WithShell(temp.Root, async (shell, _) =>
+        {
+            await WaitUntilAsync(shell.Git, () => shell.Git.StatusLoaded);
+
+            Assert.AreEqual("Working tree clean.", shell.Git.MessageText);
         });
     }
 
@@ -300,8 +315,8 @@ public sealed class GitPanelTests
             shell.Git.TrustButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitUntilAsync(shell.Git, () => !shell.Git.TrustButton.IsVisible);
 
-            Assert.AreEqual("main", shell.Git.SummaryText);
-            Assert.IsTrue(shell.Git.CommitButton.IsEnabled);
+            Assert.AreEqual("Branch: main", shell.Git.SummaryText);
+            Assert.AreEqual("Working tree clean.", shell.Git.MessageText);
             Assert.IsTrue(engine.IsTrusted(engine.Workspaces.Current!.Root));
             shell.Close();
         });
