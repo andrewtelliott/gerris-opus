@@ -6,12 +6,15 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Gerris.Core.Commands;
 using Gerris.Core.Paths;
 using Gerris.Core.Results;
 using Gerris.Core.Workspaces;
 using Gerris.Debugging;
+using Gerris.Desktop.Appearance;
 using Gerris.Desktop.Build;
 using Gerris.Desktop.Commands;
 using Gerris.Desktop.Debugging;
@@ -210,6 +213,8 @@ internal sealed class ShellWindow : Window
         Place(layout, BottomSash, column: 1, row: 2);
         layout.Children.Add(QuickOpen);
         Content = layout;
+        ApplyChromeSurface();
+        ActualThemeVariantChanged += (_, _) => ApplyChromeSurface();
 
         Palette = new CommandPalette(engine, _shortcuts, Editor);
         LogicalChildren.Add(Palette);
@@ -646,6 +651,10 @@ internal sealed class ShellWindow : Window
             _dispatcher.Post(() => ShowWorkspaceAndOfferRecovery(workspace));
         }
     }
+
+    /// <summary>The window paints the same surface as the editor for its theme, so the chrome is not a second black.</summary>
+    private void ApplyChromeSurface() =>
+        Background = new ImmutableSolidColorBrush(EditorAppearance.SurfaceFor(ActualThemeVariant == ThemeVariant.Dark));
 
     /// <summary>Shows the workspace; a folder opened after the window is up is offered its unsaved text from earlier sessions.</summary>
     private void ShowWorkspaceAndOfferRecovery(Workspace? workspace)

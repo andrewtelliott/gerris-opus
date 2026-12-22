@@ -13,6 +13,9 @@ public sealed record EditorAppearance(string FontFamily, double FontSize, Syntax
     /// <summary>Shown when no requested font is installed: the platform's monospace faces, then the generic family.</summary>
     public const string BuiltInFontFamily = "Menlo, Cascadia Mono, Consolas, monospace";
 
+    /// <summary>The surface the editor and the shell chrome share in one theme; the dark one is not black.</summary>
+    public static Color SurfaceFor(bool isDark) => isDark ? Color.FromRgb(0x1E, 0x1E, 0x1E) : Color.FromRgb(0xFF, 0xFF, 0xFF);
+
     /// <summary>The text color: the palette's uncategorised text.</summary>
     public IBrush Foreground => Palette.BrushOf(HighlightCategory.Plain);
 
@@ -32,7 +35,7 @@ public sealed record EditorAppearance(string FontFamily, double FontSize, Syntax
             ResolveFontFamily(settings.FontFamily, installedFonts),
             settings.FontSize,
             SyntaxPalette.Create(isDark, settings.SyntaxColors),
-            isDark ? Color.FromRgb(0x1E, 0x1E, 0x1E) : Color.FromRgb(0xFF, 0xFF, 0xFF));
+            SurfaceFor(isDark));
     }
 
     /// <summary>

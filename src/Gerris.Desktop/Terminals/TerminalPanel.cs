@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -50,17 +51,37 @@ internal sealed class TerminalPanel : Grid
         TabBar = new DockPanel
         {
             Name = "TerminalTabs",
-            Children = { newButton, new Border { ClipToBounds = true, Child = _tabs } },
+            Children =
+            {
+                newButton,
+                new ScrollViewer
+                {
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                    Content = _tabs,
+                },
+            },
         };
 
+        // The screen keeps its dark palette in both themes; the theme's edge colour frames it rather than a bare slab.
+        var screen = new Border
+        {
+            BorderThickness = new Thickness(1),
+            BorderBrush = EdgeBrush(),
+            Child = new Grid { Children = { Display, _empty } },
+        };
         RowDefinitions = new RowDefinitions("*,26");
-        Grid.SetRow(Display, 0);
-        Grid.SetRow(_empty, 0);
+        Grid.SetRow(screen, 0);
         Grid.SetRow(_status, 1);
-        Children.Add(Display);
-        Children.Add(_empty);
+        Children.Add(screen);
         Children.Add(_status);
     }
+
+    /// <summary>The theme's low-contrast foreground, used as the screen's edge; grey when the theme has no such brush.</summary>
+    private static IBrush EdgeBrush() =>
+        Application.Current is { } app && app.TryGetResource("SystemControlForegroundBaseLowBrush", null, out var brush) && brush is IBrush edge
+            ? edge
+            : Brushes.Gray;
 
     /// <summary>The screen of the selected session.</summary>
     internal TerminalCanvas Display { get; }

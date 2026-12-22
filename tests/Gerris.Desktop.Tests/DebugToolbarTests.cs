@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Interactivity;
 using Gerris.Core.Commands;
 using Gerris.Core.Results;
@@ -103,6 +104,21 @@ public sealed class DebugToolbarTests
 
             Assert.AreEqual("Start", Assert.ContainsSingle(visibleButtons).Content);
             Assert.IsTrue(shell.Toolbar.Children.OfType<ComboBox>().Single().IsVisible);
+            return Task.CompletedTask;
+        });
+    }
+
+    [TestMethod]
+    public void Toolbar_NoConfiguration_MessageTrimsWithEllipsisAndShowsFullTextAsTip()
+    {
+        using var temp = TempWorkspace.Create();
+        WithShell(temp, (shell, _) =>
+        {
+            var message = shell.Toolbar.Children.OfType<TextBlock>().Single();
+
+            Assert.AreEqual(TextTrimming.CharacterEllipsis, message.TextTrimming);
+            Assert.AreEqual(message.Text, ToolTip.GetTip(message));
+            Assert.IsFalse(string.IsNullOrEmpty(message.Text));
             return Task.CompletedTask;
         });
     }
