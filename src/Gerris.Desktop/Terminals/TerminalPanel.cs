@@ -12,15 +12,28 @@ using Gerris.Tools.Terminals;
 namespace Gerris.Desktop.Terminals;
 
 /// <summary>
-/// The terminal region of the bottom panel: a tab per session (select, close), a new-session button, the selected
-/// session's screen, and a status line. Starts no shell by itself; a shell starts only when the user asks for one.
+/// The terminal region of the bottom panel: the selected session's screen, an empty-state prompt, and a status line.
+/// <see cref="TabBar"/> holds one tab per session (select, close) and the new-session button; the bottom panel docks it
+/// on the strip beside the TERMINAL tab. Starts no shell by itself; a shell starts only when the user asks for one.
 /// </summary>
 internal sealed class TerminalPanel : Grid
 {
     private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
     private readonly TerminalService _service;
     private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal };
-    private readonly TextBlock _status = new() { Name = "Status", Margin = new Thickness(12, 2), FontSize = 11 };
+    private readonly TextBlock _status = new() { Name = "Status", Margin = new Thickness(12, 0), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border _empty = new()
+    {
+        Name = "EmptyTerminal",
+        Background = new SolidColorBrush(TerminalPalette.Background),
+        Child = new TextBlock
+        {
+            Text = "No terminal. Press + to start a shell.",
+            Foreground = new SolidColorBrush(TerminalPalette.Foreground),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        },
+    };
     private TerminalSession? _shown;
 
     public TerminalPanel(TerminalService service, ITextClipboard clipboard)
@@ -35,25 +48,46 @@ internal sealed class TerminalPanel : Grid
         AutomationProperties.SetName(newButton, "New terminal");
         newButton.Click += (_, _) => Report(_service.Create());
         DockPanel.SetDock(newButton, Dock.Right);
-        var tabScroller = new ScrollViewer
+        TabBar = new DockPanel
         {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Content = _tabs,
+            Name = "TerminalTabs",
+            Children =
+            {
+                newButton,
+                new ScrollViewer
+                {
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                    Content = _tabs,
+                },
+            },
         };
-        var bar = new DockPanel { Name = "TerminalTabs", Children = { newButton, tabScroller } };
 
-        RowDefinitions = new RowDefinitions("Auto,*,Auto");
-        Grid.SetRow(bar, 0);
-        Grid.SetRow(Display, 1);
-        Grid.SetRow(_status, 2);
-        Children.Add(bar);
-        Children.Add(Display);
+        // The screen keeps its dark palette in both themes; the theme's edge colour frames it rather than a bare slab.
+        var screen = new Border
+        {
+            BorderThickness = new Thickness(1),
+            BorderBrush = EdgeBrush(),
+            Child = new Grid { Children = { Display, _empty } },
+        };
+        RowDefinitions = new RowDefinitions("*,26");
+        Grid.SetRow(screen, 0);
+        Grid.SetRow(_status, 1);
+        Children.Add(screen);
         Children.Add(_status);
     }
 
+    /// <summary>The theme's low-contrast foreground, used as the screen's edge; grey when the theme has no such brush.</summary>
+    private static IBrush EdgeBrush() =>
+        Application.Current is { } app && app.TryGetResource("SystemControlForegroundBaseLowBrush", null, out var brush) && brush is IBrush edge
+            ? edge
+            : Brushes.Gray;
+
     /// <summary>The screen of the selected session.</summary>
     internal TerminalCanvas Display { get; }
+
+    /// <summary>The session tabs and the new-session button; the bottom panel shows them on the strip while the terminal is selected.</summary>
+    internal Control TabBar { get; }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -93,7 +127,8 @@ internal sealed class TerminalPanel : Grid
         var previous = _shown;
         _shown = selected;
         Display.Session = selected;
-        _status.Text = selected is null ? "No terminal. Press + to start a shell." : string.Empty;
+        _empty.IsVisible = selected is null;
+        _status.Text = string.Empty;
 
         // Focus follows a new selection the user made (or created). It does not follow a repaint that leaves the
         // selection alone (an agent starting a shell), nor the fallback after the shown session was closed.

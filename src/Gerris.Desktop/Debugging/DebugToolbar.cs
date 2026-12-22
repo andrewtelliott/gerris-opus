@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Gerris.Core.Commands;
 using Gerris.Core.Workspaces;
@@ -18,7 +19,7 @@ internal sealed class DebugToolbar : StackPanel
     private readonly GerrisEngine _engine;
     private readonly Dispatcher _dispatcher = Dispatcher.UIThread;
     private readonly List<(Button Button, DebugAction Action)> _buttons = [];
-    private readonly TextBlock _message = new();
+    private readonly TextBlock _message = new() { MaxWidth = 360, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
     private readonly ComboBox _configurations = new() { MinWidth = 160 };
     private readonly Button _start = new() { Content = "Start", IsEnabled = false };
     private readonly Button _trust = new() { Content = "Trust Workspace", IsVisible = false };
@@ -140,7 +141,7 @@ internal sealed class DebugToolbar : StackPanel
     private async Task InvokeAsync(DebugAction action)
     {
         var result = await _engine.Commands.InvokeAsync(CommandId(action), null, CommandContext.Desktop, CancellationToken.None);
-        _message.Text = result.IsSuccess ? string.Empty : result.Error.Message;
+        ShowMessage(result.IsSuccess ? string.Empty : result.Error.Message);
     }
 
     // The workspace's configuration file can change under the toolbar, so the list is rebuilt on each open and on each workspace change.
@@ -159,9 +160,16 @@ internal sealed class DebugToolbar : StackPanel
         var previous = _configurations.SelectedItem as string;
         _configurations.ItemsSource = names;
         _configurations.SelectedItem = previous is not null && names.Contains(previous) ? previous : names.FirstOrDefault();
-        _message.Text = names.Count == 0
+        ShowMessage(names.Count == 0
             ? "No debug configuration: add one to .gerris/debug.json in the workspace."
-            : string.Empty;
+            : string.Empty);
+    }
+
+    /// <summary>Shows a status message trimmed to the toolbar's width; the full text is in the tooltip.</summary>
+    private void ShowMessage(string text)
+    {
+        _message.Text = text;
+        ToolTip.SetTip(_message, text.Length == 0 ? null : text);
     }
 
     private async Task StartSelectedAsync()
@@ -173,7 +181,7 @@ internal sealed class DebugToolbar : StackPanel
 
         using var arguments = JsonDocument.Parse($$"""{"name":"{{JsonEncodedText.Encode(name)}}"}""");
         var result = await _engine.Commands.InvokeAsync(DebugCommands.Start, arguments.RootElement, CommandContext.Desktop, CancellationToken.None);
-        _message.Text = result.IsSuccess ? string.Empty : result.Error.Message;
+        ShowMessage(result.IsSuccess ? string.Empty : result.Error.Message);
         _trust.IsVisible = !result.IsSuccess && result.Error.Details is { } details
             && details.TryGetValue("reason", out var reason) && reason == "workspace_untrusted";
     }
@@ -186,7 +194,7 @@ internal sealed class DebugToolbar : StackPanel
     {
         var result = await _engine.Commands.InvokeAsync(GitPanel.TrustFolderCommand, null, CommandContext.Desktop, CancellationToken.None);
         _trust.IsVisible = !result.IsSuccess;
-        _message.Text = result.IsSuccess ? "Workspace trusted. Press Start again." : result.Error.Message;
+        ShowMessage(result.IsSuccess ? "Workspace trusted. Press Start again." : result.Error.Message);
     }
 
     // Session events arrive on the adapter's read loop, so every change is handed to the UI thread first.
@@ -220,10 +228,15 @@ internal sealed class DebugToolbar : StackPanel
 
     private void Refresh()
     {
-        var state = _engine.Debugging.Active?.Session.State;
+        var active = _engine.Debugging.Active;
+        var state = active?.Session.State;
         foreach (var (button, action) in _buttons)
         {
+            button.IsVisible = active is not null;
             button.IsEnabled = CanRun(state, action);
         }
+
+        _configurations.IsVisible = active is null;
+        _start.IsVisible = active is null;
     }
 }

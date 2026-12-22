@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Gerris.Desktop.Shell;
@@ -60,8 +61,8 @@ public sealed class BottomTabsTests
             tabs.AddTab("first", "FIRST", first);
             tabs.AddTab("second", "SECOND", second);
 
-            var button = tabs.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "BottomTab-first");
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var strip = tabs.GetVisualDescendants().OfType<TabStrip>().Single();
+            strip.SelectedItem = strip.Items.OfType<TabStripItem>().Single(item => item.Name == "BottomTab-first");
 
             Assert.AreEqual("first", tabs.SelectedId);
             Assert.AreSame(first, tabs.SelectedContent);
