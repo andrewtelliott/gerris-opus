@@ -32,7 +32,7 @@ internal sealed class LanguageHelp : IDisposable
     private readonly GerrisEngine _engine;
     private readonly EditorTabs _tabs;
     private readonly CodeEditor _editor;
-    private readonly TextBlock _message = new() { VerticalAlignment = VerticalAlignment.Center, Text = UntrustedMessage };
+    private readonly TextBlock _message = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 11, Text = UntrustedMessage };
     private int _hoverOffset = -1;
     private bool _disposed;
     private int _diagnosticsQueued;
@@ -57,13 +57,14 @@ internal sealed class LanguageHelp : IDisposable
         _tabs = tabs;
         _editor = editor;
         Ui = new LanguageUi(editor, new LanguageUiRequests(CompleteAsync, HoverAsync, SignatureAsync));
-        TrustButton = new Button { Content = "Trust this folder", Margin = new Thickness(8, 0) };
+        TrustButton = new Button { Content = "Trust this folder", Margin = new Thickness(8, 0), FontSize = 11, MinHeight = 22, Padding = new Thickness(8, 0) };
         TrustButton.Click += (_, _) => runCommand(GitPanel.TrustFolderCommand);
         StatusLine = new StackPanel
         {
             Name = "LanguageStatus",
             Orientation = Orientation.Horizontal,
-            Margin = new Thickness(12, 2),
+            Height = 26,
+            Margin = new Thickness(12, 0),
             IsVisible = false,
             Children = { _message, TrustButton },
         };

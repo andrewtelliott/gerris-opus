@@ -92,7 +92,7 @@ public sealed class AccessibilityTests
             shell.Show();
             UiSession.Pump();
 
-            var headers = shell.BottomPanel.GetVisualDescendants().OfType<Button>()
+            var headers = shell.BottomPanel.GetVisualDescendants().OfType<TabStripItem>()
                 .Where(b => b.IsEffectivelyVisible && b.IsTabStop)
                 .Select(NameOf)
                 .ToList();

@@ -29,7 +29,7 @@ public sealed class TerminalPanelTests
             Assert.AreEqual(0, harness.Launcher.Terminals.Count);
             Assert.IsEmpty(harness.Service.List());
             Assert.IsNull(harness.Panel.Display.Session);
-            Assert.AreEqual("No terminal. Press + to start a shell.", Status(harness.Panel).Text);
+            Assert.AreEqual("No terminal. Press + to start a shell.", EmptyText(harness.Panel));
         });
     }
 
@@ -40,13 +40,13 @@ public sealed class TerminalPanelTests
         {
             using var harness = new PanelHarness();
 
-            Click(Named<Button>(harness.Panel, "NewTerminal")!);
+            Click(Named<Button>(harness.Panel.TabBar, "NewTerminal")!);
 
             Assert.AreEqual(1, harness.Launcher.Terminals.Count);
             var session = harness.Service.Selected;
             Assert.IsNotNull(session);
             Assert.AreSame(session, harness.Panel.Display.Session);
-            Assert.IsNotNull(Named<Border>(harness.Panel, $"Tab-{session.Id}"));
+            Assert.IsNotNull(Named<Border>(harness.Panel.TabBar, $"Tab-{session.Id}"));
         });
     }
 
@@ -57,7 +57,7 @@ public sealed class TerminalPanelTests
         {
             using var harness = new PanelHarness();
 
-            Click(Named<Button>(harness.Panel, "NewTerminal")!);
+            Click(Named<Button>(harness.Panel.TabBar, "NewTerminal")!);
 
             Assert.IsTrue(harness.Panel.Display.IsFocused);
         });
@@ -70,7 +70,7 @@ public sealed class TerminalPanelTests
         {
             using var harness = new PanelHarness();
             var user = harness.Service.Create().Value;
-            var newButton = Named<Button>(harness.Panel, "NewTerminal")!;
+            var newButton = Named<Button>(harness.Panel.TabBar, "NewTerminal")!;
             newButton.Focus();
             UiSession.Pump();
             Assert.IsTrue(newButton.IsFocused);
@@ -80,7 +80,7 @@ public sealed class TerminalPanelTests
 
             Assert.AreSame(user, harness.Service.Selected);
             Assert.AreSame(user, harness.Panel.Display.Session);
-            Assert.IsNotNull(Named<Border>(harness.Panel, $"Tab-{agent.Id}"));
+            Assert.IsNotNull(Named<Border>(harness.Panel.TabBar, $"Tab-{agent.Id}"));
             Assert.IsTrue(newButton.IsFocused);
             Assert.IsFalse(harness.Panel.Display.IsFocused);
         });
@@ -98,8 +98,8 @@ public sealed class TerminalPanelTests
 
             Assert.IsNull(harness.Service.Selected);
             Assert.IsNull(harness.Panel.Display.Session);
-            Assert.IsNotNull(Named<Border>(harness.Panel, $"Tab-{agent.Id}"));
-            Assert.AreEqual("No terminal. Press + to start a shell.", Status(harness.Panel).Text);
+            Assert.IsNotNull(Named<Border>(harness.Panel.TabBar, $"Tab-{agent.Id}"));
+            Assert.AreEqual("No terminal. Press + to start a shell.", EmptyText(harness.Panel));
         });
     }
 
@@ -113,13 +113,13 @@ public sealed class TerminalPanelTests
             var second = harness.Service.Create().Value;
             Assert.AreSame(second, harness.Panel.Display.Session);
 
-            Click(Named<Button>(harness.Panel, $"Select-{first.Id}")!);
+            Click(Named<Button>(harness.Panel.TabBar, $"Select-{first.Id}")!);
             Assert.AreSame(first, harness.Panel.Display.Session);
 
-            Click(Named<Button>(harness.Panel, $"Close-{first.Id}")!);
+            Click(Named<Button>(harness.Panel.TabBar, $"Close-{first.Id}")!);
 
             Assert.AreEqual(TerminalState.Closed, first.State);
-            Assert.IsNull(Named<Border>(harness.Panel, $"Tab-{first.Id}"));
+            Assert.IsNull(Named<Border>(harness.Panel.TabBar, $"Tab-{first.Id}"));
             Assert.AreSame(second, harness.Panel.Display.Session);
         });
     }
@@ -244,7 +244,7 @@ public sealed class TerminalPanelTests
 
             Assert.IsTrue(panel.Display.Bounds.Width > 0, "The screen has no width.");
             Assert.IsTrue(panel.Display.Bounds.Height > 0, "The screen has no height.");
-            Assert.IsNotNull(Named<Button>(panel, "NewTerminal"));
+            Assert.IsNotNull(Named<Button>(panel.TabBar, "NewTerminal"));
         });
     }
 
@@ -462,6 +462,13 @@ public sealed class TerminalPanelTests
 
     private static TextBlock Status(TerminalPanel panel) => Named<TextBlock>(panel, "Status")!;
 
+    /// <summary>The empty-state prompt's text while it is shown; empty when the prompt is hidden.</summary>
+    private static string EmptyText(TerminalPanel panel)
+    {
+        var empty = Named<Border>(panel, "EmptyTerminal")!;
+        return empty.IsVisible ? ((TextBlock)empty.Child!).Text ?? string.Empty : string.Empty;
+    }
+
     /// <summary>The control named <paramref name="name"/> in the visual tree, or null. Names set in code are not in a name scope, so FindControl cannot see them.</summary>
     private static T? Named<T>(Visual root, string name)
         where T : Control =>
@@ -525,7 +532,10 @@ public sealed class TerminalPanelTests
         {
             Service = new TerminalService(Launcher.Start, limits);
             Panel = new TerminalPanel(Service, Clipboard);
-            Window = new Window { Width = 640, Height = 320, Content = Panel };
+            // The tab bar is the bottom strip's accessory in the shell; here it sits above the panel in the same window.
+            var content = new DockPanel { Children = { Panel.TabBar, Panel } };
+            DockPanel.SetDock(Panel.TabBar, Dock.Top);
+            Window = new Window { Width = 640, Height = 320, Content = content };
             Window.Show();
             UiSession.Pump();
         }

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Gerris.Core.Commands;
@@ -76,8 +77,8 @@ public sealed class EditCommandsTests
 
     private static TextBox ShowGitTabAndFindCommitBox(ShellWindow shell)
     {
-        var gitTab = shell.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "BottomTab-git");
-        gitTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var strip = shell.GetVisualDescendants().OfType<TabStrip>().Single(s => s.Items.OfType<TabStripItem>().Any(item => item.Name == "BottomTab-git"));
+        strip.SelectedItem = strip.Items.OfType<TabStripItem>().Single(item => item.Name == "BottomTab-git");
         UiSession.Pump();
         return shell.GetVisualDescendants().OfType<TextBox>().Single(box => box.PlaceholderText == "Commit message");
     }
